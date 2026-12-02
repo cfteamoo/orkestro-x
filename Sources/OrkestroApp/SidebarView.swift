@@ -84,9 +84,13 @@ struct SidebarToolbar: ToolbarContent {
     /// Filled Apple symbols (the owner's choice, like Royal TSX); the pencil, which Apple has
     /// only as an outline, is drawn filled in the same manner. Template images: the toolbar
     /// colours them.
-    static func image(_ b: String) -> Image {
-        if b == "properties" { return Image(nsImage: filledPencil) }
-        return Image(systemName: icon(b)).symbolVariant(.fill)
+    @ViewBuilder
+    static func image(_ b: String) -> some View {
+        if b == "properties" {
+            Image(nsImage: filledPencil)
+        } else {
+            Image(systemName: icon(b)).symbolVariant(.fill)
+        }
     }
 
     /// A filled pencil on a 20 pt canvas: body, ferrule and tip, as one template image.
