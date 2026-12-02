@@ -82,8 +82,10 @@ static void set_name(FILEDESCRIPTORW* fd, const char* name) { ConvertUtf8ToWChar
 static BYTE pattern(uint64_t i) { return (BYTE)((i * 31 + 7) & 0xFF); }
 
 static void test_download(CliprdrClientContext* clip) {
-  // Server clipboard: folder, a 600 KB file inside it, an empty file, an unsafe name, a file without size.
-  FILEDESCRIPTORW fd[5];
+  // Server clipboard: folder, a 600 KB file inside it, an empty file, a file without size.
+  // (An unsafe name is tested on its own in test_unsafe_name: FreeRDP 3.34 rejects a whole list
+  // that contains one, 3.33 kept the entries before it.)
+  FILEDESCRIPTORW fd[4];
   memset(fd, 0, sizeof(fd));
   fd[0].dwFlags = FD_ATTRIBUTES;
   fd[0].dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY;
@@ -96,18 +98,14 @@ static void test_download(CliprdrClientContext* clip) {
   set_name(&fd[2], "empty.txt");
   fd[3].dwFlags = FD_ATTRIBUTES; // no size: helper must ask for it
   set_name(&fd[3], "nosize.txt");
-  // Unsafe name last: FreeRDP's parser stops at it and blanks the entries after it.
-  fd[4].dwFlags = FD_ATTRIBUTES | FD_FILESIZE;
-  fd[4].nFileSizeLow = 10;
-  set_name(&fd[4], "..\\evil.txt");
 
   // Wire data built by hand like a Windows server sends it (u32 count + packed descriptors):
   // FreeRDP's own serializer rejects some of these entries.
   assert(sizeof(FILEDESCRIPTORW) == 592);
-  UINT32 fgdLen = 4 + 5 * 592;
+  UINT32 fgdLen = 4 + 4 * 592;
   BYTE* fgd = (BYTE*)calloc(1, fgdLen);
-  fgd[0] = 5;
-  memcpy(fgd + 4, fd, 5 * 592);
+  fgd[0] = 4;
+  memcpy(fgd + 4, fd, 4 * 592);
 
   char fgdName[] = "FileGroupDescriptorW";
   CLIPRDR_FORMAT fmts[2] = {{.formatId = 49159, .formatName = fgdName}, {.formatId = CF_UNICODETEXT, .formatName = NULL}};
@@ -127,7 +125,6 @@ static void test_download(CliprdrClientContext* clip) {
   assert(strstr(g_files_msg, "1\t0\tПапка\n"));
   assert(strstr(g_files_msg, "0\t614400\tПапка/a.bin\n"));
   assert(strstr(g_files_msg, "0\t0\tnosize.txt\n"));
-  assert(!strstr(g_files_msg, "evil")); // unsafe name not announced
   free(fgd);
 
   char dir[] = "/tmp/orkestro-cf-dl-XXXXXX";
@@ -174,6 +171,46 @@ static void test_download(CliprdrClientContext* clip) {
   snprintf(path, sizeof(path), "/tmp/evil.txt");
   assert(stat(path, &st) != 0); // nothing written outside the target folder
   printf("download: ok (%d requests, %d progress events)\n", g_fc_requests, g_progress_count);
+}
+
+// A server list with a ".." name: the name is never announced and nothing is written outside the
+// target folder. FreeRDP 3.34+ rejects the whole list ("list-unreadable"); 3.33 announced the safe
+// entries before it.
+static void test_unsafe_name(CliprdrClientContext* clip) {
+  FILEDESCRIPTORW fd[2];
+  memset(fd, 0, sizeof(fd));
+  fd[0].dwFlags = FD_ATTRIBUTES | FD_FILESIZE;
+  fd[0].nFileSizeLow = 3;
+  set_name(&fd[0], "ok.txt");
+  fd[1].dwFlags = FD_ATTRIBUTES | FD_FILESIZE;
+  fd[1].nFileSizeLow = 10;
+  set_name(&fd[1], "..\\evil.txt");
+  UINT32 fgdLen = 4 + 2 * 592;
+  BYTE* fgd = (BYTE*)calloc(1, fgdLen);
+  fgd[0] = 2;
+  memcpy(fgd + 4, fd, 2 * 592);
+
+  g_files_msg[0] = 0;
+  g_error_msg[0] = 0;
+  g_req_format = 0;
+  char fgdName[] = "FileGroupDescriptorW";
+  CLIPRDR_FORMAT fmts[1] = {{.formatId = 49159, .formatName = fgdName}};
+  CLIPRDR_FORMAT_LIST list;
+  memset(&list, 0, sizeof(list));
+  list.numFormats = 1;
+  list.formats = fmts;
+  assert(cf_on_server_format_list(clip, &list));
+  assert(g_req_format == 49159);
+  CLIPRDR_FORMAT_DATA_RESPONSE resp;
+  memset(&resp, 0, sizeof(resp));
+  resp.common.msgFlags = CB_RESPONSE_OK;
+  resp.common.dataLen = fgdLen;
+  resp.requestedFormatData = fgd;
+  assert(cf_on_data_response(&resp));
+  assert(!strstr(g_files_msg, "evil"));
+  assert(!strcmp(g_error_msg, "list-unreadable") || strstr(g_files_msg, "ok.txt"));
+  free(fgd);
+  printf("unsafe name: ok (%s)\n", g_error_msg[0] ? "list rejected" : "name skipped");
 }
 
 static void write_file(const char* path, size_t n) {
@@ -258,6 +295,7 @@ int main(void) {
   clip.ClientFormatDataResponse = fake_data_response;
   clip.ClientFileContentsResponse = fake_fc_response;
   test_download(&clip);
+  test_unsafe_name(&clip);
   test_upload(&clip);
   printf("all clipfiles tests passed\n");
   return 0;
