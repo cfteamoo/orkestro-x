@@ -292,7 +292,7 @@ public final class SftpBackend: FileBackend, @unchecked Sendable {
             return conn.hostKey
         }
         guard await trust(key) else {
-            conn.queue.async { conn.closeNow() }
+            try? await run(conn.queue) { conn.closeNow() }
             throw SshError.hostKeyRejected
         }
         let link = SftpLink(conn: conn)
@@ -302,7 +302,7 @@ public final class SftpBackend: FileBackend, @unchecked Sendable {
                 try link.start(timeout: SftpBackend.opTimeout)
             }
         } catch {
-            conn.queue.async { link.close() }
+            try? await run(conn.queue) { link.close() }
             throw error
         }
         return SftpBackend(opts: opts, browse: link)
@@ -454,12 +454,11 @@ public final class SftpBackend: FileBackend, @unchecked Sendable {
         // Unblock whatever waits on the network; running transfers close their own link on the way out.
         browse.conn.abort()
         for l in running { l.conn.abort() }
-        DispatchQueue.global(qos: .utility).async { [browse, lock] in
-            lock.lock()
-            browse.close()
-            lock.unlock()
-            for l in spare { l.close() }
-        }
+        // With the sockets cut, a browse call in progress returns at once.
+        lock.lock()
+        browse.close()
+        lock.unlock()
+        for l in spare { l.close() }
     }
 
     deinit { keepalive?.cancel() }
