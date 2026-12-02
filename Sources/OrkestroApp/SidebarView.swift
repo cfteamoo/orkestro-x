@@ -48,7 +48,7 @@ struct SidebarView: View {
         // The toolbar sits in the title bar row next to the window buttons.
         VStack(spacing: 0) {
             SidebarToolbar()
-                .frame(height: 38)
+                .frame(minHeight: 38)
                 .padding(.leading, 70) // room for the window buttons
                 .padding(.trailing, 8)
                 .background(WindowDragArea())
@@ -76,37 +76,53 @@ struct SidebarToolbar: View {
         }
     }
 
+    /// The buttons on one glass capsule with dark icons (as in Royal TSX), at the right end.
     private func row(_ shown: [String], iconSize: CGFloat, labels: Bool, more: [String] = []) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             Spacer(minLength: 0)
-            ForEach(shown, id: \.self) { b in
-                Button { run(b) } label: {
-                    VStack(spacing: 2) {
-                        Image(systemName: Self.icon(b)).font(.system(size: iconSize))
-                        if labels { Text(L.t("toolbarShort.\(b)")).font(.system(size: 10)).lineLimit(1) }
+            HStack(spacing: 0) {
+                ForEach(shown, id: \.self) { b in
+                    Button { run(b) } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: Self.icon(b))
+                                .symbolVariant(.fill)
+                                .font(.system(size: iconSize, weight: .medium))
+                            if labels { Text(L.t("toolbarShort.\(b)")).font(.system(size: 10)).lineLimit(1) }
+                        }
+                        .frame(width: iconSize + 14 + (labels ? 24 : 0), height: iconSize + 12 + (labels ? 14 : 0))
+                        .contentShape(Rectangle())
                     }
-                    .frame(width: iconSize + 12 + (labels ? 26 : 0), height: iconSize + 10 + (labels ? 14 : 0))
-                    .contentShape(Rectangle())
+                    .buttonStyle(.borderless)
+                    // The sort button is lit while the manual order is on.
+                    .foregroundStyle(b == "sort" && model.settings.sortManual ? Color.accentColor : Color.primary)
+                    .opacity(enabled(b) ? 1 : 0.3)
+                    .help(L.t("toolbar.\(b)"))
+                    .disabled(!enabled(b))
                 }
-                .buttonStyle(.borderless)
-                // The sort button is lit while the manual order is on.
-                .foregroundStyle(b == "sort" && model.settings.sortManual ? Color.accentColor : Color.secondary)
-                .help(L.t("toolbar.\(b)"))
-                .disabled(!enabled(b))
-            }
-            if !more.isEmpty {
-                Menu {
-                    ForEach(more, id: \.self) { b in
-                        Button(L.t("toolbar.\(b)")) { run(b) }.disabled(!enabled(b))
+                if !more.isEmpty {
+                    Menu {
+                        ForEach(more, id: \.self) { b in
+                            Button(L.t("toolbar.\(b)")) { run(b) }.disabled(!enabled(b))
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: iconSize, weight: .medium))
+                            .foregroundStyle(Color.primary)
+                            .frame(width: iconSize + 14, height: iconSize + 12)
+                            .contentShape(Rectangle())
                     }
-                } label: {
-                    Image(systemName: "ellipsis.circle").font(.system(size: iconSize))
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(L.t("toolbar.more"))
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(L.t("toolbar.more"))
             }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            // A light plate under the buttons, on Liquid Glass.
+            .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.55)))
+            .glassEffect(.regular, in: .capsule)
+            .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
         }
     }
 

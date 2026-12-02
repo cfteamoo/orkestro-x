@@ -3,55 +3,101 @@ import AppKit
 import OrkestroCore
 import SwiftUI
 
-// Connection and folder properties, laid out as in Orkestro: cards of rows with the label on the
-// left and a framed field on the right (ТЗ 4.6), tabs by name on top, Enter = Save.
+// Connection and folder properties, laid out as Orkestro's dialogs (ui.tsx Card / Row): a grey
+// window, white cards; in each row the label (and its hint) on the left and a 310 pt column of
+// controls on the right; copy and show buttons inside the fields; thin lines between rows.
 
-/// A card: optional title above, rows inside, an optional hint under it.
+/// Orkestro's dialog colours, light and dark.
+enum DialogColors {
+    static let group = dynamic(light: 0xF5F5F7, dark: 0x1E1E1E)
+    static let card = dynamic(light: 0xFFFFFF, dark: 0x2C2C2E)
+    static let field = dynamic(light: 0xFFFFFF, dark: 0x3A3A3C)
+    static let fieldBorder = Color.primary.opacity(0.15)
+    static let cardBorder = Color.primary.opacity(0.08)
+    static let separator = Color.primary.opacity(0.1)
+
+    static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { a in
+            let v = a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat(v >> 16 & 0xFF) / 255, green: CGFloat(v >> 8 & 0xFF) / 255,
+                           blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+        })
+    }
+}
+
+/// Width of the controls column.
+private let controlWidth: CGFloat = 310
+
+/// A card: optional title and hint above it, rows inside with lines between them.
 struct EditorCard<Content: View>: View {
     var title: String?
     var hint: String?
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let title { Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).padding(.leading, 4) }
-            VStack(spacing: 0) { content }
-                .padding(.vertical, 4)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.primary.opacity(0.08)))
-            if let hint { Text(hint).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 4) }
+        VStack(alignment: .leading, spacing: 0) {
+            if let title {
+                Text(title).font(.system(size: 13, weight: .semibold)).padding(.horizontal, 4).padding(.bottom, 2)
+            }
+            if let hint {
+                Text(hint).font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4).padding(.bottom, 8)
+            }
+            VStack(spacing: 0) {
+                Group(subviews: content) { rows in
+                    ForEach(rows.indices, id: \.self) { i in
+                        if i > 0 { Rectangle().fill(DialogColors.separator).frame(height: 0.5) }
+                        rows[i]
+                    }
+                }
+            }
+            .background(DialogColors.card)
+            .clipShape(RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(DialogColors.cardBorder, lineWidth: 0.5))
         }
+        .padding(.bottom, 20)
     }
 }
 
-/// One row: label on the left (fixed column), the field on the right, an optional hint under it.
+/// One row: the label and its hint on the left, the controls in a fixed column on the right
+/// (`end`: at the column's right end — buttons, switches, the port).
 struct EditorRow<Field: View>: View {
     let label: String
     var hint: String?
     var hintColor: Color = .secondary
+    var end = false
     @ViewBuilder var field: Field
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label)
-                .frame(width: 180, alignment: .leading)
-            VStack(alignment: .leading, spacing: 3) {
-                field
-                if let hint { Text(hint).font(.system(size: 11)).foregroundStyle(hintColor).fixedSize(horizontal: false, vertical: true) }
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                if let hint {
+                    Text(hint).font(.system(size: 11)).foregroundStyle(hintColor)
+                        .lineLimit(1).truncationMode(.tail).help(hint)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) { field }
+                .frame(width: controlWidth, alignment: end ? .trailing : .leading)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+        .frame(minHeight: 38)
     }
 }
 
-/// A framed text field with optional icon buttons inside its row.
-struct FramedField: View {
+/// A text field drawn as Orkestro's: white box, 1 pt border, accent ring when focused; icon
+/// buttons sit inside it at the right end and the text stops before them.
+struct MacField<Actions: View>: View {
     let placeholder: String
     @Binding var text: String
     var secure = false
     var width: CGFloat?
+    var actionsCount = 0
+    @ViewBuilder var actions: Actions
+    @FocusState private var focused: Bool
 
     var body: some View {
         Group {
@@ -61,21 +107,53 @@ struct FramedField: View {
                 TextField("", text: $text, prompt: Text(placeholder))
             }
         }
-        .textFieldStyle(.roundedBorder)
+        .textFieldStyle(.plain)
+        .focused($focused)
+        .padding(.leading, 7)
+        .padding(.trailing, actionsCount > 0 ? CGFloat(actionsCount * 24 + 8) : 7)
+        .frame(height: 24)
         .frame(width: width)
+        .frame(maxWidth: width == nil ? .infinity : nil)
+        .background(RoundedRectangle(cornerRadius: 6).fill(DialogColors.field))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(focused ? Color.accentColor : DialogColors.fieldBorder, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor.opacity(focused ? 0.3 : 0), lineWidth: 3).padding(-2))
+        .overlay(alignment: .trailing) {
+            HStack(spacing: 0) { actions }.padding(.trailing, 3)
+        }
     }
 }
 
+extension MacField where Actions == EmptyView {
+    init(placeholder: String, text: Binding<String>, secure: Bool = false, width: CGFloat? = nil) {
+        self.init(placeholder: placeholder, text: text, secure: secure, width: width, actionsCount: 0) { EmptyView() }
+    }
+}
+
+/// A small grey icon button inside a field.
 struct IconButton: View {
     let symbol: String
     let help: String
     let action: () -> Void
+    @State private var hover = false
 
     var body: some View {
-        Button(action: action) { Image(systemName: symbol).font(.system(size: 12)).frame(width: 22, height: 20) }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .help(help)
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 12))
+                .frame(width: 24, height: 22)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(hover ? 0.06 : 0)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .onHover { hover = $0 }
+        .help(help)
+    }
+}
+
+/// A pop-up over the whole controls column.
+private extension View {
+    func columnPicker() -> some View {
+        labelsHidden().frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -90,8 +168,7 @@ struct OverridePicker: View {
             Text(L.t("common.on")).tag(Bool?.some(true))
             Text(L.t("common.off")).tag(Bool?.some(false))
         }
-        .labelsHidden()
-        .fixedSize()
+        .columnPicker()
     }
 }
 
@@ -106,8 +183,7 @@ struct OptionPicker: View {
             Text(L.t("common.default", globalLabel)).tag(String?.none)
             ForEach(options, id: \.value) { o in Text(o.label).tag(String?.some(o.value)) }
         }
-        .labelsHidden()
-        .fixedSize()
+        .columnPicker()
     }
 }
 
@@ -123,7 +199,7 @@ struct RememberedRow: View {
         let entry = model.store.trust().first { $0.kind == kind && $0.host.lowercased() == host.lowercased() && $0.port == port }
         if let e = entry, !host.isEmpty {
             let _ = tick
-            EditorRow(label: L.t("conn.remembered", Self.date(e.savedAt)), hint: e.fingerprint) {
+            EditorRow(label: L.t("conn.remembered", Self.date(e.savedAt)), hint: e.fingerprint, end: true) {
                 Button(L.t("conn.forget")) {
                     let rest = model.store.trust().filter { !($0.kind == kind && $0.host.lowercased() == host.lowercased() && $0.port == port) }
                     try? model.store.save(trust: rest)
@@ -157,16 +233,31 @@ struct ConnectionEditor: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            Text(title).font(.headline).padding(.top, 16)
+        VStack(spacing: 0) {
+            // Header: the kind's icon, the name, the protocol under it.
+            HStack(spacing: 12) {
+                Image(systemName: symbol(for: node.kind))
+                    .font(.system(size: 24))
+                    .foregroundStyle(treeIconColor(model.settings, node.kind))
+                    .frame(width: 30, height: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    Text(kindLabel).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
             Picker("", selection: $tab) {
                 ForEach(tabs, id: \.0) { t in Text(t.1).tag(t.0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
+            .padding(.bottom, 12)
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 0) {
                     switch tab {
                     case .general: general
                     case .login: login
@@ -176,7 +267,7 @@ struct ConnectionEditor: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, 8)
+                .padding(.top, 4)
             }
             HStack {
                 Spacer()
@@ -184,11 +275,38 @@ struct ConnectionEditor: View {
                     .keyboardShortcut(.cancelAction)
                 Button(L.t("common.save")) { save() }
                     .keyboardShortcut(.defaultAction)
+                    .disabled(node.host.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .padding([.horizontal, .bottom], 20)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
         }
         .frame(width: 600, height: 560)
+        .background(DialogColors.group)
         .onAppear { portText = String(node.port) }
+    }
+
+    private var kindLabel: String {
+        switch node.kind {
+        case .rdp: return "Remote Desktop"
+        case .ssh: return "SSH"
+        default: return node.encryption == .sftp ? "SFTP" : node.encryption == .none ? "FTP" : "FTPS"
+        }
+    }
+
+    /// The password as it is now: what was typed (or revealed), else the saved one.
+    private func currentPassword() -> String {
+        if model.editingPasswordChanged { return model.editingPassword }
+        guard let secret = node.password else { return "" }
+        return (try? model.store.decrypt(secret)) ?? ""
+    }
+
+    /// Show / hide: showing puts the saved password into the field (it is then what gets saved).
+    private func toggleReveal() {
+        if !showPassword && !model.editingPasswordChanged && node.hasPassword {
+            model.editingPassword = currentPassword()
+            model.editingPasswordChanged = true
+        }
+        showPassword.toggle()
     }
 
     private var title: String {
@@ -208,16 +326,17 @@ struct ConnectionEditor: View {
     private var general: some View {
         EditorCard {
             EditorRow(label: L.t("conn.name")) {
-                FramedField(placeholder: L.t("conn.namePlaceholder"), text: $node.name)
+                MacField(placeholder: L.t("conn.namePlaceholder"), text: $node.name)
             }
             EditorRow(label: L.t("conn.address"), hint: L.t("conn.addressHint")) {
-                HStack(spacing: 4) {
-                    FramedField(placeholder: "server.local", text: Binding(get: { node.host }, set: { node.host = $0.trimmingCharacters(in: .whitespaces) }))
+                MacField(placeholder: "server.local",
+                         text: Binding(get: { node.host }, set: { node.host = $0.trimmingCharacters(in: .whitespaces) }),
+                         actionsCount: 1) {
                     IconButton(symbol: "doc.on.doc", help: L.t("conn.copyAddress")) { model.copyText(node.host, what: L.t("conn.addressWhat")) }
                 }
             }
-            EditorRow(label: L.t("conn.port")) {
-                FramedField(placeholder: String(node.defaultPort), text: $portText, width: 90)
+            EditorRow(label: L.t("conn.port"), end: true) {
+                MacField(placeholder: String(node.defaultPort), text: $portText, width: 90)
             }
             if node.kind == .ftp {
                 EditorRow(label: L.t("conn.encryption"), hint: node.encryption == .none ? L.t("conn.plainWarn") : nil, hintColor: .orange) {
@@ -228,11 +347,10 @@ struct ConnectionEditor: View {
                     })) {
                         ForEach(FtpEncryption.allCases, id: \.self) { e in Text(L.t("conn.encryptions.\(e.rawValue)")).tag(e) }
                     }
-                    .labelsHidden()
-                    .fixedSize()
+                    .columnPicker()
                 }
                 EditorRow(label: L.t("conn.startDir")) {
-                    FramedField(placeholder: L.t("conn.startDirPlaceholder"), text: $node.startDir)
+                    MacField(placeholder: L.t("conn.startDirPlaceholder"), text: $node.startDir)
                 }
             }
             if node.kind == .ssh {
@@ -247,31 +365,28 @@ struct ConnectionEditor: View {
 
     @ViewBuilder
     private var login: some View {
-        @Bindable var model = model
         EditorCard(hint: L.t("conn.loginHint")) {
             EditorRow(label: L.t("conn.user"),
                       hint: node.kind == .ftp && node.encryption != .sftp && node.username.isEmpty ? L.t("conn.anonymousHint") : nil) {
-                HStack(spacing: 4) {
-                    FramedField(placeholder: userPlaceholder, text: $node.username)
+                MacField(placeholder: userPlaceholder, text: $node.username, actionsCount: 1) {
                     IconButton(symbol: "doc.on.doc", help: L.t("conn.copyUser")) { model.copyText(node.username, what: L.t("conn.userWhat")) }
                 }
             }
             if node.kind == .rdp {
                 EditorRow(label: L.t("conn.domain"), hint: L.t("conn.domainHint")) {
-                    FramedField(placeholder: "", text: $node.domain)
+                    MacField(placeholder: "", text: $node.domain)
                 }
             }
             EditorRow(label: L.t("conn.password"), hint: passwordState) {
-                HStack(spacing: 4) {
-                    FramedField(placeholder: node.hasPassword && !model.editingPasswordChanged ? "••••••••" : "",
-                                text: Binding(get: { model.editingPassword }, set: {
-                                    model.editingPassword = $0
-                                    model.editingPasswordChanged = true
-                                }), secure: !showPassword)
+                MacField(placeholder: node.hasPassword && !model.editingPasswordChanged ? "••••••••" : "",
+                         text: Binding(get: { model.editingPassword }, set: {
+                             model.editingPassword = $0
+                             model.editingPasswordChanged = true
+                         }), secure: !showPassword, actionsCount: 2) {
                     IconButton(symbol: showPassword ? "eye.slash" : "eye", help: showPassword ? L.t("conn.hidePw") : L.t("conn.showPw")) {
-                        showPassword.toggle()
+                        toggleReveal()
                     }
-                    IconButton(symbol: "doc.on.doc", help: L.t("conn.copyPassword")) { model.copyPasswordText(model.editingPassword) }
+                    IconButton(symbol: "doc.on.doc", help: L.t("conn.copyPw")) { model.copyPasswordText(currentPassword()) }
                 }
             }
         }
@@ -287,7 +402,7 @@ struct ConnectionEditor: View {
                     OverridePicker(global: model.settings.bool("rdpNla"),
                                    value: Binding(get: { node.onOff("nla") }, set: { node.setOnOff("nla", $0) }))
                 }
-                EditorRow(label: L.t("conn.console"), hint: L.t("conn.consoleHint")) {
+                EditorRow(label: L.t("conn.console"), hint: L.t("conn.consoleHint"), end: true) {
                     Toggle("", isOn: Binding(get: { node.raw["console"]?.boolValue ?? false },
                                              set: { node.raw["console"] = $0 ? .bool(true) : nil }))
                         .labelsHidden()
@@ -343,8 +458,7 @@ struct VpnForm: View {
                     Text(L.t("conn.vpnNone")).tag(VpnMode.none)
                     Text(L.t("conn.vpnCustom")).tag(VpnMode.custom)
                 }
-                .labelsHidden()
-                .fixedSize()
+                .columnPicker()
             }
             if node.vpnMode == .custom {
                 VpnServiceRow(value: Binding(get: { node.vpn }, set: { node.vpn = $0 }))
@@ -364,18 +478,19 @@ struct VpnForm: View {
 /// The VPN service row: the services macOS knows, the saved one even if it's gone.
 struct VpnServiceRow: View {
     @Binding var value: String?
+    /// The "nothing chosen" item: "Choose…" for a connection, "No VPN" for a folder.
+    var emptyLabel = L.t("conn.choose")
     let vpn = VpnController.shared
 
     var body: some View {
         let names = vpn.services.map(\.name)
         EditorRow(label: L.t("conn.vpnService"), hint: names.isEmpty ? L.t("conn.noVpns") : nil) {
             Picker("", selection: $value) {
-                Text(L.t("conn.choose")).tag(String?.none)
+                Text(emptyLabel).tag(String?.none)
                 if let v = value, !names.contains(v) { Text(L.t("conn.notFound", v)).tag(String?.some(v)) }
                 ForEach(names, id: \.self) { n in Text(n).tag(String?.some(n)) }
             }
-            .labelsHidden()
-            .fixedSize()
+            .columnPicker()
         }
         .onAppear { vpn.loadServices() }
     }
@@ -387,7 +502,7 @@ struct RdpDisplayForm: View {
 
     var body: some View {
         let s = model.settings
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             EditorCard(title: L.t("settings.graphics")) {
                 GfxRow(node: $node)
             }
@@ -470,7 +585,7 @@ struct RdpKeyboardForm: View {
 
     var body: some View {
         let s = model.settings
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             EditorCard(title: L.t("settings.rdpInput"), hint: L.t("settings.rdpInputHint")) {
                 EditorRow(label: L.t("settings.rdpInput")) {
                     OptionPicker(globalLabel: L.t("settings.rdpInputs.\(s.string("rdpInput"))"),
@@ -501,32 +616,46 @@ struct FolderEditor: View {
     @State var node: Node
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(model.editingIsNew ? L.t("tree.newFolderName") : node.name)
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 16)
-            EditorCard {
-                EditorRow(label: L.t("conn.name")) {
-                    FramedField(placeholder: L.t("tree.newFolderName"), text: $node.name)
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "folder")
+                    .font(.system(size: 24))
+                    .foregroundStyle(treeIconColor(model.settings, .folder))
+                    .frame(width: 30, height: 30)
+                Text(node.name.isEmpty ? L.t("tree.newFolderName") : node.name)
+                    .font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    EditorCard {
+                        EditorRow(label: L.t("conn.name")) {
+                            MacField(placeholder: L.t("tree.newFolderName"), text: $node.name)
+                        }
+                    }
+                    EditorCard(title: "VPN", hint: L.t("folder.vpnHint")) {
+                        VpnServiceRow(value: Binding(get: { node.vpn }, set: { node.vpn = $0 }), emptyLabel: L.t("conn.vpnNone"))
+                    }
+                    EditorCard(title: "RDP", hint: L.t("folder.rdpHint")) {
+                        GfxRow(node: $node)
+                    }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
             }
-            EditorCard(title: "VPN", hint: L.t("folder.vpnHint")) {
-                VpnServiceRow(value: Binding(get: { node.vpn }, set: { node.vpn = $0 }))
-            }
-            EditorCard(title: "RDP", hint: L.t("folder.rdpHint")) {
-                GfxRow(node: $node)
-            }
-            Spacer(minLength: 0)
             HStack {
                 Spacer()
                 Button(L.t("common.cancel")) { model.cancelEditing() }.keyboardShortcut(.cancelAction)
                 Button(L.t("common.save")) { model.commitEditing(node) }.keyboardShortcut(.defaultAction)
             }
-            .padding(.bottom, 20)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
         }
-        .padding(.horizontal, 20)
-        .frame(width: 600, height: 440)
+        .frame(width: 560, height: 420)
+        .background(DialogColors.group)
     }
 }
 #endif

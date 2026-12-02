@@ -273,7 +273,7 @@ struct RdpTab: View {
     var body: some View {
         let st = Sessions.shared.state(tabId)
         let s = Sessions.shared.rdp[tabId]
-        ZStack(alignment: .bottom) {
+        ZStack(alignment: .top) {
             if let s {
                 RdpHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
                     .background(Color(nsColor: .windowBackgroundColor))

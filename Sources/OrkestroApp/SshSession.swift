@@ -158,7 +158,7 @@ struct TerminalTab: View {
 
     var body: some View {
         let st = Sessions.shared.state(tabId)
-        ZStack(alignment: .bottom) {
+        ZStack(alignment: .top) {
             if let s = Sessions.shared.ssh[tabId] {
                 TerminalHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
                     .padding(6)
@@ -190,7 +190,7 @@ struct TerminalHost: NSViewRepresentable {
     }
 }
 
-/// After a disconnect: the screen stays, a bar offers Reconnect.
+/// After a disconnect: the screen stays, a bar at the top offers Reconnect.
 struct EndedBar: View {
     let state: SessionState
 
@@ -208,6 +208,7 @@ struct EndedBar: View {
         }
         .padding(10)
         .background(.regularMaterial)
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
 #endif

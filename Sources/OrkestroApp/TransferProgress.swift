@@ -3,6 +3,7 @@ import AppKit
 import Observation
 import OrkestroCore
 import SwiftUI
+import UserNotifications
 
 /// Progress of file transfers outside the tab: the Dock icon, the file in Finder, and the cards
 /// in the notification stack (for transfers of 1 MB or more).
@@ -21,6 +22,10 @@ final class TransferProgress {
     private(set) var running: [UUID: Card] = [:]
     @ObservationIgnored private var finder: [UUID: Progress] = [:]
     @ObservationIgnored private let dock = DockProgressView()
+    /// RDP clipboard file copies (key → bytes), for the Dock bar too.
+    @ObservationIgnored private var clip: [String: (done: Int64, total: Int64)] = [:]
+    /// Names of file-tab downloads finished since the last notice.
+    @ObservationIgnored private var downloadedNames: [String] = []
 
     /// Small sets don't get a card (they finish before it could be read).
     static let cardMinimum: Int64 = 1024 * 1024
@@ -33,7 +38,15 @@ final class TransferProgress {
 
     func update(_ info: TransferInfo, session: String) {
         if info.finished {
+            if info.state == .done && info.direction == .down && info.purpose == .normal { downloadedNames.append(info.name) }
             finish(info.id)
+            // Everything downloaded: one notice (when Orkestro X is in the background).
+            let downloading = running.values.contains { $0.info.direction == .down && $0.info.purpose == .normal }
+            if !downloading && !downloadedNames.isEmpty {
+                let names = downloadedNames
+                downloadedNames = []
+                Self.notifyDownloaded(names.count == 1 ? names[0] : L.t("files.filesCount", names.count))
+            }
             return
         }
         running[info.id] = Card(info: info, session: session)
@@ -79,11 +92,38 @@ final class TransferProgress {
         p.completedUnitCount = min(info.done, info.total)
     }
 
-    /// One bar on the Dock icon for everything that is moving.
+    /// An RDP clipboard copy moving (or finished: nil).
+    func clipProgress(_ key: String, done: Int64, total: Int64) {
+        clip[key] = total > 0 && done < total ? (done, total) : nil
+        updateDock()
+    }
+
+    func clipFinished(_ key: String) {
+        guard clip.removeValue(forKey: key) != nil else { return }
+        updateDock()
+    }
+
+    /// A system notice "Download finished" — only while Orkestro X is not the front app.
+    static func notifyDownloaded(_ what: String, detail: String? = nil) {
+        guard !NSApp.isActive else { return }
+        let title = L.t("notify.downloaded")
+        let body = detail.map { "\(what). \($0)" } ?? what
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        }
+    }
+
+    /// One bar on the Dock icon for everything that is moving (file tabs and RDP copies).
     private func updateDock() {
         let active = running.values.map(\.info).filter { $0.state == .running && $0.total > 0 }
-        let total = active.reduce(Int64(0)) { $0 + $1.total }
-        let done = active.reduce(Int64(0)) { $0 + min($1.done, $1.total) }
+        let total = active.reduce(Int64(0)) { $0 + $1.total } + clip.values.reduce(Int64(0)) { $0 + $1.total }
+        let done = active.reduce(Int64(0)) { $0 + min($1.done, $1.total) } + clip.values.reduce(Int64(0)) { $0 + min($1.done, $1.total) }
         dock.fraction = total > 0 ? Double(done) / Double(total) : nil
         let tile = NSApp.dockTile
         if dock.fraction != nil {

@@ -34,7 +34,7 @@ struct TabBarView: View {
                 Spacer().frame(width: 72)
             }
             ScrollView(.horizontal) {
-                HStack(spacing: 0) {
+                HStack(spacing: 6) {
                     ForEach(shown) { tab in
                         TabChip(tab: tab, dragging: dragId == tab.id, insertBefore: dragId != nil && target == tab.id,
                                 onDrag: { v in dragChanged(tab, v) }, onDragEnd: { dragEnded() })
@@ -45,7 +45,7 @@ struct TabBarView: View {
                             })
                     }
                     if dragId != nil && target == nil {
-                        Rectangle().fill(Color.accentColor).frame(width: 2, height: 22)
+                        Capsule().fill(Color.accentColor).frame(width: 2, height: 20)
                     }
                 }
                 .padding(.horizontal, 6)
@@ -106,9 +106,9 @@ struct TabFramesKey: PreferenceKey {
     }
 }
 
-/// A tab as in Orkestro: a flat chip on a faint background with a thin separator; the active one
-/// tinted with the accent colour and underlined; a closed session dimmed. On hover the close
-/// button takes the icon's place on the left.
+/// A tab as in Orkestro (.tab-chip): a rounded chip on a faint background with a thin border;
+/// the active one tinted with the accent colour, underlined and a bit bolder; a closed session
+/// dimmed. On hover the close button takes the icon's place on the left.
 struct TabChip: View {
     @Environment(AppModel.self) private var model
     let tab: TabItem
@@ -121,39 +121,44 @@ struct TabChip: View {
     var body: some View {
         let active = model.activeTabId == tab.id
         let closed = Sessions.shared.status(tab.id) == .closed && tab.kind != .home
+        let shape = RoundedRectangle(cornerRadius: 6)
         HStack(spacing: 6) {
-            if tab.kind != .home && hover {
-                Button { model.close(tab: tab.id) } label: {
-                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                        .frame(width: 14, height: 14)
-                        .contentShape(Rectangle())
+            ZStack {
+                if tab.kind != .home && hover {
+                    Button { model.close(tab: tab.id) } label: {
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                            .frame(width: 16, height: 16)
+                            .background(RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.08)))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(L.t("tabs.close"))
+                } else {
+                    icon.font(.system(size: 13))
                 }
-                .buttonStyle(.borderless)
-                .help(L.t("tabs.close"))
-            } else {
-                icon.font(.system(size: 12)).frame(width: 14, height: 14)
             }
+            .frame(width: 16, height: 16)
             Text(tab.kind == .home ? L.t("tabs.home") : tab.title)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
         .font(.system(size: 12, weight: active ? .medium : .regular))
-        .foregroundStyle(active ? Color.primary : Color.secondary)
-        .padding(.horizontal, 12)
-        .frame(height: 30)
+        .foregroundStyle(Color.primary)
+        .padding(.horizontal, 9)
+        .frame(height: 26)
         .frame(maxWidth: 200)
-        .background(active ? Color.accentColor.opacity(0.15) : Color.primary.opacity(hover ? 0.08 : 0.05))
+        .background(shape.fill(active ? Color.accentColor.opacity(0.15) : Color.primary.opacity(hover ? 0.10 : 0.05)))
+        // Active: a 2 pt accent line along the bottom, inside the rounded shape.
         .overlay(alignment: .bottom) {
             if active { Rectangle().fill(Color.accentColor).frame(height: 2) }
         }
-        .overlay(alignment: .trailing) {
-            Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 0.5).padding(.vertical, 7)
-        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
         .overlay(alignment: .leading) {
-            if insertBefore { Rectangle().fill(Color.accentColor).frame(width: 2) }
+            if insertBefore { Capsule().fill(Color.accentColor).frame(width: 2).padding(.vertical, 3).offset(x: -4) }
         }
         .shadow(color: .black.opacity(dragging ? 0.2 : 0), radius: 4)
-        .opacity(closed && !active ? 0.5 : 1)
+        .opacity(closed ? 0.5 : dragging ? 0.8 : 1)
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { model.select(tab: tab.id) }

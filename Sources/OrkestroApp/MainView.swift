@@ -64,9 +64,10 @@ struct ReadyView: View {
                 }
                 .ignoresSafeArea(.container, edges: .top)
             }
+            // 60 pt up: clear of a remote Windows taskbar (40 pt on Windows 10, 48 on 11).
             NotificationStack()
                 .padding(.trailing, 12)
-                .padding(.bottom, 16)
+                .padding(.bottom, 60)
         }
         .sheet(isPresented: Binding(get: { model.editing != nil }, set: { if !$0 { model.cancelEditing() } })) {
             if let n = model.editing {

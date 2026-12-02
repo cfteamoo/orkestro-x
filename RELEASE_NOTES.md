@@ -1,5 +1,19 @@
 # Orkestro X release notes
 
+## 0.4
+
+- Files copied on one Windows server can be pasted on another: once they reach the Mac
+  clipboard they are offered to the other RDP sessions too (as in Orkestro).
+- RDP file copies move the progress bar on the Dock icon, like file tab transfers. When a
+  download finishes while Orkestro X is in the background, a system notification says so.
+- Notifications sit 60 pt above the bottom, clear of a remote Windows taskbar.
+- The "Session ended · Reconnect · Close" bar is at the top of the tab.
+- Sidebar toolbar: the buttons sit on a glass capsule with dark icons, easier to see.
+- Tabs are rounded chips again, as in Orkestro.
+- Connection and folder properties laid out as in Orkestro: grey window with white cards, lines
+  between rows, the label and its hint on the left, fields in a column on the right; copy and
+  show buttons inside the fields. Showing the password puts the saved one into the field.
+
 ## 0.3
 
 Brings the window closer to Orkestro.

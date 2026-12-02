@@ -9,8 +9,9 @@ import SwiftUI
 /// While sessions are connected the Mac clipboard is checked twice a second. What one server
 /// copies goes to the Mac and on to the other sessions, never back to where it came from.
 /// One kind goes to the servers, in this order: files copied in Finder, text, an image.
-/// Files from a server: sets up to 10 MB are downloaded at once into a temporary folder and put
-/// on the Mac clipboard; larger ones wait for Download on a card. Sets up to 1 MB get no card.
+/// Files from a server: sets up to 10 MB are downloaded at once into a temporary folder, put
+/// on the Mac clipboard and offered to the other sessions (paste on another server); larger ones
+/// wait for Download on a card. Sets up to 1 MB get no card. Copies also move the Dock bar.
 /// A password copied in Orkestro X goes only to the session of the active tab, and is taken back
 /// when the Mac clipboard is cleared.
 @MainActor
@@ -46,7 +47,7 @@ final class RdpClipboard {
     /// PNG of the image on the Mac clipboard, for the servers' requests.
     @ObservationIgnored private var localImage: Data?
     /// Server file sets waiting: session → (label, bytes, quiet).
-    @ObservationIgnored private var offers: [String: (label: String, bytes: Int64, quiet: Bool, dir: URL?)] = [:]
+    @ObservationIgnored private var offers: [String: (label: String, roots: [String], bytes: Int64, quiet: Bool, dir: URL?)] = [:]
     /// Mac → server: label of the files offered.
     @ObservationIgnored private var localLabel = ""
 
@@ -80,6 +81,7 @@ final class RdpClipboard {
     func sessionGone(_ s: RdpSession) {
         sessions[s.state.id] = nil
         offers[s.state.id] = nil
+        clearDock(s.state.id)
         cards.removeAll { $0.id == s.state.id && $0.kind != .error }
         if secretSession == s.state.id { secretSession = nil }
         if sessions.isEmpty {
@@ -208,7 +210,7 @@ final class RdpClipboard {
         }
         let label = roots.count == 1 ? roots[0] : L.t("files.filesCount", count)
         let quiet = bytes <= Self.quietLimit
-        offers[s.state.id] = (label, bytes, quiet, nil)
+        offers[s.state.id] = (label, roots, bytes, quiet, nil)
         if bytes <= Self.autoDownloadLimit {
             download(s.state.id)
         } else {
@@ -234,13 +236,20 @@ final class RdpClipboard {
     func dismiss(_ sessionId: String) {
         sessions[sessionId]?.s?.send(RdpProtocol.filesDismiss())
         offers[sessionId] = nil
+        clearDock(sessionId)
         cards.removeAll { $0.id == sessionId }
+    }
+
+    private func clearDock(_ id: String) {
+        TransferProgress.shared.clipFinished(id + ".down")
+        TransferProgress.shared.clipFinished(id + ".up")
     }
 
     func progress(_ s: RdpSession, upload: Bool, index: Int, count: Int, done: Int64, total: Int64) {
         let id = s.state.id
         let label = upload ? localLabel : (offers[id]?.label ?? "")
         if total <= Self.quietLimit { return }
+        TransferProgress.shared.clipProgress(id + (upload ? ".up" : ".down"), done: done, total: total)
         if var c = cards.first(where: { $0.id == id }), c.kind == .progress, c.upload == upload {
             c.done = done
             c.total = total
@@ -253,22 +262,32 @@ final class RdpClipboard {
         }
     }
 
-    /// The server's files are in `folder`: put them on the Mac clipboard, ready for Finder.
+    /// The server's files are in `folder`: put them on the Mac clipboard, ready for Finder, and
+    /// offer them to the other sessions (they pull the files from the Mac when pasting).
     func filesDownloaded(_ folder: String, by s: RdpSession) {
         let id = s.state.id
         let o = offers.removeValue(forKey: id)
+        TransferProgress.shared.clipFinished(id + ".down")
         let dir = URL(fileURLWithPath: folder, isDirectory: true)
-        let items = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
-            .map { dir.appendingPathComponent($0) as NSURL }
-        guard !items.isEmpty else {
+        let present = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+        let wanted = o?.roots.filter(present.contains) ?? []
+        let names = wanted.isEmpty ? present : wanted
+        let urls = names.map { dir.appendingPathComponent($0) }
+        guard !urls.isEmpty else {
             show(Card(id: id, kind: .error, label: o?.label ?? "", detail: L.t("files.errors.not-downloaded")))
             return
         }
-        write { $0.writeObjects(items) }
+        write { $0.writeObjects(urls.map { $0 as NSURL }) }
+        let others = live.filter { $0 !== s }
+        if !others.isEmpty {
+            localLabel = urls.count == 1 ? urls[0].lastPathComponent : L.t("files.filesCount", urls.count)
+            for t in others { t.send(RdpProtocol.filesLocal(urls.map(\.path))) }
+        }
         if o?.quiet == true {
             cards.removeAll { $0.id == id }
         } else {
             show(Card(id: id, kind: .done, label: o?.label ?? "", detail: L.t("files.pasteInFinder")))
+            TransferProgress.notifyDownloaded(o?.label ?? urls[0].lastPathComponent, detail: L.t("files.pasteInFinder"))
         }
     }
 
@@ -277,6 +296,7 @@ final class RdpClipboard {
         let text = L.t(key) == key ? code : L.t(key)
         show(Card(id: s.state.id, kind: .error, label: offers[s.state.id]?.label ?? "", detail: text), image: code.hasPrefix("image-"))
         offers[s.state.id] = nil
+        clearDock(s.state.id)
     }
 
     // MARK: cards

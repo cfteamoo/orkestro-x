@@ -10,7 +10,7 @@ struct FilesTab: View {
 
     var body: some View {
         let st = Sessions.shared.state(tabId)
-        ZStack(alignment: .bottom) {
+        ZStack(alignment: .top) {
             if let s = Sessions.shared.files[tabId], s.path != nil {
                 FilesBrowser(session: s, active: model.activeTabId == tabId, focusRequest: model.focusRequest)
             }
