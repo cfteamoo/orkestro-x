@@ -1,5 +1,12 @@
 # Orkestro X release notes
 
+## 0.12
+
+- The tabs stay at the top of the window when a session ends after its VPN drops: the ended tab
+  made the right column taller than the window, which then sat centred and slid the tab row out
+  at the top. Each tab now gets exactly the room under the tab row.
+- The tabs no longer slide under the sidebar (0.11 removed the tab strip's side inset too).
+
 ## 0.11
 
 - The tabs no longer drift down, up or out of sight (SSH tabs showed none): the tab strip sits

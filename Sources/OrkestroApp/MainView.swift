@@ -62,8 +62,15 @@ struct ReadyView: View {
                     TabBarView()
                         .background(DialogColors.page, ignoresSafeAreaEdges: .top)
                     Divider()
-                    TabContent()
+                    // The tabs get exactly the room under the tab row: no tab (an ended session
+                    // showed it) can make this column taller than the window, which then sat
+                    // centred and slid the tab row out at the top.
+                    GeometryReader { g in
+                        TabContent(size: g.size)
+                    }
+                    .clipped()
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .ignoresSafeArea(.container, edges: .top)
             }
             // 60 pt up: clear of a remote Windows taskbar (40 pt on Windows 10, 48 on 11).
@@ -93,12 +100,14 @@ struct ReadyView: View {
     }
 }
 
-/// Every session stays alive while hidden: only the active tab is visible and gets input.
+/// Every session stays alive while hidden: only the active tab is visible and gets input. Each
+/// tab is laid out in exactly the given size, from the top.
 struct TabContent: View {
     @Environment(AppModel.self) private var model
+    let size: CGSize
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             ForEach(model.tabs) { tab in
                 let active = tab.id == model.activeTabId
                 Group {
@@ -109,12 +118,13 @@ struct TabContent: View {
                     case .files: FilesTab(tabId: tab.id)
                     }
                 }
+                .frame(width: size.width, height: size.height, alignment: .top)
                 .opacity(active ? 1 : 0)
                 .allowsHitTesting(active)
                 .accessibilityHidden(!active)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(width: size.width, height: size.height, alignment: .top)
     }
 }
 

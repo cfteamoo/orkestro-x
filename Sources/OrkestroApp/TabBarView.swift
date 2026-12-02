@@ -53,9 +53,10 @@ struct TabBarView: View {
                 .onPreferenceChange(TabFramesKey.self) { frames = $0 }
             }
             // The strip sits under the window toolbar: without this, macOS insets its content by the
-            // toolbar's height, so the tabs drifted down, up (it could scroll vertically) or out
-            // of sight. Horizontal scrolling only.
-            .ignoresSafeArea()
+            // toolbar's height and the tabs went out of sight. Only the top: the left side lies
+            // next to the sidebar, which floats over the window on macOS 26 (ignoring that inset
+            // too slid the tabs under it). Horizontal scrolling only.
+            .ignoresSafeArea(.container, edges: .top)
             .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             .scrollIndicators(.never)
             .frame(height: model.toolbarHeight)
