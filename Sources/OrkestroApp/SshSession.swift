@@ -80,6 +80,11 @@ final class SshSession: NSObject, TerminalViewDelegate {
         }
         if endedBar { terminal.feed(text: "\r\n" + L.t("session.reconnectedLine") + "\r\n") }
         endedBar = false
+        if let dir = state.startDir {
+            // Single quotes keep spaces and $ as they are; a ' inside becomes '\''.
+            let quoted = "'" + dir.replacingOccurrences(of: "'", with: "'\\''") + "'"
+            sh.write(Data("cd \(quoted)\n".utf8))
+        }
         c.queue.async { sh.run() }
         Log.shared.info("ssh \(n.host):\(n.port) session \(tid.prefix(8)) connected")
     }

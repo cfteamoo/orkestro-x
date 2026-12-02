@@ -58,6 +58,7 @@ final class AppModel {
     var credentialAsk: CredentialAsk?
     var trustAsk: TrustAsk?
     var importFlow: ImportFlow?
+    var exportFlow: ExportFlow?
     var backupError: String?
 
     private var clipboardClear: Task<Void, Never>?
@@ -416,6 +417,16 @@ final class AppModel {
         tabs.append(tab)
         activeTabId = tab.id
         Sessions.shared.start(tab: tab, node: n, sftp: true)
+        focusRequest += 1
+    }
+
+    /// Another SSH session of a connection, starting in a folder ("Open in Terminal" in the file tab).
+    func openSsh(_ id: String, startDir: String) {
+        guard let n = node(id), n.kind == .ssh else { return }
+        let tab = TabItem(id: UUID().uuidString, kind: .ssh, nodeId: id, title: n.name)
+        tabs.append(tab)
+        activeTabId = tab.id
+        Sessions.shared.start(tab: tab, node: n, startDir: startDir)
         focusRequest += 1
     }
 

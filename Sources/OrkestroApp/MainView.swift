@@ -67,6 +67,7 @@ struct ReadyView: View {
         .sheet(item: $model.trustAsk) { ask in TrustSheet(ask: ask) }
         .sheet(item: $model.credentialAsk) { ask in CredentialSheet(ask: ask) }
         .sheet(item: $model.importFlow) { flow in ImportSheet(flow: flow) }
+        .sheet(item: $model.exportFlow) { flow in ExportSheet(flow: flow) }
     }
 
     /// Thin divider that changes the sidebar width (220–520 px).

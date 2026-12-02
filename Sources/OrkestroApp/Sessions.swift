@@ -21,6 +21,8 @@ final class SessionState {
     var oneTimeUser: String?
     var oneTimePassword: String?
     var oneTimeDomain: String?
+    /// SSH: folder to `cd` into once the shell is up ("Open in Terminal" from a file tab).
+    var startDir: String?
 
     init(id: String, node: Node) {
         self.id = id
@@ -69,8 +71,9 @@ final class Sessions {
         return states[id]?.status ?? .closed
     }
 
-    func start(tab: TabItem, node: Node, sftp: Bool = false) {
+    func start(tab: TabItem, node: Node, sftp: Bool = false, startDir: String? = nil) {
         let st = SessionState(id: tab.id, node: node)
+        st.startDir = startDir
         states[tab.id] = st
         connect(st, sftp: sftp, firstTry: true)
     }

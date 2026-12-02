@@ -1,0 +1,448 @@
+#if os(macOS)
+import AppKit
+import Observation
+import OrkestroCore
+import Security
+import UniformTypeIdentifiers
+
+/// A file tab's session: SFTP (on an SSH connection or an FTP/SFTP one) or FTP/FTPS.
+/// Browsing state for the view, transfers, open/edit. Behaviour as in Orkestro's FilesView.
+@MainActor
+@Observable
+final class FilesSession {
+    let state: SessionState
+    let isSftp: Bool
+
+    private(set) var engine: FilesEngine?
+    private(set) var path: String?
+    private(set) var back: [String] = []
+    private(set) var forward: [String] = []
+    private(set) var entries: [RemoteEntry] = []
+    private(set) var loading = false
+    private(set) var error: String?
+    var showHidden = AppModel.shared.settings.bool("filesShowHidden")
+    var selection = Set<String>()
+    /// Rows of the transfer list, oldest first.
+    private(set) var transfers: [TransferInfo] = []
+    /// Names already in the folder, waiting for Replace / Skip.
+    var clash: Clash?
+    var prompt: Prompt?
+
+    struct Clash: Identifiable {
+        let id = UUID()
+        var urls: [URL]
+        var names: [String]
+        var dir: String
+    }
+
+    struct Prompt: Identifiable {
+        enum Kind { case mkdir, rename, chmod }
+        let id = UUID()
+        var kind: Kind
+        var entry: RemoteEntry?
+        var value: String
+        var error: String?
+    }
+
+    init(state: SessionState, sftp: Bool) {
+        self.state = state
+        isSftp = sftp
+    }
+
+    // MARK: connect
+
+    func connect(_ creds: Credentials, quickFail: Bool) async throws {
+        close()
+        let n = state.node
+        let settings = AppModel.shared.settings
+        let timeout: TimeInterval = quickFail ? 8 : 15
+        let startDir = n.kind == .ftp && !n.startDir.isEmpty ? n.startDir : nil
+        let backend: FileBackend
+        do {
+            if isSftp {
+                let check = n.onOff("hostKeyCheck") ?? settings.bool("sshHostKeyCheck")
+                let host = n.host, port = n.port
+                let b = try await SftpBackend.connect(
+                    .init(host: host, port: port, user: creds.user, password: creds.password, startDir: startDir, timeout: timeout)
+                ) { key in
+                    guard let key else { return true }
+                    let entry = TrustEntry(kind: .ssh, host: host, port: port, fingerprint: key.fingerprint, keyType: key.type,
+                                           savedAt: ISO8601DateFormatter().string(from: Date()))
+                    return await Sessions.shared.checkTrust(entry, enabled: check)
+                }
+                backend = b
+            } else {
+                let enc = FtpBackend.Encryption(rawValue: n.encryption.rawValue) ?? .explicit
+                let check = enc != .none && (n.onOff("certCheck") ?? settings.bool("ftpsCertCheck"))
+                let host = n.host, port = n.port
+                let trust: (@Sendable (TlsCertificate) async -> Bool)? = check ? { cert in
+                    // A certificate from a trusted authority for this address passes silently.
+                    if FilesSession.systemTrusts(cert, host: host) { return true }
+                    let entry = TrustEntry(kind: .tls, host: host, port: port, fingerprint: cert.fingerprint,
+                                           subject: cert.subject, issuer: cert.issuer,
+                                           validTo: FilesSession.validTo(cert),
+                                           savedAt: ISO8601DateFormatter().string(from: Date()))
+                    return await Sessions.shared.checkTrust(entry, enabled: true)
+                } : nil
+                backend = try await FtpBackend.connect(
+                    .init(host: host, port: port, user: creds.user, password: creds.password, startDir: startDir,
+                          encryption: enc, timeout: timeout),
+                    trust: trust)
+            }
+        } catch let e as SshError {
+            throw ConnectError(message: e.message, noAnswer: e.noAnswer)
+        } catch let e as FtpError {
+            throw ConnectError(message: e.message, noAnswer: e.noAnswer)
+        } catch {
+            throw ConnectError(message: error.filesMessage)
+        }
+
+        let tid = state.id
+        Self.syncParallel()
+        backend.onLost = { _ in
+            Task { @MainActor in Sessions.shared.ended(tid, error: L.t("files.err.lost")) }
+        }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Orkestro X Files", isDirectory: true)
+        let e = FilesEngine(backend: backend, tmpRoot: tmp, parallel: { FilesSession.parallelSetting() }) { [weak self] info in
+            Task { @MainActor in self?.update(info) }
+        }
+        engine = e
+        let home: String
+        do {
+            home = try await e.home()
+        } catch {
+            close()
+            throw ConnectError(message: error.filesMessage)
+        }
+        // Reconnect keeps the folder on screen.
+        await load(path ?? home)
+        Log.shared.info("files \(isSftp ? "sftp" : "ftp") \(n.host):\(n.port) session \(tid.prefix(8)) ready")
+    }
+
+    /// "Transfers at a time", readable from the transfer threads (set on the main thread).
+    nonisolated(unsafe) static var parallel = 1
+
+    nonisolated static func parallelSetting() -> Int { parallel }
+
+    static func syncParallel() { parallel = min(4, max(1, AppModel.shared.settings.int("filesParallel"))) }
+
+    /// Does the chain lead to an authority macOS trusts, with the address matching?
+    nonisolated static func systemTrusts(_ cert: TlsCertificate, host: String) -> Bool {
+        let certs = cert.chain.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
+        guard !certs.isEmpty else { return false }
+        var trust: SecTrust?
+        guard SecTrustCreateWithCertificates(certs as CFArray, SecPolicyCreateSSL(true, host as CFString), &trust) == errSecSuccess,
+              let trust
+        else { return false }
+        return SecTrustEvaluateWithError(trust, nil)
+    }
+
+    nonisolated static func validTo(_ cert: TlsCertificate) -> String? {
+        guard let der = cert.chain.first, let c = SecCertificateCreateWithData(nil, der as CFData),
+              let values = SecCertificateCopyValues(c, [kSecOIDX509V1ValidityNotAfter] as CFArray, nil) as? [String: Any],
+              let entry = values[kSecOIDX509V1ValidityNotAfter as String] as? [String: Any],
+              let num = entry[kSecPropertyKeyValue as String] as? NSNumber
+        else { return nil }
+        let date = Date(timeIntervalSinceReferenceDate: num.doubleValue)
+        return ISO8601DateFormatter().string(from: date)
+    }
+
+    func close() {
+        engine?.close()
+        engine = nil
+        for t in transfers where !t.finished { TransferProgress.shared.finish(t.id) }
+    }
+
+    // MARK: browsing
+
+    func load(_ p: String, keepSelection: Bool = false) async {
+        guard let engine else { return }
+        loading = true
+        do {
+            let list = try await engine.list(p)
+            entries = list
+            path = p
+            error = nil
+            if !keepSelection { selection = [] } else { selection = selection.filter { n in list.contains { $0.name == n } } }
+        } catch {
+            self.error = L.t("fileTab.error", error.filesMessage)
+            if path == nil { path = p }
+        }
+        loading = false
+    }
+
+    func go(_ p: String) {
+        if let cur = path, cur != p {
+            back.append(cur)
+            forward = []
+        }
+        Task { await load(p) }
+    }
+
+    func goBack() {
+        guard let p = back.popLast(), let cur = path else { return }
+        forward.insert(cur, at: 0)
+        Task { await load(p) }
+    }
+
+    func goForward() {
+        guard !forward.isEmpty, let cur = path else { return }
+        let p = forward.removeFirst()
+        back.append(cur)
+        Task { await load(p) }
+    }
+
+    func goUp() {
+        guard let p = path, p != "/" else { return }
+        go(RemotePath.parent(p))
+    }
+
+    func refresh() {
+        guard let p = path else { return }
+        Task { await load(p, keepSelection: true) }
+    }
+
+    func full(_ e: RemoteEntry) -> String { RemotePath.join(path ?? "/", e.name) }
+
+    var selectedEntries: [RemoteEntry] { entries.filter { selection.contains($0.name) } }
+
+    func entry(_ name: String) -> RemoteEntry? { entries.first { $0.name == name } }
+
+    private func toastError(_ error: Error) {
+        AppModel.shared.toast(L.t("fileTab.error", error.filesMessage), tone: .error)
+    }
+
+    // MARK: actions
+
+    /// Double click / Enter: a folder opens; a file is edited or downloaded (setting).
+    func activate(_ e: RemoteEntry) {
+        if e.isDirLike { return go(full(e)) }
+        if e.kind == .link && e.linkTo == nil, let engine {
+            // A link the server couldn't resolve: try it as a folder first.
+            let p = full(e)
+            Task {
+                if (try? await engine.list(p)) != nil { go(p) } else { activateFile(e) }
+            }
+            return
+        }
+        activateFile(e)
+    }
+
+    private func activateFile(_ e: RemoteEntry) {
+        let mode = AppModel.shared.settings.string("filesDoubleClick")
+        if mode == "download" || (mode == "auto" && RemoteFiles.isBinary(e.name)) {
+            download([e])
+        } else {
+            open(e, edit: true)
+        }
+    }
+
+    func download(_ list: [RemoteEntry]) {
+        guard let engine, !list.isEmpty else { return }
+        guard let dest = Self.downloadFolder() else { return }
+        let items = list.map { (path: full($0), entry: $0) }
+        engine.download(items, to: dest)
+    }
+
+    /// Where downloads go: Downloads, the chosen folder, or asked each time (nil = canceled).
+    static func downloadFolder() -> URL? {
+        let s = AppModel.shared.settings
+        var dest = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads")
+        let custom = s.string("filesDownloadDir")
+        if s.string("filesDownloadMode") == "custom", !custom.isEmpty, FileManager.default.fileExists(atPath: custom) {
+            dest = URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        if s.string("filesDownloadMode") == "ask" {
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = true
+            panel.directoryURL = dest
+            panel.prompt = L.t("fileTab.menu.download")
+            guard panel.runModal() == .OK, let u = panel.url else { return nil }
+            dest = u
+        }
+        return dest
+    }
+
+    /// Upload; names already in the folder follow the setting ("ask" shows the clash sheet).
+    func upload(_ urls: [URL], decision: String? = nil) {
+        guard let engine, let dir = path, !urls.isEmpty else { return }
+        let mode = decision ?? AppModel.shared.settings.string("filesConflict")
+        if mode == "replace" {
+            engine.upload(urls, to: dir)
+            return
+        }
+        Task {
+            do {
+                let names = urls.map(\.lastPathComponent)
+                let taken = try await engine.existing(names, in: dir)
+                if !taken.isEmpty && mode == "ask" {
+                    clash = Clash(urls: urls, names: taken, dir: dir)
+                    return
+                }
+                let rest = urls.filter { !taken.contains($0.lastPathComponent) }
+                if !rest.isEmpty { engine.upload(rest, to: dir) }
+            } catch {
+                toastError(error)
+            }
+        }
+    }
+
+    func resolveClash(_ c: Clash, replace: Bool) {
+        clash = nil
+        guard let engine else { return }
+        let list = replace ? c.urls : c.urls.filter { !c.names.contains($0.lastPathComponent) }
+        if !list.isEmpty { engine.upload(list, to: c.dir) }
+    }
+
+    func pickAndUpload() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = L.t("fileTab.upload").replacingOccurrences(of: "…", with: "")
+        guard panel.runModal() == .OK else { return }
+        upload(panel.urls)
+    }
+
+    /// Download to a temporary folder and open it; editing uploads every save back.
+    func open(_ e: RemoteEntry, edit: Bool) {
+        guard let engine else { return }
+        let remote = full(e)
+        Task {
+            do {
+                let local = try await engine.fetchForOpening(remote, entry: e, edit: edit)
+                try await Self.openLocal(local, edit: edit)
+                if edit { engine.watchEdits(local: local, remote: remote, name: e.name) }
+            } catch let err as FilesError where err == .canceled {
+                return
+            } catch {
+                toastError(error)
+            }
+        }
+    }
+
+    /// In its default app, or (edit) in the chosen editor / the text editor of macOS.
+    static func openLocal(_ url: URL, edit: Bool) async throws {
+        let ws = NSWorkspace.shared
+        guard edit else {
+            if !ws.open(url) { throw FilesError.local(url.lastPathComponent) }
+            return
+        }
+        let chosen = AppModel.shared.settings.string("filesEditor")
+        let app = !chosen.isEmpty && FileManager.default.fileExists(atPath: chosen)
+            ? URL(fileURLWithPath: chosen)
+            : ws.urlForApplication(toOpen: UTType.plainText)
+        guard let app else {
+            if !ws.open(url) { throw FilesError.local(url.lastPathComponent) }
+            return
+        }
+        _ = try await ws.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    func remove(_ list: [RemoteEntry]) {
+        guard let engine, !list.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = list.count == 1 ? L.t("fileTab.confirmDelete", "“\(list[0].name)”") : L.t("fileTab.confirmDeleteMany", list.count)
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: L.t("fileTab.menu.delete"))
+        alert.addButton(withTitle: L.t("common.cancel"))
+        alert.buttons[0].hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let items = list.map { (path: full($0), isDir: $0.kind == .dir) }
+        Task {
+            do { try await engine.remove(items) } catch { toastError(error) }
+            refresh()
+        }
+    }
+
+    func runPrompt() {
+        guard var p = prompt, let engine, let dir = path else { return }
+        let v = p.value.trimmingCharacters(in: .whitespaces)
+        Task {
+            do {
+                switch p.kind {
+                case .chmod:
+                    guard let mode = RemoteFiles.parseOctal(v) else {
+                        p.error = L.t("fileTab.permsInvalid")
+                        prompt = p
+                        return
+                    }
+                    try await engine.chmod(full(p.entry!), mode: mode)
+                case .mkdir, .rename:
+                    guard RemoteFiles.validName(v) else {
+                        p.error = L.t("fileTab.invalidName")
+                        prompt = p
+                        return
+                    }
+                    if p.kind == .mkdir {
+                        try await engine.mkdir(RemotePath.join(dir, v))
+                    } else {
+                        try await engine.rename(full(p.entry!), to: RemotePath.join(dir, v))
+                    }
+                    selection = [v]
+                }
+                prompt = nil
+                await load(dir, keepSelection: true)
+            } catch {
+                p.error = L.t("fileTab.error", error.filesMessage)
+                prompt = p
+            }
+        }
+    }
+
+    func copyPath(_ e: RemoteEntry) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(full(e), forType: .string)
+        AppModel.shared.toast(L.t("fileTab.pathCopied"))
+    }
+
+    /// "Open in Terminal": another SSH session of the same connection, in that folder.
+    var canTerminal: Bool { AppModel.shared.node(state.node.id)?.kind == .ssh }
+
+    func openTerminal(_ dir: String) {
+        AppModel.shared.openSsh(state.node.id, startDir: dir)
+    }
+
+    // MARK: transfers
+
+    private func update(_ info: TransferInfo) {
+        if let i = transfers.firstIndex(where: { $0.id == info.id }) {
+            let wasDone = transfers[i].finished
+            if wasDone && !info.finished { return } // a late progress event
+            transfers[i] = info
+            if !wasDone && info.finished { finished(info) }
+        } else {
+            transfers.append(info)
+            if info.finished { finished(info) }
+        }
+        TransferProgress.shared.update(info, session: state.id)
+    }
+
+    private func finished(_ info: TransferInfo) {
+        // An upload into the folder on screen: show the new files.
+        if info.state == .done && info.direction == .up && info.purpose == .normal && info.target == path { refresh() }
+        if info.state == .done && info.direction == .down && info.purpose == .normal, let local = info.local {
+            // Downloads bounce the Downloads stack in the Dock, like Safari.
+            DistributedNotificationCenter.default().post(name: .init("com.apple.DownloadFileFinished"), object: local.path)
+        }
+    }
+
+    func cancel(_ id: UUID) { engine?.cancel(id) }
+
+    func clearFinished() {
+        transfers.removeAll { $0.finished }
+    }
+}
+
+extension RemoteEntry {
+    // Sort values for the table columns (the real order comes from RemoteFiles.sorted).
+    var sortName: String { name }
+    var sortTime: Double { mtime?.timeIntervalSince1970 ?? 0 }
+    var sortPerms: String { perms ?? "" }
+    var sortOwner: String { owner ?? "" }
+}
+#endif
