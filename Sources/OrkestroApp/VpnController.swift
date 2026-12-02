@@ -137,6 +137,15 @@ final class VpnController {
         }
     }
 
+    /// Is this VPN connected right now (asked fresh, not the last poll)?
+    func isUp(_ name: String) async -> Bool {
+        if let names = await engine.refresh() {
+            if names != connected { connected = names }
+            return names.contains(name)
+        }
+        return connected.contains(name)
+    }
+
     func loadServices() {
         Task { if let list = try? await engine.ops.list() { services = list } }
     }

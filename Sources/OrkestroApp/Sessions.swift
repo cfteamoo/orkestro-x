@@ -84,6 +84,7 @@ final class Sessions {
         if let fresh = AppModel.shared.node(st.node.id) { st.node = fresh }
         st.status = .connecting
         st.error = nil
+        st.details = nil
         st.serverStep = false
         st.retrying = false
         connect(st, sftp: files[id]?.isSftp ?? (st.node.kind == .ssh && AppModel.shared.tabs.first { $0.id == id }?.kind == .files), firstTry: true)
@@ -203,16 +204,27 @@ final class Sessions {
 
     func closeAll() { for id in Array(states.keys) { close(id) } }
 
-    /// The session ended by itself (server closed it, network dropped).
+    /// The session ended by itself (server closed it, network dropped). A drop is told in plain
+    /// words — and when the connection's VPN is no longer up, that it was the VPN; the library's
+    /// own text goes under it. The VPN is asked before the session lets go of it (which may stop it).
     func ended(_ id: String, error: String?) {
         guard let st = states[id] else { return }
-        if let error {
-            st.status = .error
-            st.error = error
-        } else {
+        guard let error else {
             st.status = .closed
+            VpnController.shared.sessionEnded(id)
+            return
         }
-        VpnController.shared.sessionEnded(id)
+        st.status = .error
+        st.error = L.t("session.dropped")
+        st.details = error
+        guard let vpn = Tree.vpn(for: st.node, in: AppModel.shared.nodes) else {
+            VpnController.shared.sessionEnded(id)
+            return
+        }
+        Task {
+            if await !VpnController.shared.isUp(vpn), st.status == .error { st.error = L.t("session.vpnDropped", vpn) }
+            VpnController.shared.sessionEnded(id)
+        }
     }
 
     func sendCtrlAltDel() {

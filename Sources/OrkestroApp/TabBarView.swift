@@ -63,8 +63,6 @@ struct TabBarView: View {
         }
         // The height of the compact window toolbar: the tabs line up with the window buttons.
         .frame(height: 38)
-        // The same frosted glass as the sidebar (the desktop shows through, blurred).
-        .background(BehindWindowGlass())
         .onChange(of: model.settings.bool("showHome")) { _, show in
             if !show && model.activeTabId == "home", let first = model.tabs.first(where: { $0.kind != .home }) {
                 model.select(tab: first.id)
@@ -210,27 +208,39 @@ struct TabMenu: View {
     }
 }
 
-/// Frosted glass that blurs what is behind the window, as the sidebar does.
-struct BehindWindowGlass: NSViewRepresentable {
+/// The tab row inside frosted glass that blurs what is behind the window (as the sidebar does).
+/// The row is hosted inside the glass view, so the glass is always under it, never over it.
+struct GlassTabRow<Content: View>: NSViewRepresentable {
+    let content: Content
+
     func makeNSView(context: Context) -> NSVisualEffectView {
         let v = NSVisualEffectView()
         v.material = .sidebar
         v.blendingMode = .behindWindow
         v.state = .followsWindowActiveState
+        let host = NSHostingView(rootView: content)
+        host.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(host)
+        NSLayoutConstraint.activate([
+            host.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            host.topAnchor.constraint(equalTo: v.topAnchor),
+            host.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+        ])
         return v
     }
 
-    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {
+        (v.subviews.first as? NSHostingView<Content>)?.rootView = content
+    }
 }
 
-/// One connected VPN: green dot and name (a plain button — a menu label would drop the colour);
-/// a click offers to disconnect.
 struct VpnChip: View {
     let name: String
-    @State private var asking = false
 
     var body: some View {
-        Button { asking = true } label: {
+        // A real menu on click: nothing preselected, the item lit blue under the pointer.
+        Button { VpnMenu.show(name) } label: {
             HStack(spacing: 5) {
                 Circle().fill(Color.green).frame(width: 7, height: 7)
                 Text(name).font(.system(size: 11)).lineLimit(1)
@@ -240,13 +250,28 @@ struct VpnChip: View {
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
         .help(L.t("tabs.vpnTitle", name))
-        .popover(isPresented: $asking, arrowEdge: .bottom) {
-            Button(L.t("tabs.vpnDisconnect", name)) {
-                asking = false
-                VpnController.shared.disconnect(name)
-            }
-            .padding(10)
-        }
+    }
+}
+
+/// The system menu under the pointer with "Disconnect …".
+@MainActor
+enum VpnMenu {
+    final class Action: NSObject {
+        let run: () -> Void
+        init(_ run: @escaping () -> Void) { self.run = run }
+        @objc func fire() { run() }
+    }
+
+    static func show(_ name: String) {
+        let menu = NSMenu()
+        let action = Action { VpnController.shared.disconnect(name) }
+        let item = NSMenuItem(title: L.t("tabs.vpnDisconnect", name), action: #selector(Action.fire), keyEquivalent: "")
+        item.target = action
+        item.representedObject = action
+        menu.addItem(item)
+        var at = NSEvent.mouseLocation
+        at.y -= 6
+        menu.popUp(positioning: nil, at: at, in: nil)
     }
 }
 

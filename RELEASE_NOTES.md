@@ -1,5 +1,16 @@
 # Orkestro X release notes
 
+## 0.9
+
+- The tabs are back: in 0.8 the frosted glass of the tab row covered them. The row is now hosted
+  inside the glass.
+- The VPN indicator opens a real menu: nothing is preselected and the item lights up under the
+  pointer.
+- A dropped session says why in plain words: "Connection to the server was lost", or, when the
+  connection's VPN is no longer up, that the VPN is off. The library's own text is shown small
+  under it.
+- SSH: the "ended" bar pushes the terminal down instead of covering its first lines.
+
 ## 0.8
 
 - Toolbar icons are filled Apple symbols in the toolbar's dark colour (the pencil, which Apple has

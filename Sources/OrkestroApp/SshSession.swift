@@ -158,18 +158,19 @@ struct TerminalTab: View {
 
     var body: some View {
         let st = Sessions.shared.state(tabId)
+        let ended = st.map { ($0.status == .closed || $0.status == .error) && Sessions.shared.ssh[tabId] != nil } ?? false
         ZStack(alignment: .top) {
-            if let s = Sessions.shared.ssh[tabId] {
-                TerminalHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
-                    .padding(6)
-                    .background(Color(nsColor: s.terminal.nativeBackgroundColor), ignoresSafeAreaEdges: [])
-            }
-            if let st {
-                if st.status == .connecting || (st.status == .error && Sessions.shared.ssh[tabId] == nil) {
-                    ConnectingOverlay(state: st)
-                } else if st.status == .closed || st.status == .error {
-                    EndedBar(state: st)
+            // The ended bar sits above the terminal and pushes it down: no output is hidden.
+            VStack(spacing: 0) {
+                if ended, let st { EndedBar(state: st) }
+                if let s = Sessions.shared.ssh[tabId] {
+                    TerminalHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
+                        .padding(6)
+                        .background(Color(nsColor: s.terminal.nativeBackgroundColor), ignoresSafeAreaEdges: [])
                 }
+            }
+            if let st, st.status == .connecting || (st.status == .error && Sessions.shared.ssh[tabId] == nil) {
+                ConnectingOverlay(state: st)
             }
         }
         .onChange(of: model.settings) { Sessions.shared.ssh[tabId]?.applySettings() }
@@ -197,10 +198,16 @@ struct EndedCenter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(state.status == .error ? L.t("session.failed") : L.t("session.ended"))
+            // Shown after the tab has worked: always "ended"; the cause is under it.
+            Text(L.t("session.ended"))
                 .font(.system(size: 17, weight: .semibold))
             if let e = state.error, !e.isEmpty {
                 Text(e).font(.system(size: 13)).foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let d = state.details, !d.isEmpty, state.status == .error {
+                Text(d).font(.system(size: 11)).foregroundStyle(.tertiary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -226,7 +233,13 @@ struct EndedBar: View {
     var body: some View {
         HStack {
             Image(systemName: state.status == .error ? "exclamationmark.triangle" : "bolt.horizontal.circle")
-            Text(state.error ?? L.t("session.ended")).lineLimit(2)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(state.error ?? L.t("session.ended")).lineLimit(2)
+                // The library's own words, small, for diagnosis.
+                if let d = state.details, !d.isEmpty {
+                    Text(d).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
+                }
+            }
             Spacer()
             Button(L.t("session.reconnect")) {
                 Sessions.shared.ssh[state.id]?.endedBar = true
