@@ -44,16 +44,16 @@ struct SidebarView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        // On the glass panel (MainView): no background or dividing line of its own.
         VStack(spacing: 0) {
             SidebarToolbar()
-                .frame(height: 38)
-                .padding(.leading, 78) // room for the window buttons
+                .frame(height: 28)
+                .padding(.leading, 70) // room for the window buttons
                 .padding(.trailing, 8)
+                .padding(.top, 2)
                 .background(WindowDragArea())
-            Divider()
             TreeView()
         }
-        .background(.background.secondary)
     }
 }
 
@@ -153,7 +153,11 @@ struct SidebarToolbar: View {
 /// Opens the Settings window (the SwiftUI Settings scene).
 @MainActor
 func openSettings() {
-    NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    if let open = AppModel.shared.openSettingsAction {
+        open()
+    } else {
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
     NSApp.activate()
 }
 

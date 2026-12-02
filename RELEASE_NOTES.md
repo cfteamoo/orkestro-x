@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 0.2
+
+- Tabs can be dragged to a new place again (the window no longer takes the drag); a line shows
+  where the tab goes, past the last tab puts it at the end, Esc cancels.
+- The sidebar is a Liquid Glass panel, without dividing lines.
+- The toolbar's Settings button opens Settings.
+- RDP: `DOMAIN\user` (or `DOMAIN/user`) in the username works, as in Orkestro; the session
+  starts at the tab's size, without bars and without a jump once connected.
+- Terminal caret in grey (light on dark, dark on light) instead of blue, as in Orkestro.
+
 ## 0.1
 
 First trial build of Orkestro X, the native macOS version of Orkestro. It lives next to Orkestro

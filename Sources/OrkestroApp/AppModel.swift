@@ -62,6 +62,8 @@ final class AppModel {
     var backupError: String?
 
     private var clipboardClear: Task<Void, Never>?
+    /// SwiftUI's own way to open the Settings window (set by the main view).
+    @ObservationIgnored var openSettingsAction: (() -> Void)?
 
     private init() {}
 

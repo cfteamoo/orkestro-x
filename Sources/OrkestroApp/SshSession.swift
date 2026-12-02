@@ -40,7 +40,8 @@ final class SshSession: NSObject, TerminalViewDelegate {
         }
         terminal.nativeBackgroundColor = dark ? NSColor(white: 0.11, alpha: 1) : .white
         terminal.nativeForegroundColor = dark ? NSColor(white: 0.9, alpha: 1) : NSColor(white: 0.1, alpha: 1)
-        terminal.caretColor = .systemBlue
+        // Caret as in Orkestro: light grey on dark, near-black on light (not the accent color).
+        terminal.caretColor = dark ? NSColor(white: 0.9, alpha: 1) : NSColor(white: 0.1, alpha: 1)
     }
 
     func connect(_ creds: Credentials, quickFail: Bool) async throws {

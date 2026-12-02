@@ -3,10 +3,30 @@ import AppKit
 import OrkestroCore
 import SwiftUI
 
-/// Tabs in the title bar: Home, then a tab per session; free space moves the window and takes a
-/// dragged tab to the end. VPN indicator on the right. Not checked on a Mac.
+/// Tabs in the title bar: Home, then a tab per session; free space moves the window. VPN
+/// indicator on the right. Tabs are reordered with a drag of their own (not system drag and drop,
+/// which the window's drag area takes first); Esc cancels. Not checked on a Mac.
 struct TabBarView: View {
     @Environment(AppModel.self) private var model
+    /// The tab being dragged and how far it has moved.
+    @State private var dragId: String?
+    @State private var dragDX: CGFloat = 0
+    @State private var dragX: CGFloat = 0
+    @State private var frames: [String: CGRect] = [:]
+    @State private var escMonitor: Any?
+
+    private var shown: [TabItem] {
+        model.tabs.filter { $0.kind != .home || model.settings.bool("showHome") }
+    }
+
+    /// Where the dragged tab would go: before this tab, or nil for the end.
+    private var target: String? {
+        guard let id = dragId else { return nil }
+        for t in shown where t.id != id && t.kind != .home {
+            if let f = frames[t.id], f.midX > dragX { return t.id }
+        }
+        return nil
+    }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -15,51 +35,85 @@ struct TabBarView: View {
             }
             ScrollView(.horizontal) {
                 HStack(spacing: 4) {
-                    ForEach(model.tabs) { tab in
-                        if tab.kind != .home || model.settings.bool("showHome") {
-                            TabChip(tab: tab)
-                        }
+                    ForEach(shown) { tab in
+                        TabChip(tab: tab, dragging: dragId == tab.id, insertBefore: dragId != nil && target == tab.id,
+                                onDrag: { v in dragChanged(tab, v) }, onDragEnd: { dragEnded() })
+                            .offset(x: dragId == tab.id ? dragDX : 0)
+                            .zIndex(dragId == tab.id ? 1 : 0)
+                            .background(GeometryReader { g in
+                                Color.clear.preference(key: TabFramesKey.self, value: [tab.id: g.frame(in: .named("tabs"))])
+                            })
+                    }
+                    if dragId != nil && target == nil {
+                        Rectangle().fill(Color.accentColor).frame(width: 2, height: 22)
                     }
                 }
                 .padding(.horizontal, 6)
+                .coordinateSpace(name: "tabs")
+                .onPreferenceChange(TabFramesKey.self) { frames = $0 }
             }
             .scrollIndicators(.never)
             .fixedSize(horizontal: false, vertical: true)
-            // Free space: moves the window; a tab dropped here goes to the end.
+            // Free space moves the window.
             WindowDragArea()
                 .frame(minWidth: 40, maxWidth: .infinity)
-                .dropDestination(for: TabDrag.self) { items, _ in
-                    guard let t = items.first else { return false }
-                    model.moveTab(t.id, before: nil)
-                    return true
-                }
             if model.settings.bool("vpnShowInTabBar") {
                 VpnIndicator()
             }
         }
         .frame(height: 38)
-        .background(WindowDragArea())
         .onChange(of: model.settings.bool("showHome")) { _, show in
             if !show && model.activeTabId == "home", let first = model.tabs.first(where: { $0.kind != .home }) {
                 model.select(tab: first.id)
             }
         }
     }
+
+    private func dragChanged(_ tab: TabItem, _ v: DragGesture.Value) {
+        if dragId == nil {
+            dragId = tab.id
+            model.select(tab: tab.id)
+            // Esc puts the tab back.
+            escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+                guard e.keyCode == 53 else { return e }
+                MainActor.assumeIsolated { cancelDrag() }
+                return nil
+            }
+        }
+        guard dragId == tab.id else { return }
+        dragDX = v.translation.width
+        dragX = v.location.x
+    }
+
+    private func dragEnded() {
+        guard let id = dragId else { return }
+        model.moveTab(id, before: target)
+        cancelDrag()
+    }
+
+    private func cancelDrag() {
+        dragId = nil
+        dragDX = 0
+        if let m = escMonitor { NSEvent.removeMonitor(m) }
+        escMonitor = nil
+    }
 }
 
-/// What a dragged tab carries.
-struct TabDrag: Codable, Transferable {
-    var id: String
-    static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(contentType: .data)
+struct TabFramesKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { $1 }
     }
 }
 
 struct TabChip: View {
     @Environment(AppModel.self) private var model
     let tab: TabItem
+    var dragging = false
+    var insertBefore = false
+    var onDrag: (DragGesture.Value) -> Void = { _ in }
+    var onDragEnd: () -> Void = {}
     @State private var hover = false
-    @State private var dropBefore = false
 
     var body: some View {
         let active = model.activeTabId == tab.id
@@ -89,20 +143,19 @@ struct TabChip: View {
         .background(
             RoundedRectangle(cornerRadius: 7)
                 .fill(active ? Color(nsColor: .controlBackgroundColor) : (hover ? Color.primary.opacity(0.06) : .clear))
-                .shadow(color: .black.opacity(active ? 0.12 : 0), radius: 1, y: 0.5)
+                .shadow(color: .black.opacity(active || dragging ? 0.15 : 0), radius: dragging ? 4 : 1, y: 0.5)
         )
         .overlay(alignment: .leading) {
-            if dropBefore { Rectangle().fill(Color.accentColor).frame(width: 2).offset(x: -3) }
+            if insertBefore { Rectangle().fill(Color.accentColor).frame(width: 2, height: 22).offset(x: -3) }
         }
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { model.select(tab: tab.id) }
-        .draggable(TabDrag(id: tab.id)) { Text(tab.kind == .home ? L.t("tabs.home") : tab.title).padding(6) }
-        .dropDestination(for: TabDrag.self) { items, _ in
-            guard let t = items.first, t.id != tab.id else { return false }
-            model.moveTab(t.id, before: tab.id)
-            return true
-        } isTargeted: { dropBefore = $0 && tab.kind != .home }
+        // Home stays first: it can't be dragged.
+        .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("tabs"))
+                    .onChanged { onDrag($0) }
+                    .onEnded { _ in onDragEnd() },
+                 including: tab.kind == .home ? .subviews : .all)
         .contextMenu { if tab.kind != .home { TabMenu(tab: tab) } }
     }
 

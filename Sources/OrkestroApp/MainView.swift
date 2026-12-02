@@ -5,6 +5,7 @@ import SwiftUI
 
 struct MainView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openSettings) private var openSettingsWindow
 
     var body: some View {
         Group {
@@ -23,6 +24,10 @@ struct MainView: View {
         }
         .background(WindowAccessor())
         .preferredColorScheme(colorScheme)
+        .onAppear {
+            let open = openSettingsWindow
+            model.openSettingsAction = { open() }
+        }
     }
 
     private var colorScheme: ColorScheme? {
@@ -44,9 +49,14 @@ struct ReadyView: View {
         ZStack(alignment: .bottomTrailing) {
             HStack(spacing: 0) {
                 if model.sidebarVisible {
+                    // A floating Liquid Glass panel, as macOS 26 sidebars; no dividing line.
                     SidebarView()
                         .frame(width: CGFloat(model.settings.int("sidebarWidth")))
-                    resizeHandle
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(alignment: .trailing) { resizeHandle.offset(x: 6) }
+                        .padding(.leading, 6)
+                        .padding(.vertical, 6)
+                        .padding(.trailing, 2)
                 }
                 VStack(spacing: 0) {
                     TabBarView()
@@ -70,14 +80,13 @@ struct ReadyView: View {
         .sheet(item: $model.exportFlow) { flow in ExportSheet(flow: flow) }
     }
 
-    /// Thin divider that changes the sidebar width (220–520 px).
+    /// Invisible strip at the panel's edge that changes the sidebar width (220–520 px).
     private var resizeHandle: some View {
-        Rectangle()
-            .fill(Color(nsColor: .separatorColor))
+        Color.clear
             .frame(width: 1)
             .overlay(
                 Color.clear
-                    .frame(width: 7)
+                    .frame(width: 8)
                     .contentShape(Rectangle())
                     .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
                     .gesture(

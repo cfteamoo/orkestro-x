@@ -44,8 +44,13 @@ final class RdpSession {
         let n = node
         let model = AppModel.shared
         let d = display
+        // The tab is laid out a moment after it opens: wait for its real size (up to 1 s), so the
+        // server starts with a desktop that fills it (no bars, no jump once connected).
+        for _ in 0..<20 where canvas.bounds.width < 100 || canvas.window == nil {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         let scale = canvas.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let size = canvas.bounds.size.width > 100 ? canvas.bounds.size : CGSize(width: 1280, height: 800)
+        let size = canvas.bounds.size.width >= 100 ? canvas.bounds.size : Self.estimatedTabSize()
         let g = RdpConfig.geometry(width: max(640, size.width), height: max(480, size.height), backingScale: scale, display: d)
         lastRequest = g
         let options = RdpConfig.helperOptions(
@@ -75,7 +80,8 @@ final class RdpSession {
             }
         }
         do {
-            try h.start(.init(executable: Self.helperURL, host: n.host, port: n.port, user: creds.user, domain: creds.domain,
+            let (user, domain) = Self.splitUser(creds.user, domain: creds.domain)
+            try h.start(.init(executable: Self.helperURL, host: n.host, port: n.port, user: user, domain: domain,
                               password: creds.password, width: g.width, height: g.height, options: options))
         } catch {
             helper = nil
@@ -170,6 +176,24 @@ final class RdpSession {
             if !ok { helperError = L.t("trust.declined") }
             h.send(RdpProtocol.certAnswer(ok))
         }
+    }
+
+    /// The tab's size from the window when the view isn't laid out yet.
+    static func estimatedTabSize() -> CGSize {
+        let model = AppModel.shared
+        guard let w = NSApp.keyWindow ?? NSApp.mainWindow else { return CGSize(width: 1280, height: 800) }
+        let r = w.contentLayoutRect
+        let side = model.sidebarVisible ? CGFloat(model.settings.int("sidebarWidth")) : 0
+        return CGSize(width: max(640, r.width - side), height: max(480, w.frame.height - 39))
+    }
+
+    /// "DOMAIN\\user" (or "DOMAIN/user") in the username wins over the domain field, as in Orkestro.
+    /// "user@domain" stays as it is (Windows takes it as it is).
+    static func splitUser(_ user: String, domain: String) -> (String, String) {
+        if let i = user.firstIndex(where: { $0 == "\\" || $0 == "/" }), i != user.startIndex {
+            return (String(user[user.index(after: i)...]), String(user[..<i]))
+        }
+        return (user, domain)
     }
 
     static func subject(_ der: Data) -> String? {
