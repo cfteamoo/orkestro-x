@@ -129,8 +129,10 @@ struct NotificationStack: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             TransferCards()
+            ClipCards()
         }
         .animation(.easeOut(duration: 0.18), value: model.toasts)
+        .animation(.easeOut(duration: 0.18), value: RdpClipboard.shared.cards)
         .frame(maxWidth: 360, alignment: .trailing)
     }
 }

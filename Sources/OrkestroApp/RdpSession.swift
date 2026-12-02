@@ -1,0 +1,365 @@
+#if os(macOS)
+import AppKit
+import Observation
+import OrkestroCore
+import SwiftUI
+
+/// An RDP session: Orkestro's helper process (FreeRDP) ↔ the picture and input in the tab.
+@MainActor
+@Observable
+final class RdpSession {
+    let state: SessionState
+    var showInfo = false
+    /// Remote desktop size (pixels).
+    private(set) var remoteSize = CGSize.zero
+    /// "key=value" lines the helper reported (Connection Info).
+    private(set) var info: [String: String] = [:]
+    @ObservationIgnored private(set) var ready = false
+    @ObservationIgnored private var helper: RdpHelperProcess?
+    @ObservationIgnored private var waiter: CheckedContinuation<Void, Error>?
+    @ObservationIgnored private var helperError: String?
+    let canvas: RdpCanvasView
+    /// The view size the last resize request was for.
+    @ObservationIgnored private var lastRequest: RdpGeometry?
+    @ObservationIgnored private var resizeTimer: Timer?
+
+    init(state: SessionState) {
+        self.state = state
+        canvas = RdpCanvasView()
+        canvas.session = self
+    }
+
+    var node: Node { AppModel.shared.node(state.node.id) ?? state.node }
+
+    var display: RdpDisplay { RdpDisplay(node: node, settings: AppModel.shared.settings) }
+
+    static var helperURL: URL {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ork-rdp-helper")
+    }
+
+    // MARK: connect
+
+    func connect(_ creds: Credentials, quickFail: Bool) async throws {
+        close()
+        let n = node
+        let model = AppModel.shared
+        let d = display
+        let scale = canvas.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let size = canvas.bounds.size.width > 100 ? canvas.bounds.size : CGSize(width: 1280, height: 800)
+        let g = RdpSettings.geometry(width: max(640, size.width), height: max(480, size.height), backingScale: scale, display: d)
+        lastRequest = g
+        let options = RdpSettings.helperOptions(
+            gfx: RdpSettings.gfx(model.nodes, id: n.id, settings: model.settings),
+            perf: RdpSettings.perf(n, settings: model.settings), geometry: g, display: d, retry: quickFail)
+        guard FileManager.default.isExecutableFile(atPath: Self.helperURL.path) else {
+            throw ConnectError(message: L.t("main.helperStartFailed", Self.helperURL.lastPathComponent))
+        }
+        let h = RdpHelperProcess()
+        helper = h
+        ready = false
+        helperError = nil
+        info = [:]
+        let tid = state.id
+        h.onEvent = { [weak self, weak h] e in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let h { self?.handle(e, from: h) }
+                }
+            }
+        }
+        h.onExit = { [weak self, weak h] status, log in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let h { self?.exited(status, log: log, from: h, tab: tid) }
+                }
+            }
+        }
+        do {
+            try h.start(.init(executable: Self.helperURL, host: n.host, port: n.port, user: creds.user, domain: creds.domain,
+                              password: creds.password, width: g.width, height: g.height, options: options))
+        } catch {
+            helper = nil
+            throw ConnectError(message: L.t("main.helperStartFailed", error.localizedDescription))
+        }
+        Log.shared.info("rdp \(n.host):\(n.port) session \(tid.prefix(8)) starting \(g.width)x\(g.height) \(options)")
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in waiter = c }
+        RdpClipboard.shared.sessionReady(self)
+    }
+
+    private func resolveWaiter(_ error: Error?) {
+        guard let w = waiter else { return }
+        waiter = nil
+        if let error { w.resume(throwing: error) } else { w.resume() }
+    }
+
+    func send(_ data: Data) {
+        guard ready else { return }
+        helper?.send(data)
+    }
+
+    private func handle(_ e: RdpEvent, from h: RdpHelperProcess) {
+        guard h === helper else { return }
+        switch e {
+        case .size(let w, let hgt):
+            remoteSize = CGSize(width: w, height: hgt)
+            canvas.resizeFramebuffer(width: w, height: hgt)
+        case .tile(let x, let y, let w, let hgt, let rgba):
+            canvas.drawTile(x: x, y: y, width: w, height: hgt, rgba: rgba)
+        case .frameEnd:
+            canvas.present()
+        case .info(let text):
+            var d: [String: String] = [:]
+            for line in text.split(separator: "\n") {
+                if let i = line.firstIndex(of: "=") { d[String(line[..<i])] = String(line[line.index(after: i)...]) }
+            }
+            info = d
+        case .log(let text):
+            if text == "connected" {
+                ready = true
+                canvas.capsSent = nil
+                resolveWaiter(nil)
+                viewChanged()
+                Log.shared.info("rdp session \(state.id.prefix(8)) connected")
+            } else if text == "retrying" {
+                state.retrying = true
+                VpnController.shared.retrying(state.id)
+            } else if text.hasPrefix("error:") {
+                helperError = String(text.dropFirst(6)).trimmingCharacters(in: .whitespaces)
+            }
+        case .cursorNew(let id, let w, let hgt, let hx, let hy, let rgba):
+            canvas.addCursor(id: id, width: w, height: hgt, hotX: hx, hotY: hy, rgba: rgba)
+        case .cursorSet(let id): canvas.setCursor(id)
+        case .cursorHide: canvas.hideCursor()
+        case .cursorDefault: canvas.defaultCursor()
+        case .clipboard(let text): RdpClipboard.shared.serverText(text, from: self)
+        case .image(let dib, let data): RdpClipboard.shared.serverImage(data, dib: dib, from: self)
+        case .imageRequest(let dib): RdpClipboard.shared.imageRequested(dib: dib, by: self)
+        case .files(let list): RdpClipboard.shared.serverFiles(list, from: self)
+        case .fileProgress(let up, let index, let count, let done, let total):
+            RdpClipboard.shared.progress(self, upload: up, index: index, count: count, done: done, total: total)
+        case .filesDone(let folder): RdpClipboard.shared.filesDownloaded(folder, by: self)
+        case .filesError(let code): RdpClipboard.shared.filesFailed(code, in: self)
+        case .certificate(let host, let port, let pem):
+            checkCertificate(host: host, port: port, pem: pem, helper: h)
+        case .unknown:
+            break
+        }
+    }
+
+    /// The server's certificate (check on): a trusted one for this address passes; otherwise ask.
+    private func checkCertificate(host: String, port: Int, pem: String, helper h: RdpHelperProcess) {
+        let chain = pem.components(separatedBy: "-----END CERTIFICATE-----").compactMap { part -> Data? in
+            let body = part.components(separatedBy: "\n").filter { !$0.hasPrefix("-----") && !$0.isEmpty }.joined()
+            return body.isEmpty ? nil : Data(base64Encoded: body)
+        }
+        let cert = TlsCertificate(chain: chain)
+        let name = host.isEmpty ? node.host : host
+        let p = port == 0 ? node.port : port
+        Task { @MainActor in
+            var ok = false
+            if !chain.isEmpty {
+                if FilesSession.systemTrusts(cert, host: name) {
+                    ok = true
+                } else {
+                    let entry = TrustEntry(kind: .tls, host: name, port: p, fingerprint: cert.fingerprint,
+                                           subject: Self.subject(chain[0]), issuer: nil, validTo: FilesSession.validTo(cert),
+                                           savedAt: ISO8601DateFormatter().string(from: Date()))
+                    ok = await Sessions.shared.checkTrust(entry, enabled: true)
+                }
+            }
+            if !ok { helperError = L.t("trust.declined") }
+            h.send(RdpProtocol.certAnswer(ok))
+        }
+    }
+
+    static func subject(_ der: Data) -> String? {
+        guard let c = SecCertificateCreateWithData(nil, der as CFData) else { return nil }
+        return SecCertificateCopySubjectSummary(c) as String?
+    }
+
+    private func exited(_ status: Int32, log: [String], from h: RdpHelperProcess, tab: String) {
+        guard h === helper else { return }
+        helper = nil
+        let wasReady = ready
+        ready = false
+        RdpClipboard.shared.sessionGone(self)
+        canvas.releaseAll()
+        if !wasReady {
+            let head = helperError ?? L.t("main.helperExited", String(status))
+            let text = helperError != nil ? head : ([head, ""] + log.suffix(12)).joined(separator: "\n")
+            resolveWaiter(ConnectError(message: text, noAnswer: Self.looksLikeNoAnswer(helperError ?? log.joined(separator: " "))))
+            return
+        }
+        Log.shared.info("rdp session \(tab.prefix(8)) ended (\(status))\(helperError.map { ": \($0)" } ?? "")")
+        Sessions.shared.ended(tab, error: helperError)
+    }
+
+    /// The server gave no answer at all (worth one more try after a fresh VPN).
+    static func looksLikeNoAnswer(_ s: String) -> Bool {
+        let t = s.lowercased()
+        return t.contains("timed out") || t.contains("timeout") || t.contains("no route") || t.contains("unreachable")
+            || t.contains("does not respond")
+    }
+
+    func close() {
+        resizeTimer?.invalidate()
+        resizeTimer = nil
+        if let h = helper {
+            helper = nil
+            h.stop()
+            RdpClipboard.shared.sessionGone(self)
+        }
+        ready = false
+        canvas.releaseAll()
+        resolveWaiter(CancellationError())
+    }
+
+    // MARK: size
+
+    /// The view changed size (or density / settings): ask the server for a matching desktop, debounced.
+    func viewChanged() {
+        resizeTimer?.invalidate()
+        resizeTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.requestSize() }
+        }
+    }
+
+    func requestSize() {
+        guard ready, canvas.bounds.width > 0 else { return }
+        let scale = canvas.window?.backingScaleFactor ?? 2
+        let g = RdpSettings.geometry(width: canvas.bounds.width, height: canvas.bounds.height, backingScale: scale, display: display)
+        canvas.ratio = g.ratio
+        canvas.fixed = g.fixed
+        canvas.layoutPicture()
+        guard !g.fixed, g != lastRequest else { return }
+        lastRequest = g
+        helper?.send(RdpProtocol.resize(width: g.width, height: g.height, desktopScale: g.desktopScale, deviceScale: g.deviceScale))
+    }
+
+    func sendCtrlAltDel() {
+        for m in RdpInput.ctrlAltDel() { send(m) }
+    }
+}
+
+/// The RDP tab: the remote desktop, or the connecting / ended screen over it.
+struct RdpTab: View {
+    @Environment(AppModel.self) private var model
+    let tabId: String
+
+    var body: some View {
+        let st = Sessions.shared.state(tabId)
+        let s = Sessions.shared.rdp[tabId]
+        ZStack(alignment: .bottom) {
+            if let s {
+                RdpHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
+                    .background(Color(nsColor: .windowBackgroundColor))
+            }
+            if let st {
+                if st.status == .connecting || (st.status == .error && s?.remoteSize == .zero) {
+                    ConnectingOverlay(state: st)
+                } else if st.status == .closed || st.status == .error {
+                    EndedBar(state: st)
+                }
+            }
+        }
+        .sheet(isPresented: Binding(get: { s?.showInfo ?? false }, set: { s?.showInfo = $0 })) {
+            if let s { RdpInfoSheet(session: s) }
+        }
+        .onChange(of: model.settings) { s?.viewChanged() }
+        .onChange(of: model.nodes) { s?.viewChanged() }
+    }
+}
+
+struct RdpHost: NSViewRepresentable {
+    let session: RdpSession
+    let focusRequest: Int
+
+    func makeNSView(context: Context) -> RdpCanvasView { session.canvas }
+
+    func updateNSView(_ v: RdpCanvasView, context: Context) {
+        guard focusRequest >= 0 else { return }
+        DispatchQueue.main.async {
+            if v.window?.attachedSheet == nil { v.window?.makeFirstResponder(v) }
+        }
+    }
+}
+
+/// What was actually negotiated, with Copy (for diagnosing).
+struct RdpInfoSheet: View {
+    @Environment(AppModel.self) private var model
+    let session: RdpSession
+
+    private func onOff(_ v: String?) -> String { v == "1" ? L.t("info.yes") : v == "0" ? L.t("info.no") : "—" }
+
+    private var rows: [(String, String)] {
+        let i = session.info
+        let n = session.node
+        let c = session.canvas
+        let gfx = Tree.inherited(model.nodes, id: n.id, global: model.settings.string("rdpGfx")) { $0.option("gfx") }
+        let from = gfx.source == .global ? L.t("info.fromDefault") : gfx.source == .folder ? L.t("info.fromFolder") : ""
+        let conn = i["connectionType"] == "6" ? "LAN" : i["connectionType"] == "7" ? "Auto-detect" : (i["connectionType"] ?? "—")
+        let scalePct = session.remoteSize.width > 0 ? Int(c.pictureRect.width / session.remoteSize.width * 100 * (c.window?.backingScaleFactor ?? 1)) : 0
+        let backing = c.window?.backingScaleFactor ?? 1
+        return [
+            (L.t("info.server"), "\(n.host):\(n.port)"),
+            (L.t("info.serverScreen"), i["desktop"] ?? "\(Int(session.remoteSize.width))×\(Int(session.remoteSize.height))"),
+            (L.t("info.window"), "\(Int(c.bounds.width))×\(Int(c.bounds.height))"),
+            (L.t("info.scale"), c.pixelExact ? L.t("info.pixelExact") : L.t("info.fitted", scalePct)),
+            ("DPI", "\(Int(backing * 72)) (Retina ×\(backing.formatted()))"),
+            ("High DPI", session.display.hidpi ? L.t("info.yes") : L.t("info.no")),
+            (L.t("info.sentScale"), i["desktopScale"].map { "\($0)% / device \(i["deviceScale"] ?? "100")%" } ?? "—"),
+            (L.t("settings.clipboard"), onOff(i["clipboard"])),
+            (L.t("settings.sound"), i["audio"].map { L.t("settings.sounds.\($0)") } ?? "—"),
+            ("NLA", onOff(i["nla"])),
+            (L.t("settings.certCheck"), onOff(i["certificateCheck"])),
+            (L.t("info.graphicsMode"), L.t("settings.gfx.\(gfx.value)") + from),
+            (L.t("info.pipeline"), i["graphicsPipeline"] ?? "—"),
+            (L.t("info.h264"), onOff(i["h264Offered"])),
+            ("RemoteFX", onOff(i["remoteFx"])),
+            (L.t("info.connType"), conn + (i["retriedWithAutodetect"] == "1" ? L.t("info.retried") : "")),
+            ("Bandwidth auto-detect", onOff(i["networkAutoDetect"])),
+            (L.t("info.perfFlags"), i["performanceFlags"] ?? "—"),
+            ("  " + L.t("settings.perf.font"), onOff(i["fontSmoothing"])),
+            ("  " + L.t("info.composition"), onOff(i["desktopComposition"])),
+            ("  " + L.t("settings.perf.themes"), onOff(i["visualStyles"])),
+            ("  " + L.t("settings.perf.wallpaper"), onOff(i["wallpaper"])),
+            ("  " + L.t("settings.perf.menuanim"), onOff(i["menuAnimations"])),
+            ("  " + L.t("info.dragContents"), onOff(i["fullWindowDrag"])),
+            (L.t("info.colorDepth"), i["colorDepth"].map { L.t("info.bits", $0) } ?? "—")
+        ]
+    }
+
+    var body: some View {
+        let r = rows
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L.t("info.title", session.node.name)).font(.headline)
+            ScrollView {
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 3) {
+                    ForEach(Array(r.enumerated()), id: \.offset) { _, row in
+                        GridRow {
+                            Text(row.0).foregroundStyle(.secondary)
+                            Text(row.1).gridColumnAlignment(.trailing).textSelection(.enabled)
+                        }
+                    }
+                }
+                .font(.system(size: 12))
+                .padding(10)
+            }
+            .frame(maxHeight: 420)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            HStack {
+                Spacer()
+                Button(L.t("common.copy")) {
+                    let text = r.map { "\($0.0.trimmingCharacters(in: .whitespaces)): \($0.1)" }.joined(separator: "\n")
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                    model.toast(L.t("common.copied"))
+                }
+                Button(L.t("common.close")) { session.showInfo = false }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+    }
+}
+#endif

@@ -1,0 +1,398 @@
+#if os(macOS)
+import AppKit
+import Observation
+import OrkestroCore
+import SwiftUI
+
+/// Clipboard between the Mac and RDP sessions: text, files and images (Orkestro's clipboard.ts).
+///
+/// While sessions are connected the Mac clipboard is checked twice a second. What one server
+/// copies goes to the Mac and on to the other sessions, never back to where it came from.
+/// One kind goes to the servers, in this order: files copied in Finder, text, an image.
+/// Files from a server: sets up to 10 MB are downloaded at once into a temporary folder and put
+/// on the Mac clipboard; larger ones wait for Download on a card. Sets up to 1 MB get no card.
+/// A password copied in Orkestro X goes only to the session of the active tab, and is taken back
+/// when the Mac clipboard is cleared.
+@MainActor
+@Observable
+final class RdpClipboard {
+    static let shared = RdpClipboard()
+
+    static let autoDownloadLimit: Int64 = 10 * 1024 * 1024
+    static let quietLimit: Int64 = 1024 * 1024
+    static let maxImageBytes = 30 * 1024 * 1024
+
+    struct Card: Identifiable, Equatable {
+        enum Kind: Equatable { case offer, progress, done, error }
+        let id: String // session id
+        var kind: Kind
+        var upload = false
+        var label: String
+        var done: Int64 = 0
+        var total: Int64 = 0
+        var detail: String = ""
+        var started = Date()
+    }
+
+    private(set) var cards: [Card] = []
+
+    @ObservationIgnored private var sessions: [String: WeakSession] = [:]
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var lastCount = NSPasteboard.general.changeCount
+    /// Change counts of our own writes (not sent back).
+    @ObservationIgnored private var ownCounts = Set<Int>()
+    /// The session a copied password was given to (only that one).
+    @ObservationIgnored private var secretSession: String?
+    /// PNG of the image on the Mac clipboard, for the servers' requests.
+    @ObservationIgnored private var localImage: Data?
+    /// Server file sets waiting: session → (label, bytes, quiet).
+    @ObservationIgnored private var offers: [String: (label: String, bytes: Int64, quiet: Bool, dir: URL?)] = [:]
+    /// Mac → server: label of the files offered.
+    @ObservationIgnored private var localLabel = ""
+
+    final class WeakSession {
+        weak var s: RdpSession?
+        init(_ s: RdpSession) { self.s = s }
+    }
+
+    private var live: [RdpSession] {
+        sessions.values.compactMap(\.s).filter { $0.ready && $0.display.clipboard }
+    }
+
+    static var tempRoot: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("Orkestro X Clipboard", isDirectory: true)
+    }
+
+    // MARK: sessions
+
+    func sessionReady(_ s: RdpSession) {
+        sessions[s.state.id] = WeakSession(s)
+        if timer == nil {
+            lastCount = NSPasteboard.general.changeCount
+            timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+                MainActor.assumeIsolated { RdpClipboard.shared.check() }
+            }
+        }
+        // What is on the Mac clipboard now is offered to the new session too.
+        if s.display.clipboard { offerCurrent(to: [s]) }
+    }
+
+    func sessionGone(_ s: RdpSession) {
+        sessions[s.state.id] = nil
+        offers[s.state.id] = nil
+        cards.removeAll { $0.id == s.state.id && $0.kind != .error }
+        if secretSession == s.state.id { secretSession = nil }
+        if sessions.isEmpty {
+            timer?.invalidate()
+            timer = nil
+        }
+    }
+
+    // MARK: Mac → servers
+
+    private func check() {
+        let pb = NSPasteboard.general
+        guard pb.changeCount != lastCount else { return }
+        lastCount = pb.changeCount
+        if ownCounts.remove(pb.changeCount) != nil { return }
+        offerCurrent(to: live)
+    }
+
+    private func offerCurrent(to targets: [RdpSession]) {
+        guard !targets.isEmpty else { return }
+        let pb = NSPasteboard.general
+        localImage = nil
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            localLabel = urls.count == 1 ? urls[0].lastPathComponent : L.t("files.filesCount", urls.count)
+            for s in targets { s.send(RdpProtocol.filesLocal(urls.map(\.path))) }
+            return
+        }
+        if let text = pb.string(forType: .string) {
+            let concealed = pb.types?.contains(NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")) ?? false
+            if concealed {
+                // A password: only the session of the active tab gets it.
+                let active = AppModel.shared.activeTabId
+                if let s = targets.first(where: { $0.state.id == active }), let m = RdpProtocol.clipboard(text) {
+                    s.send(m)
+                    secretSession = s.state.id
+                }
+                return
+            }
+            if let m = RdpProtocol.clipboard(text) { for s in targets { s.send(m) } }
+            return
+        }
+        if let img = NSImage(pasteboard: pb), let png = Self.png(img) {
+            localImage = png
+            for s in targets { s.send(RdpProtocol.imageOffer()) }
+            return
+        }
+        // Cleared: a password given to one session is taken back.
+        if let id = secretSession, let s = sessions[id]?.s {
+            if let m = RdpProtocol.clipboard("") { s.send(m) }
+            secretSession = nil
+        }
+    }
+
+    // MARK: servers → Mac
+
+    private func write(_ fill: (NSPasteboard) -> Void) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        fill(pb)
+        ownCounts.insert(pb.changeCount)
+        lastCount = pb.changeCount
+    }
+
+    func serverText(_ text: String, from source: RdpSession) {
+        guard source.display.clipboard else { return }
+        write { $0.setString(text, forType: .string) }
+        localImage = nil
+        if let m = RdpProtocol.clipboard(text) {
+            for s in live where s !== source { s.send(m) }
+        }
+    }
+
+    func serverImage(_ data: Data, dib: Bool, from source: RdpSession) {
+        guard source.display.clipboard else { return }
+        let png = dib ? Self.pngFromDib(data) : data
+        guard let png else {
+            show(Card(id: source.state.id, kind: .error, label: "", detail: L.t("files.errors.image-unreadable")), image: true)
+            return
+        }
+        write { $0.setData(png, forType: .png) }
+        localImage = png
+        for s in live where s !== source { s.send(RdpProtocol.imageOffer()) }
+    }
+
+    func imageRequested(dib: Bool, by s: RdpSession) {
+        var out: Data?
+        if let png = localImage ?? NSImage(pasteboard: NSPasteboard.general).flatMap(Self.png) {
+            out = dib ? Self.dib(fromPng: png) : png
+            if let o = out, o.count > Self.maxImageBytes {
+                out = nil
+                show(Card(id: s.state.id, kind: .error, label: "", detail: L.t("files.errors.image-too-large")), image: true)
+            }
+        }
+        s.send(RdpProtocol.imageData(out))
+    }
+
+    // MARK: files
+
+    struct RemoteFile {
+        var dir: Bool
+        var size: Int64
+        var path: String
+    }
+
+    static func parseFiles(_ text: String) -> [RemoteFile] {
+        text.split(separator: "\n").compactMap { line in
+            let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count == 3, parts[0] == "0" || parts[0] == "1", !parts[2].isEmpty else { return nil }
+            return RemoteFile(dir: parts[0] == "1", size: Int64(parts[1]) ?? 0, path: String(parts[2]))
+        }
+    }
+
+    func serverFiles(_ list: String, from s: RdpSession) {
+        let files = Self.parseFiles(list)
+        guard !files.isEmpty else { return }
+        var roots: [String] = []
+        var count = 0
+        var bytes: Int64 = 0
+        for f in files {
+            let root = String(f.path.split(separator: "/").first ?? "")
+            if !roots.contains(root) { roots.append(root) }
+            if !f.dir {
+                count += 1
+                bytes += f.size
+            }
+        }
+        let label = roots.count == 1 ? roots[0] : L.t("files.filesCount", count)
+        let quiet = bytes <= Self.quietLimit
+        offers[s.state.id] = (label, bytes, quiet, nil)
+        if bytes <= Self.autoDownloadLimit {
+            download(s.state.id)
+        } else {
+            show(Card(id: s.state.id, kind: .offer, label: label,
+                      detail: L.t("files.bigSet", L.bytes(bytes), L.bytes(Self.autoDownloadLimit))))
+        }
+    }
+
+    func download(_ sessionId: String) {
+        guard let s = sessions[sessionId]?.s, var o = offers[sessionId] else { return }
+        let dir = Self.tempRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        } catch {
+            show(Card(id: sessionId, kind: .error, label: o.label, detail: L.t("files.errors.temp-folder")))
+            return
+        }
+        o.dir = dir
+        offers[sessionId] = o
+        s.send(RdpProtocol.filesDownload(into: dir.path))
+    }
+
+    func dismiss(_ sessionId: String) {
+        sessions[sessionId]?.s?.send(RdpProtocol.filesDismiss())
+        offers[sessionId] = nil
+        cards.removeAll { $0.id == sessionId }
+    }
+
+    func progress(_ s: RdpSession, upload: Bool, index: Int, count: Int, done: Int64, total: Int64) {
+        let id = s.state.id
+        let label = upload ? localLabel : (offers[id]?.label ?? "")
+        if total <= Self.quietLimit { return }
+        if var c = cards.first(where: { $0.id == id }), c.kind == .progress, c.upload == upload {
+            c.done = done
+            c.total = total
+            show(c)
+        } else {
+            show(Card(id: id, kind: .progress, upload: upload, label: label, done: done, total: total))
+        }
+        if upload && done >= total && total > 0 {
+            show(Card(id: id, kind: .done, upload: true, label: label, detail: L.bytes(total)))
+        }
+    }
+
+    /// The server's files are in `folder`: put them on the Mac clipboard, ready for Finder.
+    func filesDownloaded(_ folder: String, by s: RdpSession) {
+        let id = s.state.id
+        let o = offers.removeValue(forKey: id)
+        let dir = URL(fileURLWithPath: folder, isDirectory: true)
+        let items = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+            .map { dir.appendingPathComponent($0) as NSURL }
+        guard !items.isEmpty else {
+            show(Card(id: id, kind: .error, label: o?.label ?? "", detail: L.t("files.errors.not-downloaded")))
+            return
+        }
+        write { $0.writeObjects(items) }
+        if o?.quiet == true {
+            cards.removeAll { $0.id == id }
+        } else {
+            show(Card(id: id, kind: .done, label: o?.label ?? "", detail: L.t("files.pasteInFinder")))
+        }
+    }
+
+    func filesFailed(_ code: String, in s: RdpSession) {
+        let key = "files.errors.\(code)"
+        let text = L.t(key) == key ? code : L.t(key)
+        show(Card(id: s.state.id, kind: .error, label: offers[s.state.id]?.label ?? "", detail: text), image: code.hasPrefix("image-"))
+        offers[s.state.id] = nil
+    }
+
+    // MARK: cards
+
+    @ObservationIgnored private var imageErrors = Set<String>()
+
+    private func show(_ c: Card, image: Bool = false) {
+        var card = c
+        if image { imageErrors.insert(c.id) } else { imageErrors.remove(c.id) }
+        if let i = cards.firstIndex(where: { $0.id == c.id }) {
+            if cards[i].kind == card.kind { card.started = cards[i].started }
+            cards[i] = card
+        } else {
+            cards.append(card)
+        }
+        // Results go away by themselves.
+        if card.kind == .done || card.kind == .error {
+            let shown = card
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(shown.kind == .done ? 6 : 10))
+                if let i = self.cards.firstIndex(where: { $0.id == shown.id }), self.cards[i] == shown { self.cards.remove(at: i) }
+            }
+        }
+    }
+
+    func title(_ c: Card) -> String {
+        switch c.kind {
+        case .offer: return L.t("files.copiedOnServer", c.label)
+        case .progress: return L.t(c.upload ? "files.uploading" : "files.downloading", c.label)
+        case .done: return c.upload ? L.t("files.sent", c.label) : L.t("files.downloaded", c.label)
+        case .error: return imageErrors.contains(c.id) ? L.t("files.imageFailed") : L.t("files.failed")
+        }
+    }
+
+    func close(_ c: Card) { cards.removeAll { $0.id == c.id } }
+
+    // MARK: images
+
+    static func png(_ img: NSImage) -> Data? {
+        guard let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    /// A Windows DIB (BITMAPINFOHEADER + pixels) → PNG: a BMP file is a DIB with a 14-byte header.
+    static func pngFromDib(_ dib: Data) -> Data? {
+        guard dib.count >= 40 else { return nil }
+        let b = [UInt8](dib.prefix(40))
+        let headerSize = Int(b[0]) | Int(b[1]) << 8 | Int(b[2]) << 16 | Int(b[3]) << 24
+        let bitCount = Int(b[14]) | Int(b[15]) << 8
+        let compression = Int(b[16]) | Int(b[17]) << 8 | Int(b[18]) << 16 | Int(b[19]) << 24
+        let colorsUsed = Int(b[32]) | Int(b[33]) << 8 | Int(b[34]) << 16 | Int(b[35]) << 24
+        var palette = bitCount <= 8 ? (colorsUsed > 0 ? colorsUsed : 1 << bitCount) * 4 : 0
+        if compression == 3 && headerSize == 40 { palette += 12 } // BI_BITFIELDS masks
+        let offset = 14 + headerSize + palette
+        let total = 14 + dib.count
+        var file = Data([0x42, 0x4D])
+        for v in [UInt32(total), 0, UInt32(offset)] {
+            if v == 0 { file.append(contentsOf: [0, 0, 0, 0]) } else {
+                file.append(contentsOf: [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v >> 16 & 0xFF), UInt8(v >> 24)])
+            }
+        }
+        file.append(dib)
+        guard let rep = NSBitmapImageRep(data: file) else { return nil }
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    /// PNG → DIB for a server that asked for one (the BMP file without its 14-byte header).
+    static func dib(fromPng png: Data) -> Data? {
+        guard let rep = NSBitmapImageRep(data: png), let bmp = rep.representation(using: .bmp, properties: [:]),
+              bmp.count > 14 else { return nil }
+        return bmp.subdata(in: (bmp.startIndex + 14)..<bmp.endIndex)
+    }
+}
+
+/// Clipboard file cards of RDP sessions (in the notification stack).
+struct ClipCards: View {
+    var body: some View {
+        let clip = RdpClipboard.shared
+        ForEach(clip.cards) { c in
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top) {
+                    Text(clip.title(c)).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    if c.kind != .offer && !(c.kind == .progress && !c.upload) {
+                        Button { clip.close(c) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                            .buttonStyle(.borderless)
+                    }
+                }
+                if c.kind == .progress {
+                    ProgressView(value: c.total > 0 ? min(1, Double(c.done) / Double(c.total)) : 0).controlSize(.small)
+                    let secs = max(0.5, Date().timeIntervalSince(c.started))
+                    Text(L.t("files.progress", L.bytes(c.done), L.bytes(c.total)) + " · "
+                         + L.t("files.perSecond", L.bytes(Int64(Double(c.done) / secs))))
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                } else if !c.detail.isEmpty {
+                    Text(c.detail).font(.system(size: 11)).foregroundStyle(c.kind == .error ? Color.red : Color.secondary)
+                }
+                if c.kind == .offer {
+                    HStack {
+                        Spacer()
+                        Button(L.t("files.notNeeded")) { clip.dismiss(c.id) }
+                        Button(L.t("common.download")) { clip.download(c.id) }.buttonStyle(.borderedProminent)
+                    }
+                } else if c.kind == .progress && !c.upload {
+                    HStack {
+                        Spacer()
+                        Button(L.t("common.cancel")) { clip.dismiss(c.id) }
+                    }
+                }
+            }
+            .padding(10)
+            .frame(width: 300)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(c.kind == .error ? Color.red.opacity(0.6) : Color.primary.opacity(0.08)))
+            .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+        }
+    }
+}
+#endif
