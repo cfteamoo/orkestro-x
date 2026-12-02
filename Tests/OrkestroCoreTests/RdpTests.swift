@@ -67,7 +67,7 @@ final class RdpProtocolTests: XCTestCase {
     }
 }
 
-final class RdpSettingsTests: XCTestCase {
+final class RdpConfigTests: XCTestCase {
     func testDisplayAndOptions() {
         var settings = Settings()
         settings.set("rdpHighDpi", true)
@@ -80,31 +80,31 @@ final class RdpSettingsTests: XCTestCase {
         XCTAssertFalse(d.nla)
         XCTAssertEqual(d.colorDepth, 16)
         XCTAssertEqual(d.zoom, 100)
-        let perf = RdpSettings.perf(n, settings: settings)
+        let perf = RdpConfig.perf(n, settings: settings)
         XCTAssertEqual(perf[.wallpaper], false)
         XCTAssertEqual(perf[.font], true)
-        let g = RdpSettings.geometry(width: 1001, height: 700, backingScale: 2, display: d)
+        let g = RdpConfig.geometry(width: 1001, height: 700, backingScale: 2, display: d)
         XCTAssertEqual([g.width, g.height, g.desktopScale, g.deviceScale], [2002, 1400, 200, 180])
         XCTAssertFalse(g.fixed)
-        let opts = RdpSettings.helperOptions(gfx: "auto", perf: perf, geometry: g, display: d, retry: true)
+        let opts = RdpConfig.helperOptions(gfx: "auto", perf: perf, geometry: g, display: d, retry: true)
         XCTAssertEqual(opts, "gfx=auto;font=1;comp=1;themes=1;wallpaper=0;menuanim=1;fulldrag=1;dsf=200;devsf=180;bpp=16;clip=1;snd=local;nla=0;retry=1")
     }
 
     func testGeometry() {
         var d = RdpDisplay(node: nil, settings: Settings())
         // Normal: one remote pixel per point, even width.
-        var g = RdpSettings.geometry(width: 1001.5, height: 700.2, backingScale: 2, display: d)
+        var g = RdpConfig.geometry(width: 1001.5, height: 700.2, backingScale: 2, display: d)
         XCTAssertEqual([g.width, g.height, g.desktopScale], [1002, 701, 100])
         // Picture scale 150 % without High DPI: Windows scale 150, same pixels per point ×1.
         d.zoom = 150
-        g = RdpSettings.geometry(width: 1000, height: 700, backingScale: 2, display: d)
+        g = RdpConfig.geometry(width: 1000, height: 700, backingScale: 2, display: d)
         XCTAssertEqual([g.width, g.height, g.desktopScale], [1000, 700, 150])
         // Below 100 %: more pixels instead.
         d.zoom = 50
-        g = RdpSettings.geometry(width: 1000, height: 700, backingScale: 1, display: d)
+        g = RdpConfig.geometry(width: 1000, height: 700, backingScale: 1, display: d)
         XCTAssertEqual([g.width, g.height, g.desktopScale], [2000, 1400, 100])
         d.resolution = "1920x1080"
-        g = RdpSettings.geometry(width: 10, height: 10, backingScale: 2, display: d)
+        g = RdpConfig.geometry(width: 10, height: 10, backingScale: 2, display: d)
         XCTAssertEqual([g.width, g.height], [1920, 1080])
         XCTAssertTrue(g.fixed)
     }
@@ -113,15 +113,15 @@ final class RdpSettingsTests: XCTestCase {
         var folder = Node(id: "F", kind: .folder, name: "Co", parentId: nil, order: 0)
         folder.setOption("gfx", "classic")
         var n = Node(kind: .rdp, name: "srv", parentId: "F", order: 0)
-        XCTAssertEqual(RdpSettings.gfx([folder, n], id: n.id, settings: Settings()), "classic")
+        XCTAssertEqual(RdpConfig.gfx([folder, n], id: n.id, settings: Settings()), "classic")
         n.setOption("gfx", "noh264")
-        XCTAssertEqual(RdpSettings.gfx([folder, n], id: n.id, settings: Settings()), "noh264")
-        XCTAssertEqual(RdpSettings.mods(n, settings: Settings())[.cmd], .ctrl)
+        XCTAssertEqual(RdpConfig.gfx([folder, n], id: n.id, settings: Settings()), "noh264")
+        XCTAssertEqual(RdpConfig.mods(n, settings: Settings())[.cmd], .ctrl)
         n.raw["mods"] = .object(["cmd": "win"])
-        XCTAssertEqual(RdpSettings.mods(n, settings: Settings())[.cmd], .win)
-        XCTAssertEqual(RdpSettings.input(n, settings: Settings()), .keys)
+        XCTAssertEqual(RdpConfig.mods(n, settings: Settings())[.cmd], .win)
+        XCTAssertEqual(RdpConfig.input(n, settings: Settings()), .keys)
         n.setOption("input", "chars")
-        XCTAssertEqual(RdpSettings.input(n, settings: Settings()), .chars)
+        XCTAssertEqual(RdpConfig.input(n, settings: Settings()), .chars)
     }
 
     func testKeysAndWheel() {

@@ -106,9 +106,9 @@ final class VpnController {
         schedule()
     }
 
-    var settings: VpnSettings {
+    var settings: OrkestroCore.VpnSettings {
         let s = AppModel.shared.settings
-        var v = VpnSettings()
+        var v = OrkestroCore.VpnSettings()
         v.disconnectAfterLast = s.bool("vpnDisconnectAfterLast")
         v.disconnectOnQuit = s.bool("vpnDisconnectOnQuit")
         v.switchOthers = s.bool("vpnSwitchOthers")

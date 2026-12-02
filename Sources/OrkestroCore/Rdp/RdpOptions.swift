@@ -43,7 +43,7 @@ public struct RdpGeometry: Equatable, Sendable {
     public var fixed: Bool
 }
 
-public enum RdpSettings {
+public enum RdpConfig {
     /// Graphics mode: connection → folders up the tree → global.
     public static func gfx(_ nodes: [Node], id: String, settings: Settings) -> String {
         Tree.inherited(nodes, id: id, global: settings.string("rdpGfx")) { $0.option("gfx") }.value

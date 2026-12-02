@@ -46,11 +46,11 @@ final class RdpSession {
         let d = display
         let scale = canvas.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let size = canvas.bounds.size.width > 100 ? canvas.bounds.size : CGSize(width: 1280, height: 800)
-        let g = RdpSettings.geometry(width: max(640, size.width), height: max(480, size.height), backingScale: scale, display: d)
+        let g = RdpConfig.geometry(width: max(640, size.width), height: max(480, size.height), backingScale: scale, display: d)
         lastRequest = g
-        let options = RdpSettings.helperOptions(
-            gfx: RdpSettings.gfx(model.nodes, id: n.id, settings: model.settings),
-            perf: RdpSettings.perf(n, settings: model.settings), geometry: g, display: d, retry: quickFail)
+        let options = RdpConfig.helperOptions(
+            gfx: RdpConfig.gfx(model.nodes, id: n.id, settings: model.settings),
+            perf: RdpConfig.perf(n, settings: model.settings), geometry: g, display: d, retry: quickFail)
         guard FileManager.default.isExecutableFile(atPath: Self.helperURL.path) else {
             throw ConnectError(message: L.t("main.helperStartFailed", Self.helperURL.lastPathComponent))
         }
@@ -227,7 +227,7 @@ final class RdpSession {
     func requestSize() {
         guard ready, canvas.bounds.width > 0 else { return }
         let scale = canvas.window?.backingScaleFactor ?? 2
-        let g = RdpSettings.geometry(width: canvas.bounds.width, height: canvas.bounds.height, backingScale: scale, display: display)
+        let g = RdpConfig.geometry(width: canvas.bounds.width, height: canvas.bounds.height, backingScale: scale, display: display)
         canvas.ratio = g.ratio
         canvas.fixed = g.fixed
         canvas.layoutPicture()

@@ -295,7 +295,7 @@ final class RdpCanvasView: NSView {
         syncCaps(e.modifierFlags)
         let code = e.keyCode
         if release && typedAsChar.remove(code) != nil { return }
-        if !release && RdpSettings.input(session.node, settings: AppModel.shared.settings) == .chars, let ch = typed(e) {
+        if !release && RdpConfig.input(session.node, settings: AppModel.shared.settings) == .chars, let ch = typed(e) {
             typedAsChar.insert(code)
             sendChars(ch)
             return
@@ -336,7 +336,7 @@ final class RdpCanvasView: NSView {
         let flag: NSEvent.ModifierFlags = m.key == .shift ? .shift : m.key == .ctrl ? .control : m.key == .alt ? .option : .command
         // Down when its flag is set and this side wasn't already down.
         let down = e.modifierFlags.contains(flag) && pressed[code] == nil
-        let mods = RdpSettings.mods(session.node, settings: AppModel.shared.settings)
+        let mods = RdpConfig.mods(session.node, settings: AppModel.shared.settings)
         if let s = RdpKeys.modifierScan(mods[m.key] ?? .none, right: m.right) {
             if down || pressed[code] != nil { sendScan(code, s, release: !down) }
         } else {

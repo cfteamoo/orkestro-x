@@ -32,7 +32,7 @@ final class AppModel {
 
     var phase: Phase = .loading
     var nodes: [Node] = []
-    var settings = Settings()
+    var settings = OrkestroCore.Settings()
 
     var selectedId: String?
     var renamingId: String?
@@ -162,7 +162,7 @@ final class AppModel {
         }
     }
 
-    func updateSettings(_ change: (inout Settings) -> Void) {
+    func updateSettings(_ change: (inout OrkestroCore.Settings) -> Void) {
         var s = settings
         change(&s)
         let langChanged = s.language != settings.language

@@ -75,15 +75,10 @@ final class FilesSession {
                 let enc = FtpBackend.Encryption(rawValue: n.encryption.rawValue) ?? .explicit
                 let check = enc != .none && (n.onOff("certCheck") ?? settings.bool("ftpsCertCheck"))
                 let host = n.host, port = n.port
-                let trust: (@Sendable (TlsCertificate) async -> Bool)? = check ? { cert in
-                    // A certificate from a trusted authority for this address passes silently.
-                    if FilesSession.systemTrusts(cert, host: host) { return true }
-                    let entry = TrustEntry(kind: .tls, host: host, port: port, fingerprint: cert.fingerprint,
-                                           subject: cert.subject, issuer: cert.issuer,
-                                           validTo: FilesSession.validTo(cert),
-                                           savedAt: ISO8601DateFormatter().string(from: Date()))
-                    return await Sessions.shared.checkTrust(entry, enabled: true)
-                } : nil
+                var trust: (@Sendable (TlsCertificate) async -> Bool)?
+                if check {
+                    trust = { cert in await FilesSession.trustCertificate(cert, host: host, port: port) }
+                }
                 backend = try await FtpBackend.connect(
                     .init(host: host, port: port, user: creds.user, password: creds.password, startDir: startDir,
                           encryption: enc, timeout: timeout),
@@ -125,6 +120,16 @@ final class FilesSession {
     nonisolated static func parallelSetting() -> Int { parallel }
 
     static func syncParallel() { parallel = min(4, max(1, AppModel.shared.settings.int("filesParallel"))) }
+
+    /// FTPS certificate (check on): a certificate from a trusted authority for this address passes
+    /// silently; otherwise the trust sheet asks.
+    nonisolated static func trustCertificate(_ cert: TlsCertificate, host: String, port: Int) async -> Bool {
+        if systemTrusts(cert, host: host) { return true }
+        let entry = TrustEntry(kind: .tls, host: host, port: port, fingerprint: cert.fingerprint,
+                               subject: cert.subject, issuer: cert.issuer, validTo: validTo(cert),
+                               savedAt: ISO8601DateFormatter().string(from: Date()))
+        return await Sessions.shared.checkTrust(entry, enabled: true)
+    }
 
     /// Does the chain lead to an authority macOS trusts, with the address matching?
     nonisolated static func systemTrusts(_ cert: TlsCertificate, host: String) -> Bool {

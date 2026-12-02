@@ -28,7 +28,7 @@ final class SshSession: NSObject, TerminalViewDelegate {
         let s = AppModel.shared.settings
         terminal.font = NSFont.monospacedSystemFont(ofSize: CGFloat(s.int("sshFontSize")), weight: .regular)
         terminal.optionAsMetaKey = s.bool("sshOptionMeta")
-        terminal.getTerminal().options.scrollback = s.int("sshScrollback")
+        terminal.changeScrollback(s.int("sshScrollback"))
         let theme = state.node.option("termTheme") ?? s.string("terminalTheme")
         let dark: Bool
         switch theme {

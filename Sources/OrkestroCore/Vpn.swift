@@ -129,7 +129,7 @@ public struct VpnStep: Equatable, Sendable {
 public actor VpnEngine {
     struct Owned { var service: VpnService; var sessions: Set<String> }
 
-    let ops: VpnOps
+    public let ops: VpnOps
     var owned: [String: Owned] = [:]
     var pending = Set<String>()
     var cancelled = Set<String>()
