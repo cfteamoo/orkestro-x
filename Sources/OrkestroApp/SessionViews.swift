@@ -14,7 +14,7 @@ struct ConnectingOverlay: View {
             Text(L.t("session.connectingTo", state.node.name)).font(.title3.weight(.semibold))
             VStack(alignment: .leading, spacing: 8) {
                 if let v = vpnStep {
-                    step(L.t("session.vpnStep", v.name), done: v.done, active: !v.done && state.status == .connecting)
+                    step(L.t("session.vpnStep", v.name.vpnShown), done: v.done, active: !v.done && state.status == .connecting)
                 }
                 if state.serverStep || state.status == .error {
                     let host = state.node.host.isEmpty ? L.t("session.theServer") : state.node.host

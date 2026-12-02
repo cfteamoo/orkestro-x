@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 0.11
+
+- The tabs no longer drift down, up or out of sight (SSH tabs showed none): the tab strip sits
+  under the window toolbar and macOS inset it by the toolbar's height. Now it scrolls sideways
+  only.
+- Tabs have a 1 pt mid-grey outline.
+- Settings → Toolbar: compact (the default, a lower row) or regular toolbar (larger icons, a
+  higher row); the tab row follows it.
+- VPN names are shown without the spaces macOS may keep at their edges.
+
 ## 0.10
 
 - The tab row is the grey of Home; the active tab keeps its blue tint and line. The frosted glass

@@ -15,6 +15,8 @@ enum DialogColors {
     static let fieldBorder = Color.primary.opacity(0.15)
     static let cardBorder = Color.primary.opacity(0.08)
     static let separator = Color.primary.opacity(0.1)
+    /// The outline of a tab.
+    static let tabBorder = dynamic(light: 0xA1A1A6, dark: 0x6E6E73)
     /// The grey of Home and of an ended session (the tone of the Settings window).
     static let page = dynamic(light: 0xF2F2F4, dark: 0x252527)
 
@@ -486,7 +488,7 @@ struct VpnForm: View {
         let folderVpn = folderVpnName
         EditorCard(hint: L.t("conn.vpnHint")) {
             EditorRow(label: "VPN") {
-                MacSelect(options: [(VpnMode.folder, L.t("conn.vpnFolder", folderVpn ?? "—")),
+                MacSelect(options: [(VpnMode.folder, L.t("conn.vpnFolder", folderVpn?.vpnShown ?? "—")),
                                     (VpnMode.none, L.t("conn.vpnNone")),
                                     (VpnMode.custom, L.t("conn.vpnCustom"))],
                           value: Binding(get: { node.vpnMode }, set: { node.vpnMode = $0 }))
@@ -523,8 +525,8 @@ struct VpnServiceRow: View {
 
     private func items(_ names: [String]) -> [(String?, String)] {
         var out: [(String?, String)] = [(nil, emptyLabel)]
-        if let v = value, !names.contains(v) { out.append((v, L.t("conn.notFound", v))) }
-        out += names.map { (Optional($0), $0) }
+        if let v = value, !names.contains(v) { out.append((v, L.t("conn.notFound", v.vpnShown))) }
+        out += names.map { (Optional($0), $0.vpnShown) }
         return out
     }
 }

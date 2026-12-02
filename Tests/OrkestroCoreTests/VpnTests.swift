@@ -20,6 +20,11 @@ final class VpnParseTests: XCTestCase {
         XCTAssertEqual(list.first { $0.name == "Office 2 VPN" }?.state, .connecting)
     }
 
+    func testShownNameDropsEdgeSpaces() {
+        XCTAssertEqual(" ЛФБ (CF-03) ".vpnShown, "ЛФБ (CF-03)")
+        XCTAssertEqual("Office VPN".vpnShown, "Office VPN")
+    }
+
     func testStatusAndRoute() {
         XCTAssertEqual(VpnParse.status("Connected\nExtended Status <dictionary> {"), .connected)
         XCTAssertEqual(VpnParse.routeInterface("   route to: 10.0.0.5\n  interface: ppp0\n flags: <UP>"), "ppp0")

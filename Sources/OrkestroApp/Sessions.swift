@@ -212,7 +212,7 @@ final class Sessions {
         for st in states.values where st.status == .ready && Tree.vpn(for: st.node, in: nodes) == name {
             disconnect(st.id)
             st.status = .error
-            st.error = L.t("session.vpnDropped", name)
+            st.error = L.t("session.vpnDropped", name.vpnShown)
             st.details = nil
             Log.shared.warn("session \(st.id.prefix(8)) \(st.node.host): VPN \(name) went down")
             VpnController.shared.sessionEnded(st.id)
@@ -238,7 +238,7 @@ final class Sessions {
             return
         }
         Task {
-            if await !VpnController.shared.isUp(vpn), st.status == .error { st.error = L.t("session.vpnDropped", vpn) }
+            if await !VpnController.shared.isUp(vpn), st.status == .error { st.error = L.t("session.vpnDropped", vpn.vpnShown) }
             VpnController.shared.sessionEnded(id)
         }
     }

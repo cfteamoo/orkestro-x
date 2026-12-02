@@ -52,8 +52,13 @@ struct TabBarView: View {
                 .coordinateSpace(name: "tabs")
                 .onPreferenceChange(TabFramesKey.self) { frames = $0 }
             }
+            // The strip sits under the window toolbar: without this, macOS insets its content by the
+            // toolbar's height, so the tabs drifted down, up (it could scroll vertically) or out
+            // of sight. Horizontal scrolling only.
+            .ignoresSafeArea()
+            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             .scrollIndicators(.never)
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(height: model.toolbarHeight)
             // Free space moves the window.
             WindowDragArea()
                 .frame(minWidth: 40, maxWidth: .infinity)
@@ -61,8 +66,8 @@ struct TabBarView: View {
                 VpnIndicator()
             }
         }
-        // The height of the compact window toolbar: the tabs line up with the window buttons.
-        .frame(height: 38)
+        // The height of the window toolbar (compact or regular): the tabs line up with the window buttons.
+        .frame(height: model.toolbarHeight)
         .onChange(of: model.settings.bool("showHome")) { _, show in
             if !show && model.activeTabId == "home", let first = model.tabs.first(where: { $0.kind != .home }) {
                 model.select(tab: first.id)
@@ -154,7 +159,8 @@ struct TabChip: View {
             if active { Rectangle().fill(Color.accentColor).frame(height: 2) }
         }
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+        // A 1 pt mid-grey outline (the owner's choice).
+        .overlay(shape.strokeBorder(DialogColors.tabBorder, lineWidth: 1))
         .overlay(alignment: .leading) {
             if insertBefore { Capsule().fill(Color.accentColor).frame(width: 2).padding(.vertical, 3).offset(x: -4) }
         }
@@ -218,14 +224,14 @@ struct VpnChip: View {
         Button { VpnMenu.show(name, under: anchor.view) } label: {
             HStack(spacing: 5) {
                 Circle().fill(Color.green).frame(width: 7, height: 7)
-                Text(name).font(.system(size: 11)).lineLimit(1)
+                Text(name.vpnShown).font(.system(size: 11)).lineLimit(1)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
         .background(MenuAnchor(box: anchor))
-        .help(L.t("tabs.vpnTitle", name))
+        .help(L.t("tabs.vpnTitle", name.vpnShown))
     }
 }
 
@@ -255,7 +261,7 @@ enum VpnMenu {
     static func show(_ name: String, under view: NSView?) {
         let menu = NSMenu()
         let action = Action { VpnController.shared.disconnect(name) }
-        let item = NSMenuItem(title: L.t("tabs.vpnDisconnect", name), action: #selector(Action.fire), keyEquivalent: "")
+        let item = NSMenuItem(title: L.t("tabs.vpnDisconnect", name.vpnShown), action: #selector(Action.fire), keyEquivalent: "")
         item.target = action
         item.representedObject = action
         menu.addItem(item)

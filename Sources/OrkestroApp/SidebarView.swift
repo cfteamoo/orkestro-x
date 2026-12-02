@@ -48,7 +48,7 @@ struct SidebarView: View {
         // the sidebar (as in Royal TSX): drawn by macOS, the window buttons centred beside them.
         TreeView()
             .toolbar { SidebarToolbar(model: model) }
-            .background(ToolbarDisplayMode(labels: model.settings.bool("toolbarLabels")))
+            .background(ToolbarDisplayMode(labels: model.settings.bool("toolbarLabels"), compact: model.compactToolbar))
     }
 }
 
@@ -161,15 +161,22 @@ struct SidebarToolbar: ToolbarContent {
     }
 }
 
-/// Icons only, or icons with labels under them (the toolbar's display mode).
+/// Icons only, or icons with labels under them (the toolbar's display mode), and the compact or
+/// regular window toolbar (Settings → Toolbar). Not checked on a Mac.
 struct ToolbarDisplayMode: NSViewRepresentable {
     let labels: Bool
+    let compact: Bool
 
     func makeNSView(context: Context) -> NSView { NSView() }
 
     func updateNSView(_ v: NSView, context: Context) {
         let mode: NSToolbar.DisplayMode = labels ? .iconAndLabel : .iconOnly
-        DispatchQueue.main.async { v.window?.toolbar?.displayMode = mode }
+        let style: NSWindow.ToolbarStyle = compact ? .unifiedCompact : .unified
+        DispatchQueue.main.async {
+            guard let w = v.window else { return }
+            if w.toolbar?.displayMode != mode { w.toolbar?.displayMode = mode }
+            if w.toolbarStyle != style { w.toolbarStyle = style }
+        }
     }
 }
 

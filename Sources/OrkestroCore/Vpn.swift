@@ -185,10 +185,10 @@ public actor VpnEngine {
 
     private func ensureNow(_ name: String, session: String, host: String, settings: VpnSettings, company: Set<String>) async -> VpnReady {
         let list: [VpnService]
-        do { list = try await ops.list() } catch { return VpnReady(error: L.t("vpn.failed", name, "\(error)"), fresh: false) }
+        do { list = try await ops.list() } catch { return VpnReady(error: L.t("vpn.failed", name.vpnShown, "\(error)"), fresh: false) }
         guard let svc = list.first(where: { $0.name == name }) else {
             ops.log("vpn \"\(name)\" not found (session \(session.prefix(8)))")
-            return VpnReady(error: L.t("vpn.notFound", name), fresh: false)
+            return VpnReady(error: L.t("vpn.notFound", name.vpnShown), fresh: false)
         }
         onStep?(session, VpnStep(name: name, done: false))
         if !(await switchTo(name, list: list, settings: settings, company: company)) {
@@ -210,11 +210,11 @@ public actor VpnEngine {
                 try await ops.start(svc)
             }
         } catch {
-            return VpnReady(error: L.t("vpn.failed", name, "\(error)"), fresh: false)
+            return VpnReady(error: L.t("vpn.failed", name.vpnShown, "\(error)"), fresh: false)
         }
         if !(await waitFor(svc, timeout: connectTimeout) { $0 == .connected }) {
             if startNow { await ops.stop(svc) }
-            return VpnReady(error: L.t("vpn.timeout", name, Int(connectTimeout)), fresh: false)
+            return VpnReady(error: L.t("vpn.timeout", name.vpnShown, Int(connectTimeout)), fresh: false)
         }
         await waitRoute(name, host: host, before: before)
         own(svc, session)
@@ -322,3 +322,9 @@ public actor VpnEngine {
 }
 
 func isDown(_ s: VpnState) -> Bool { s == .disconnected || s == .invalid }
+
+extension String {
+    /// A VPN service name as shown: macOS keeps spaces at its edges if it was named so; the name
+    /// itself (used to find the service) is left as it is.
+    public var vpnShown: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+}

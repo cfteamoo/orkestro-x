@@ -64,8 +64,8 @@ struct SystemVpnOps: VpnOps {
         await MainActor.run {
             let a = NSAlert()
             a.alertStyle = .warning
-            a.messageText = L.t("vpn.switchQuestion", name)
-            a.informativeText = sessions > 0 ? L.t("vpn.switchDetail", other, sessions) : L.t("vpn.switchDetailIdle", other)
+            a.messageText = L.t("vpn.switchQuestion", name.vpnShown)
+            a.informativeText = sessions > 0 ? L.t("vpn.switchDetail", other.vpnShown, sessions) : L.t("vpn.switchDetailIdle", other.vpnShown)
             a.addButton(withTitle: L.t("vpn.switch"))
             a.addButton(withTitle: L.t("common.cancel"))
             return a.runModal() == .alertFirstButtonReturn

@@ -128,7 +128,7 @@ struct HomeView: View {
             }
             // VPN only when some folder or connection uses one.
             if usesVpn {
-                Text(vpn.connected.isEmpty ? L.t("home.vpnOff") : "VPN: " + L.t("home.vpnOn", vpn.connected.joined(separator: ", ")))
+                Text(vpn.connected.isEmpty ? L.t("home.vpnOff") : "VPN: " + L.t("home.vpnOn", vpn.connected.map(\.vpnShown).joined(separator: ", ")))
             }
         }
         .font(.system(size: 11))
