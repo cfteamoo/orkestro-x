@@ -1,5 +1,17 @@
 # Orkestro X release notes
 
+## 0.7
+
+- Toolbar icons are Orkestro's own (Lucide, 1.6 px lines, 20 pt) in the toolbar's grey; the row
+  stays compact.
+- The app icon is built in the macOS 26 format, so the Dock gives it depth and glass like the
+  other apps (and follows the dark and tinted Dock looks).
+- The VPN indicator next to the tabs shows its green dot again.
+- Home and the "Session ended" view of RDP and file tabs have a light grey background.
+- Hints in the properties run under the whole row, as in Settings.
+
+Toolbar icons: Lucide (ISC licence), see Resources/Toolbar/LICENSE-Lucide.txt.
+
 ## 0.6
 
 - Compact window toolbar: the top row is 38 pt again, tabs in line with the window buttons.

@@ -40,6 +40,7 @@ struct HomeView: View {
         .padding(.horizontal, 24)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DialogColors.page, ignoresSafeAreaEdges: [])
         .onChange(of: model.focusSearch) {
             if model.activeTabId != "home" { model.select(tab: "home") }
             searchFocused = true

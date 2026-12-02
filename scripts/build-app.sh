@@ -15,6 +15,25 @@ cp "$BIN/OrkestroX" "$APP/Contents/MacOS/Orkestro X"
 for b in "$BIN"/*.bundle; do [ -e "$b" ] && cp -R "$b" "$APP/Contents/Resources/"; done
 
 iconutil -c icns Resources/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+# macOS 26 icon (Icon Composer format, Resources/AppIcon.icon): the system gives it depth and
+# glass and follows the Dock's dark and tinted looks. If actool can't compile it, the flat .icns
+# above stays and the build goes on.
+ICON_NAME=""
+mkdir -p build/icon
+if xcrun actool Resources/AppIcon.icon --compile build/icon --platform macosx \
+     --minimum-deployment-target 26.0 --app-icon AppIcon \
+     --output-partial-info-plist build/icon/partial.plist > build/icon/log.txt 2>&1 \
+   && [ -f build/icon/Assets.car ]; then
+  cp build/icon/Assets.car "$APP/Contents/Resources/"
+  [ -f build/icon/AppIcon.icns ] && cp build/icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+  ICON_NAME="<key>CFBundleIconName</key><string>AppIcon</string>"
+  echo "App icon: compiled from AppIcon.icon"
+else
+  echo "::warning::actool could not compile AppIcon.icon; the flat .icns is used"
+  cat build/icon/log.txt || true
+fi
+# Toolbar icons (Lucide, ISC licence — the licence file goes with them).
+cp -R Resources/Toolbar "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -26,6 +45,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>Orkestro X</string>
   <key>CFBundleExecutable</key><string>Orkestro X</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  ${ICON_NAME}
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${SHORT}</string>
   <key>CFBundleVersion</key><string>${VERSION}</string>

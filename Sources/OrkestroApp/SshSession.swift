@@ -215,7 +215,7 @@ struct EndedCenter: View {
         .frame(maxWidth: 440, alignment: .leading)
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: [])
+        .background(DialogColors.page, ignoresSafeAreaEdges: [])
     }
 }
 

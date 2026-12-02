@@ -208,6 +208,33 @@ struct TabMenu: View {
     }
 }
 
+/// One connected VPN: green dot and name (a plain button — a menu label would drop the colour);
+/// a click offers to disconnect.
+struct VpnChip: View {
+    let name: String
+    @State private var asking = false
+
+    var body: some View {
+        Button { asking = true } label: {
+            HStack(spacing: 5) {
+                Circle().fill(Color.green).frame(width: 7, height: 7)
+                Text(name).font(.system(size: 11)).lineLimit(1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .help(L.t("tabs.vpnTitle", name))
+        .popover(isPresented: $asking, arrowEdge: .bottom) {
+            Button(L.t("tabs.vpnDisconnect", name)) {
+                asking = false
+                VpnController.shared.disconnect(name)
+            }
+            .padding(10)
+        }
+    }
+}
+
 /// Connected VPNs (whoever connected them); a click offers to disconnect.
 struct VpnIndicator: View {
     @Environment(AppModel.self) private var model
@@ -215,20 +242,7 @@ struct VpnIndicator: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(vpn.connected, id: \.self) { name in
-                Menu {
-                    Button(L.t("tabs.vpnDisconnect", name)) { vpn.disconnect(name) }
-                } label: {
-                    HStack(spacing: 4) {
-                        Circle().fill(Color.green).frame(width: 7, height: 7)
-                        Text(name).font(.system(size: 11)).lineLimit(1)
-                    }
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(L.t("tabs.vpnTitle", name))
-            }
+            ForEach(vpn.connected, id: \.self) { name in VpnChip(name: name) }
         }
         .padding(.trailing, 10)
     }

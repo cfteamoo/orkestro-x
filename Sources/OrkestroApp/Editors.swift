@@ -15,6 +15,8 @@ enum DialogColors {
     static let fieldBorder = Color.primary.opacity(0.15)
     static let cardBorder = Color.primary.opacity(0.08)
     static let separator = Color.primary.opacity(0.1)
+    /// The grey of Home and of an ended session (the tone of the Settings window).
+    static let page = dynamic(light: 0xF2F2F4, dark: 0x252527)
 
     static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { a in
@@ -60,7 +62,7 @@ struct EditorCard<Content: View>: View {
     }
 }
 
-/// One row: the label and its (wrapped) hint on the left, the controls in a fixed column on the right
+/// One row: the label on the left, the hint (wrapped) under the whole row, the controls in a fixed column on the right
 /// (`end`: at the column's right end — buttons, switches, the port).
 struct EditorRow<Field: View>: View {
     let label: String
@@ -70,18 +72,19 @@ struct EditorRow<Field: View>: View {
     @ViewBuilder var field: Field
 
     var body: some View {
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 16) {
                 Text(label)
-                if let hint {
-                    // Whole, wrapped — as in Settings.
-                    Text(hint).font(.system(size: 11)).foregroundStyle(hintColor)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 8) { field }
+                    .frame(width: controlWidth, alignment: end ? .trailing : .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 8) { field }
-                .frame(width: controlWidth, alignment: end ? .trailing : .leading)
+            // Under the whole row, wrapped — as in Settings.
+            if let hint {
+                Text(hint).font(.system(size: 11)).foregroundStyle(hintColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)

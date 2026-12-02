@@ -66,18 +66,46 @@ struct SidebarToolbar: ToolbarContent {
                     // Lit while the manual order is on.
                     Toggle(isOn: Binding(get: { model.settings.sortManual },
                                          set: { on in model.updateSettings { $0.set("sort", on ? "manual" : "az") } })) {
-                        Label(L.t("toolbarShort.\(b)"), systemImage: Self.icon(b))
+                        Label { Text(L.t("toolbarShort.\(b)")) } icon: { Self.image(b) }
                     }
                     .toggleStyle(.button)
                     .help(L.t("toolbar.\(b)"))
                 } else {
                     Button { run(b) } label: {
-                        Label(L.t("toolbarShort.\(b)"), systemImage: Self.icon(b))
+                        Label { Text(L.t("toolbarShort.\(b)")) } icon: { Self.image(b) }
                     }
                     .help(L.t("toolbar.\(b)"))
                     .disabled(!enabled(b))
                 }
             }
+        }
+    }
+
+    /// Orkestro's toolbar icons (Lucide, 1.6 px lines) as template images, 20 pt — drawn in the
+    /// toolbar's own grey. Falls back to the SF Symbol if the file is missing.
+    static func image(_ b: String) -> Image {
+        if let url = Bundle.main.url(forResource: lucide(b), withExtension: "pdf", subdirectory: "Toolbar"),
+           let img = NSImage(contentsOf: url) {
+            img.size = NSSize(width: 20, height: 20)
+            img.isTemplate = true
+            return Image(nsImage: img)
+        }
+        return Image(systemName: icon(b))
+    }
+
+    static func lucide(_ b: String) -> String {
+        switch b {
+        case "new-rdp": return "monitor"
+        case "new-ssh": return "square-terminal"
+        case "new-ftp": return "hard-drive"
+        case "new-folder": return "folder"
+        case "properties": return "pencil"
+        case "copy-user": return "user"
+        case "copy-pass": return "key-round"
+        case "delete": return "trash-2"
+        case "sort": return "arrow-down-a-z"
+        case "settings": return "settings"
+        default: return "folder-minus"
         }
     }
 
