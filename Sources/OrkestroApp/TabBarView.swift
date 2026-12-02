@@ -3,11 +3,15 @@ import AppKit
 import OrkestroCore
 import SwiftUI
 
-/// Tabs in the title bar: Home, then a tab per session; free space moves the window. VPN
-/// indicator on the right. Tabs are reordered with a drag of their own (not system drag and drop,
-/// which the window's drag area takes first); Esc cancels. Not checked on a Mac.
+/// Tabs in the window toolbar (an item of the detail column, as Safari's tabs): Home, then a tab
+/// per session; free space moves the window. The toolbar handles clicks on them and centres them,
+/// whatever the tabs show (under the toolbar, it took the clicks away in some states). The VPN
+/// indicator is a toolbar item of its own. Tabs are reordered with a drag of their own; Esc
+/// cancels. Not checked on a Mac.
 struct TabBarView: View {
     @Environment(AppModel.self) private var model
+    /// The width the toolbar gives the strip (from the detail column's width).
+    let width: CGFloat
     /// The tab being dragged and how far it has moved.
     @State private var dragId: String?
     @State private var dragDX: CGFloat = 0
@@ -28,11 +32,11 @@ struct TabBarView: View {
         return nil
     }
 
+    /// A toolbar item's height (the tabs are 26).
+    static let height: CGFloat = 28
+
     var body: some View {
         HStack(spacing: 4) {
-            if !model.sidebarVisible && !model.fullScreen {
-                Spacer().frame(width: 72)
-            }
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
                     ForEach(shown) { tab in
@@ -48,30 +52,19 @@ struct TabBarView: View {
                         Capsule().fill(Color.accentColor).frame(width: 2, height: 20)
                     }
                 }
-                .padding(.horizontal, 6)
-                // As high as the strip: a scroll view puts its content at the top, so the tabs
-                // sat above the window buttons; this centres them.
-                .frame(height: model.toolbarHeight)
+                .padding(.horizontal, 2)
+                .frame(height: Self.height)
                 .coordinateSpace(name: "tabs")
                 .onPreferenceChange(TabFramesKey.self) { frames = $0 }
             }
-            // The strip sits under the window toolbar: without this, macOS insets its content by the
-            // toolbar's height and the tabs went out of sight. Only the top: the left side lies
-            // next to the sidebar, which floats over the window on macOS 26 (ignoring that inset
-            // too slid the tabs under it). Horizontal scrolling only.
-            .ignoresSafeArea(.container, edges: .top)
             .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             .scrollIndicators(.never)
-            .frame(height: model.toolbarHeight)
+            .frame(height: Self.height)
             // Free space moves the window.
             WindowDragArea()
-                .frame(minWidth: 40, maxWidth: .infinity)
-            if model.settings.bool("vpnShowInTabBar") {
-                VpnIndicator()
-            }
+                .frame(minWidth: 20, maxWidth: .infinity)
         }
-        // The height of the window toolbar (compact or regular): the tabs line up with the window buttons.
-        .frame(height: model.toolbarHeight)
+        .frame(width: width, height: Self.height)
         .onChange(of: model.settings.bool("showHome")) { _, show in
             if !show && model.activeTabId == "home", let first = model.tabs.first(where: { $0.kind != .home }) {
                 model.select(tab: first.id)
@@ -285,10 +278,12 @@ struct VpnIndicator: View {
     let vpn = VpnController.shared
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(vpn.connected, id: \.self) { name in VpnChip(name: name) }
+        HStack(spacing: 8) {
+            if model.settings.bool("vpnShowInTabBar") {
+                ForEach(vpn.connected, id: \.self) { name in VpnChip(name: name) }
+            }
         }
-        .padding(.trailing, 10)
+        .padding(.horizontal, 4)
     }
 }
 #endif

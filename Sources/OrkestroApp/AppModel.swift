@@ -489,8 +489,6 @@ final class AppModel {
 
     /// Settings → Toolbar: compact (Orkestro's "small" size, the default) or regular window toolbar.
     var compactToolbar: Bool { settings.string("toolbarSize") == "small" }
-    /// The height of the window toolbar row, which the tab row matches.
-    var toolbarHeight: CGFloat { compactToolbar ? 38 : 52 }
 
     /// Open or opening connections (an ended or failed session no longer counts, as in Orkestro).
     var openNodeIds: Set<String> {

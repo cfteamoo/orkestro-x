@@ -72,9 +72,13 @@ final class SshSession: NSObject, TerminalViewDelegate {
             let bytes = [UInt8](data)
             DispatchQueue.main.async { self?.terminal.feed(byteArray: bytes[...]) }
         }
-        sh.onClose = { reason in
+        let me = ObjectIdentifier(sh)
+        sh.onClose = { [weak self] reason in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    // Only the current connection may end the tab: a dropped one can report its
+                    // end late, after Reconnect has brought up a new one (the bar then stayed).
+                    guard let self, let cur = self.shell, ObjectIdentifier(cur) == me else { return }
                     Sessions.shared.ended(tid, error: reason.flatMap { $0.isEmpty ? nil : $0 })
                 }
             }

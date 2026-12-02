@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 0.14
+
+- The tabs and the VPN indicator are in the window toolbar itself (as Safari's tabs): the toolbar
+  centres them and handles their clicks, so they work in every state, compact or regular. Before,
+  they lay under the toolbar, which took their clicks after an SSH session ended (compact).
+- After Reconnect, a dropped SSH connection reporting its end late no longer brings the
+  "Reconnect" bar back over the new session.
+
 ## 0.13
 
 - The tabs are centred in their row, in line with the window buttons (compact and regular).

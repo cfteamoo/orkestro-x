@@ -44,6 +44,8 @@ struct MainView: View {
 struct ReadyView: View {
     @Environment(AppModel.self) private var model
     @State private var widthSave: DispatchWorkItem?
+    @State private var detailWidth: CGFloat = 600
+    @State private var vpnWidth: CGFloat = 0
 
     var body: some View {
         @Bindable var model = model
@@ -58,20 +60,32 @@ struct ReadyView: View {
                     .toolbar(removing: .sidebarToggle)
             } detail: {
                 VStack(spacing: 0) {
-                    // The tab row in the grey of Home (the owner's choice).
-                    TabBarView()
-                        .background(DialogColors.page, ignoresSafeAreaEdges: .top)
                     Divider()
-                    // The tabs get exactly the room under the tab row: no tab (an ended session
-                    // showed it) can make this column taller than the window, which then sat
-                    // centred and slid the tab row out at the top.
+                    // The tabs get exactly the room under the toolbar: no tab can make this
+                    // column taller than the window.
                     GeometryReader { g in
                         TabContent(size: g.size)
                     }
                     .clipped()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .ignoresSafeArea(.container, edges: .top)
+                // The grey of Home behind the toolbar row (the owner's choice).
+                .background(DialogColors.page, ignoresSafeAreaEdges: .top)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
+                .toolbar {
+                    // The tabs and the VPN indicator are the detail column's toolbar items: the
+                    // toolbar centres them and handles their clicks. The strip takes the column's
+                    // width minus the VPN item and a margin (too wide, macOS would hide it in »).
+                    ToolbarItem(placement: .navigation) {
+                        TabBarView(width: max(120, detailWidth - vpnWidth - 56))
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                    ToolbarItem(placement: .primaryAction) {
+                        VpnIndicator()
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { vpnWidth = $0 }
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
             }
             // 60 pt up: clear of a remote Windows taskbar (40 pt on Windows 10, 48 on 11).
             NotificationStack()
