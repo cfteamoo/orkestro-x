@@ -6,9 +6,16 @@ import XCTest
 final class RdpProtocolTests: XCTestCase {
     func testReaderAcrossChunks() {
         var r = RdpFrameReader()
-        let tile = RdpProtocol.message(2, RdpProtocol.be16(3) + RdpProtocol.be16(4) + RdpProtocol.be16(1) + RdpProtocol.be16(2)
-            + [1, 2, 3, 255, 5, 6, 7, 255])
-        let all = RdpProtocol.message(1, RdpProtocol.be16(1920) + RdpProtocol.be16(1080)) + tile + RdpProtocol.message(14, [])
+        var tilePayload: [UInt8] = RdpProtocol.be16(3)
+        tilePayload += RdpProtocol.be16(4)
+        tilePayload += RdpProtocol.be16(1)
+        tilePayload += RdpProtocol.be16(2)
+        tilePayload += [1, 2, 3, 255, 5, 6, 7, 255]
+        var sizePayload: [UInt8] = RdpProtocol.be16(1920)
+        sizePayload += RdpProtocol.be16(1080)
+        var all = RdpProtocol.message(1, sizePayload)
+        all += RdpProtocol.message(2, tilePayload)
+        all += RdpProtocol.message(14, [])
         // One byte at a time.
         var events: [RdpEvent] = []
         for b in all {
@@ -29,10 +36,19 @@ final class RdpProtocolTests: XCTestCase {
         XCTAssertEqual(ev(4, Array("текст".utf8)), .clipboard("текст"))
         XCTAssertEqual(ev(6, RdpProtocol.be32(7)), .cursorSet(id: 7))
         XCTAssertEqual(ev(7, []), .cursorHide)
-        XCTAssertEqual(ev(5, RdpProtocol.be32(9) + RdpProtocol.be16(1) + RdpProtocol.be16(1) + RdpProtocol.be16(0) + RdpProtocol.be16(0) + [0, 0, 0, 255]),
-                       .cursorNew(id: 9, width: 1, height: 1, hotX: 0, hotY: 0, rgba: Data([0, 0, 0, 255])))
-        XCTAssertEqual(ev(11, [1] + RdpProtocol.be32(2) + RdpProtocol.be32(5) + [0, 0, 0, 0] + RdpProtocol.be32(100) + [0, 0, 0, 0] + RdpProtocol.be32(400)),
-                       .fileProgress(upload: true, index: 2, count: 5, done: 100, total: 400))
+        var cursor: [UInt8] = RdpProtocol.be32(9)
+        cursor += RdpProtocol.be16(1)
+        cursor += RdpProtocol.be16(1)
+        cursor += [0, 0, 0, 0, 0, 0, 0, 255]
+        XCTAssertEqual(ev(5, cursor), .cursorNew(id: 9, width: 1, height: 1, hotX: 0, hotY: 0, rgba: Data([0, 0, 0, 255])))
+        var progress: [UInt8] = [1]
+        progress += RdpProtocol.be32(2)
+        progress += RdpProtocol.be32(5)
+        progress += [0, 0, 0, 0]
+        progress += RdpProtocol.be32(100)
+        progress += [0, 0, 0, 0]
+        progress += RdpProtocol.be32(400)
+        XCTAssertEqual(ev(11, progress), .fileProgress(upload: true, index: 2, count: 5, done: 100, total: 400))
         XCTAssertEqual(ev(17, Array("srv.test\n3389\n0\n-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----".utf8)),
                        .certificate(host: "srv.test", port: 3389, pem: "-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----"))
         XCTAssertEqual(ev(16, [1]), .imageRequest(dib: true))
