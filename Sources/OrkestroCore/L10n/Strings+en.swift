@@ -182,6 +182,7 @@ extension L {
         "files.copiedOnServer": "Copied on the server: {0}",
         "files.downloaded": "Downloaded: {0}",
         "files.downloading": "Downloading from the server: {0}",
+        "files.err.broke": "The transfer broke off: {0}",
         "files.err.denied": "No permission: {0}",
         "files.err.exists": "Already exists: {0}",
         "files.err.failed": "The server refused: {0}",

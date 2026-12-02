@@ -182,6 +182,7 @@ extension L {
         "files.copiedOnServer": "На сервере скопировано: {0}",
         "files.downloaded": "Скачано: {0}",
         "files.downloading": "Загрузка с сервера: {0}",
+        "files.err.broke": "Передача оборвалась: {0}",
         "files.err.denied": "Нет доступа: {0}",
         "files.err.exists": "Уже существует: {0}",
         "files.err.failed": "Сервер отказал: {0}",

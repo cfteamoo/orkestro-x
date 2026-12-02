@@ -178,6 +178,8 @@ private final class IOBox {
     let upload: Bool
     var text = Data()
     var localError: String?
+    /// Any bytes went through (then a retry would not be safe to hide).
+    var moved = false
     init(fd: Int32 = -1, cancel: CancelFlag? = nil, upload: Bool = false, onBytes: ((Int64) -> Void)? = nil) {
         self.fd = fd
         self.cancel = cancel
@@ -221,7 +223,9 @@ private let progressOfBox: orx_xfer_cb = { user, _, dlnow, _, ulnow in
     guard let user else { return 0 }
     let box = Unmanaged<IOBox>.fromOpaque(user).takeUnretainedValue()
     if box.cancel?.isCancelled == true { return 1 }
-    box.onBytes?(Int64(box.upload ? ulnow : dlnow))
+    let n = Int64(box.upload ? ulnow : dlnow)
+    if n > 0 { box.moved = true }
+    box.onBytes?(n)
     return 0
 }
 
@@ -369,9 +373,12 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
         case CURLE_QUOTE_ERROR, CURLE_UPLOAD_FAILED, CURLE_FTP_COULDNT_RETR_FILE:
             return FilesError.refused(path)
         case CURLE_WRITE_ERROR, CURLE_READ_ERROR: return FilesError.local(c.errorText)
-        case CURLE_COULDNT_CONNECT, CURLE_COULDNT_RESOLVE_HOST, CURLE_OPERATION_TIMEDOUT, CURLE_RECV_ERROR,
-             CURLE_SEND_ERROR, CURLE_GOT_NOTHING, CURLE_PARTIAL_FILE, CURLE_FTP_ACCEPT_FAILED, CURLE_FTP_CANT_GET_HOST:
+        case CURLE_COULDNT_CONNECT, CURLE_COULDNT_RESOLVE_HOST, CURLE_OPERATION_TIMEDOUT:
             return FilesError.lost
+        case CURLE_RECV_ERROR, CURLE_SEND_ERROR, CURLE_GOT_NOTHING, CURLE_PARTIAL_FILE, CURLE_FTP_ACCEPT_FAILED,
+             CURLE_FTP_CANT_GET_HOST, CURLE_SSL_CONNECT_ERROR:
+            let t = c.errorText
+            return FilesError.server(L.t("files.err.broke", t.isEmpty ? String(cString: curl_easy_strerror(rc)) : t))
         case CURLE_LOGIN_DENIED: return FtpError.authFailed
         default:
             let t = c.errorText
@@ -495,17 +502,54 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
         return idle.popLast() ?? CurlConn()
     }
 
-    private func giveBack(_ c: CurlConn) {
+    private func giveBack(_ c: CurlConn, healthy: Bool) {
         poolLock.lock()
-        if !closed { idle.append(c) }
+        if !closed && healthy { idle.append(c) }
         poolLock.unlock()
+    }
+
+    /// Errors where the connection itself broke (not the file): worth one more try on a fresh one.
+    static func connectionBroke(_ rc: CURLcode) -> Bool {
+        [CURLE_RECV_ERROR, CURLE_SEND_ERROR, CURLE_GOT_NOTHING, CURLE_COULDNT_CONNECT, CURLE_OPERATION_TIMEDOUT,
+         CURLE_FTP_ACCEPT_FAILED, CURLE_FTP_ACCEPT_TIMEOUT, CURLE_SSL_CONNECT_ERROR, CURLE_FTP_CANT_GET_HOST,
+         CURLE_WEIRD_SERVER_REPLY].contains(rc)
     }
 
     private func transfer(_ url: String, path: String, fd: Int32, upload: Bool, size: Int64, cancel: CancelFlag,
                           onBytes: @escaping @Sendable (Int64) -> Void) throws {
-        if cancel.isCancelled { throw FilesError.canceled }
-        let c = try takeConn()
-        defer { giveBack(c) }
+        var attempt = 0
+        while true {
+            attempt += 1
+            if cancel.isCancelled { throw FilesError.canceled }
+            if attempt > 1 && fd >= 0 {
+                // Start the file over.
+                _ = lseek(fd, 0, SEEK_SET)
+                if !upload { _ = ftruncate(fd, 0) }
+            }
+            let c = try takeConn()
+            let (rc, moved) = once(c, url: url, fd: fd, upload: upload, size: size, cancel: cancel, onBytes: onBytes)
+            if cancel.isCancelled {
+                giveBack(c, healthy: false)
+                throw FilesError.canceled
+            }
+            if case .failure(let e) = rc {
+                giveBack(c, healthy: false)
+                throw e
+            }
+            guard case .success(let code) = rc else { continue }
+            if code == CURLE_OK {
+                giveBack(c, healthy: true)
+                return
+            }
+            giveBack(c, healthy: false)
+            if attempt == 1 && !moved && Self.connectionBroke(code) { continue }
+            throw Self.mapOp(code, c, path: path)
+        }
+    }
+
+    /// One try: the curl result (or a local file error) and whether any bytes moved.
+    private func once(_ c: CurlConn, url: String, fd: Int32, upload: Bool, size: Int64, cancel: CancelFlag,
+                      onBytes: @escaping @Sendable (Int64) -> Void) -> (Result<CURLcode, Error>, Bool) {
         c.reset(opts, url: url)
         let box = IOBox(fd: fd, cancel: cancel, upload: upload, onBytes: onBytes)
         let ref = Unmanaged.passRetained(box)
@@ -524,9 +568,8 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
         _ = orx_set_xfer(c.h, progressOfBox)
         _ = orx_set_ptr(c.h, CURLOPT_XFERINFODATA, ctx)
         let rc = c.perform()
-        if cancel.isCancelled { throw FilesError.canceled }
-        if let e = box.localError { throw FilesError.local(e) }
-        if rc != CURLE_OK { throw Self.mapOp(rc, c, path: path) }
+        if let e = box.localError { return (.failure(FilesError.local(e)), box.moved) }
+        return (.success(rc), box.moved)
     }
 
     public func download(_ remote: String, to local: URL, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {

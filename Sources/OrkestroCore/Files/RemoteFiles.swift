@@ -193,27 +193,14 @@ public enum RemoteFiles {
         return n.isEmpty || n == "." || n == ".." ? "_" : n
     }
 
-    /// Text files are edited on double click (setting "auto"); the rest is downloaded.
-    public static func looksLikeText(_ name: String) -> Bool {
-        let lower = name.lowercased()
-        let base = (lower as NSString).lastPathComponent
-        let ext = (lower as NSString).pathExtension
-        if textNames.contains(base) { return true }
-        if base.hasPrefix(".") && ext.isEmpty { return true } // .bashrc, .profile
-        return textExtensions.contains(ext)
+    /// Double click (setting "auto") downloads these instead of opening them in the text editor.
+    public static func isBinary(_ name: String) -> Bool {
+        binaryExtensions.contains((name.lowercased() as NSString).pathExtension)
     }
 
-    static let textNames: Set<String> = [
-        "makefile", "dockerfile", "readme", "license", "authorized_keys", "known_hosts", "hosts", "crontab",
-        "fstab", "passwd", "group", "sudoers", "gemfile", "procfile", "vagrantfile", "jenkinsfile"
-    ]
-
-    static let textExtensions: Set<String> = [
-        "txt", "md", "markdown", "log", "conf", "cfg", "cnf", "ini", "env", "properties", "toml", "yaml", "yml",
-        "json", "xml", "html", "htm", "css", "scss", "less", "js", "mjs", "cjs", "ts", "tsx", "jsx", "vue", "php",
-        "py", "rb", "pl", "pm", "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd", "c", "h", "cpp", "hpp", "cc", "m",
-        "swift", "java", "kt", "kts", "go", "rs", "cs", "sql", "csv", "tsv", "service", "socket", "timer", "rules",
-        "list", "repo", "pem", "crt", "key", "pub", "csr", "htaccess", "gitignore", "dockerignore", "editorconfig",
-        "lua", "r", "tf", "tfvars", "gradle", "sbt", "lock", "rst", "tex", "srt", "vtt", "nginx", "template", "tpl"
+    static let binaryExtensions: Set<String> = [
+        "zip", "gz", "tgz", "tar", "bz2", "xz", "7z", "rar", "zst", "iso", "img", "dmg", "exe", "msi", "bin", "so",
+        "dll", "jar", "war", "deb", "rpm", "apk", "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "pdf", "mp3",
+        "mp4", "mov", "avi", "mkv", "wav", "flac", "woff", "woff2", "ttf", "otf", "sqlite", "db"
     ]
 }

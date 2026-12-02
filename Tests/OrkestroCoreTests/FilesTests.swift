@@ -37,10 +37,10 @@ final class RemoteFilesTests: XCTestCase {
         XCTAssertEqual(RemoteFiles.freeName("dir") { taken.contains($0) }, "dir (2)")
         XCTAssertEqual(RemoteFiles.freeName("new") { taken.contains($0) }, "new")
         XCTAssertEqual(RemoteFiles.safeLocalName("a:b"), "a_b")
-        XCTAssertTrue(RemoteFiles.looksLikeText("nginx.conf"))
-        XCTAssertTrue(RemoteFiles.looksLikeText(".bashrc"))
-        XCTAssertTrue(RemoteFiles.looksLikeText("Dockerfile"))
-        XCTAssertFalse(RemoteFiles.looksLikeText("photo.jpg"))
+        XCTAssertTrue(RemoteFiles.isBinary("photo.JPG"))
+        XCTAssertTrue(RemoteFiles.isBinary("backup.tar.gz"))
+        XCTAssertFalse(RemoteFiles.isBinary("nginx.conf"))
+        XCTAssertFalse(RemoteFiles.isBinary(".bashrc"))
     }
 
     func testSorting() {
