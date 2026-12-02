@@ -60,10 +60,14 @@ jobs:
       # /Applications through DEVELOPER_DIR (this job only).
       - name: Xcode 26
         run: |
+          echo "xcode-select: $(xcode-select -p 2>&1)"
+          xcodebuild -version 2>&1 | head -3 || true
+          ls -d /Applications/Xcode*.app 2>/dev/null || echo "no /Applications/Xcode*.app"
+          for a in /Applications/Xcode*.app; do [ -d "$a" ] && echo "$a: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$a/Contents/Info.plist" 2>&1)"; done
           if ! xcodebuild -version 2>/dev/null | head -1 | grep -q '^Xcode 26'; then
             X=""
             for a in /Applications/Xcode*.app; do
-              v="$(defaults read "$a/Contents/Info" CFBundleShortVersionString 2>/dev/null || true)"
+              v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$a/Contents/Info.plist" 2>/dev/null || true)"
               if [ "${v%%.*}" = "26" ]; then X="$a"; fi
             done
             if [ -z "$X" ]; then echo "::error::Xcode 26 not found in /Applications"; exit 1; fi
