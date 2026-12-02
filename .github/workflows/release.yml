@@ -56,21 +56,19 @@ jobs:
         with:
           clean: true
 
-      # Xcode 26 without sudo: the selected one if it is 26, else the newest Xcode 26 in
-      # /Applications through DEVELOPER_DIR (this job only).
-      - name: Xcode 26
+      # Xcode 26 or newer (the owner's Mac has 27), without sudo: the selected one if it is new
+      # enough, else the newest such Xcode in /Applications through DEVELOPER_DIR (this job only).
+      - name: Xcode 26+
         run: |
-          echo "xcode-select: $(xcode-select -p 2>&1)"
-          xcodebuild -version 2>&1 | head -3 || true
-          ls -d /Applications/Xcode*.app 2>/dev/null || echo "no /Applications/Xcode*.app"
-          for a in /Applications/Xcode*.app; do [ -d "$a" ] && echo "$a: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$a/Contents/Info.plist" 2>&1)"; done
-          if ! xcodebuild -version 2>/dev/null | head -1 | grep -q '^Xcode 26'; then
-            X=""
+          major() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null | cut -d. -f1; }
+          cur="$(xcodebuild -version 2>/dev/null | head -1 | awk '{print $2}' | cut -d. -f1)"
+          if [ "${cur:-0}" -lt 26 ]; then
+            X=""; best=0
             for a in /Applications/Xcode*.app; do
-              v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$a/Contents/Info.plist" 2>/dev/null || true)"
-              if [ "${v%%.*}" = "26" ]; then X="$a"; fi
+              m="$(major "$a")"
+              if [ "${m:-0}" -ge 26 ] && [ "${m:-0}" -ge "$best" ]; then X="$a"; best="$m"; fi
             done
-            if [ -z "$X" ]; then echo "::error::Xcode 26 not found in /Applications"; exit 1; fi
+            if [ -z "$X" ]; then echo "::error::Xcode 26 or newer not found in /Applications"; exit 1; fi
             echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
             export DEVELOPER_DIR="$X/Contents/Developer"
           fi
