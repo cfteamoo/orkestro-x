@@ -13,19 +13,22 @@ struct HomeView: View {
         @Bindable var model = model
         let results = Tree.search(model.nodes, model.query)
         VStack(spacing: 18) {
-            Spacer().frame(height: 40)
-            AppIconView(size: 64)
+            Spacer().frame(height: 60)
             TextField(L.t("home.search"), text: $model.query)
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.large)
                 .frame(maxWidth: 480)
                 .focused($searchFocused)
                 .onSubmit {
-                    if results.indices.contains(highlighted) { model.open(results[highlighted].id) }
+                    guard results.indices.contains(highlighted) else { return }
+                    let n = results[highlighted]
+                    if n.isFolder { model.reveal(n.id) } else { model.open(n.id) }
                 }
                 .onKeyPress(.downArrow) { highlighted = min(highlighted + 1, max(results.count - 1, 0)); return .handled }
                 .onKeyPress(.upArrow) { highlighted = max(highlighted - 1, 0); return .handled }
                 .onChange(of: model.query) { highlighted = 0 }
+                // Esc clears the search.
+                .onExitCommand { model.query = "" }
             if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                 resultsList(results)
             } else {
@@ -51,17 +54,25 @@ struct HomeView: View {
                 ScrollView {
                     VStack(spacing: 1) {
                         ForEach(Array(results.prefix(50).enumerated()), id: \.element.id) { i, n in
-                            HStack(spacing: 8) {
-                                Image(systemName: symbol(for: n.kind)).frame(width: 18)
-                                Text(n.name).lineLimit(1)
+                            HStack(spacing: 10) {
+                                Image(systemName: symbol(for: n.kind))
+                                    .foregroundStyle(treeIconColor(model.settings, n.kind))
+                                    .frame(width: 18)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(n.name.isEmpty ? L.t("common.unnamed") : n.name).lineLimit(1)
+                                    let sub = subtitle(n)
+                                    if !sub.isEmpty {
+                                        Text(sub).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                    }
+                                }
                                 Spacer()
-                                Text(n.isFolder ? "" : n.host).foregroundStyle(.secondary).lineLimit(1)
                             }
                             .padding(.horizontal, 10)
-                            .frame(height: 28)
+                            .frame(height: 40)
                             .background(RoundedRectangle(cornerRadius: 6).fill(i == highlighted ? Color.accentColor.opacity(0.2) : .clear))
                             .contentShape(Rectangle())
-                            .onTapGesture(count: 2) { model.open(n.id) }
+                            // A folder is shown in the tree; a connection opens.
+                            .onTapGesture(count: 2) { if !n.isFolder { model.open(n.id) } }
                             .onTapGesture { highlighted = i; model.reveal(n.id) }
                         }
                     }
@@ -71,15 +82,27 @@ struct HomeView: View {
         }
     }
 
+    /// "host — Folder / Subfolder" under a result's name.
+    private func subtitle(_ n: Node) -> String {
+        let path = Tree.ancestry(model.nodes, of: n.id).dropLast().map(\.name).joined(separator: " / ")
+        let host = n.isFolder ? "" : n.host
+        if host.isEmpty { return path }
+        return path.isEmpty ? host : "\(host) — \(path)"
+    }
+
+    /// "12 connections · RDP 5 · SSH 6 · FTP 1 · 3 folders" (FTP only when there is any).
     private var totals: some View {
-        let connections = model.nodes.filter { !$0.isFolder }.count
+        let conns = model.nodes.filter { !$0.isFolder }
+        let count = { (k: NodeKind) in conns.filter { $0.kind == k }.count }
         let folders = model.nodes.filter(\.isFolder).count
+        var parts = [L.t("home.total", conns.count), "RDP \(count(.rdp))", "SSH \(count(.ssh))"]
+        if count(.ftp) > 0 { parts.append("FTP \(count(.ftp))") }
+        parts.append(L.t("home.folders", folders))
         return VStack(spacing: 6) {
             if model.nodes.isEmpty {
                 Text(L.t("home.noConnections")).foregroundStyle(.secondary)
             } else {
-                Text("\(L.t("home.total", connections)) · \(L.t("home.folders", folders))")
-                    .foregroundStyle(.secondary)
+                Text(parts.joined(separator: " · ")).foregroundStyle(.secondary)
             }
         }
     }
@@ -94,11 +117,25 @@ struct HomeView: View {
             } else {
                 Text(L.t("home.version", model.version))
             }
-            Text(backupText)
-            Text(vpn.connected.isEmpty ? L.t("home.vpnOff") : "VPN: " + L.t("home.vpnOn", vpn.connected.joined(separator: ", ")))
+            if model.backupError != nil {
+                // A failed backup: a click opens Settings.
+                Button(backupText) { model.openSettingsAction?() }
+                    .buttonStyle(.link)
+                    .foregroundStyle(.red)
+            } else {
+                Text(backupText)
+            }
+            // VPN only when some folder or connection uses one.
+            if usesVpn {
+                Text(vpn.connected.isEmpty ? L.t("home.vpnOff") : "VPN: " + L.t("home.vpnOn", vpn.connected.joined(separator: ", ")))
+            }
         }
         .font(.system(size: 11))
         .foregroundStyle(.secondary)
+    }
+
+    private var usesVpn: Bool {
+        model.nodes.contains { n in n.isFolder ? (n.vpn?.isEmpty == false) : (n.vpnMode == .custom && n.vpn?.isEmpty == false) }
     }
 
     private var backupText: String {

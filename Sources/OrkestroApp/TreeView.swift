@@ -34,20 +34,18 @@ struct TreeView: View {
             .focusable()
             .focusEffectDisabled()
             .focused($focused)
-            .onKeyPress(.upArrow) { step(-1, rows); return .handled }
-            .onKeyPress(.downArrow) { step(1, rows); return .handled }
-            .onKeyPress(.leftArrow) { setCollapsed(true); return .handled }
-            .onKeyPress(.rightArrow) { setCollapsed(false); return .handled }
-            .onKeyPress(.return) {
-                guard model.renamingId == nil, let id = model.selectedId else { return .ignored }
-                model.open(id)
-                return .handled
-            }
+            .onChange(of: focused) { _, f in model.treeFocused = f }
+            .onChange(of: model.treeFocusRequest) { focused = true }
+            .onKeyPress { press in keyPress(press, rows) }
             .onChange(of: model.selectedId) { _, id in
                 if let id { withAnimation(nil) { proxy.scrollTo(id) } }
             }
+            // Empty space: the create items only (Orkestro).
             .contextMenu {
-                Menu(L.t("tree.add")) { AddMenuItems() }
+                Button(L.t("menu.newFolder")) { model.newItem(.folder, parent: .some(nil)) }
+                Button(L.t("menu.newRdp")) { model.newItem(.rdp, parent: .some(nil)) }
+                Button(L.t("menu.newSsh")) { model.newItem(.ssh, parent: .some(nil)) }
+                Button(L.t("menu.newFtp")) { model.newItem(.ftp, parent: .some(nil)) }
             }
         }
     }
@@ -63,6 +61,44 @@ struct TreeView: View {
         .padding(12)
     }
 
+    /// Keys as in Orkestro: arrows move and open/close folders, Enter renames, ⌘⌫ / ⌦ delete,
+    /// ⌘D duplicates, ⌘O opens the properties.
+    private func keyPress(_ press: KeyPress, _ rows: [(node: Node, depth: Int)]) -> KeyPress.Result {
+        guard model.renamingId == nil else { return .ignored }
+        let cmd = press.modifiers.contains(.command)
+        switch press.key {
+        case .upArrow: step(-1, rows)
+        case .downArrow: step(1, rows)
+        case .leftArrow: setCollapsed(true)
+        case .rightArrow: expandOrEnter(rows)
+        case .return:
+            guard let id = model.selectedId else { return .ignored }
+            model.renamingId = id
+        case .delete where cmd, .deleteForward:
+            guard let id = model.selectedId else { return .ignored }
+            model.delete(id)
+        case KeyEquivalent("d") where cmd:
+            guard let n = model.selected, !n.isFolder else { return .ignored }
+            model.duplicate(n.id)
+        case KeyEquivalent("o") where cmd:
+            guard let id = model.selectedId else { return .ignored }
+            model.edit(id)
+        default:
+            return .ignored
+        }
+        return .handled
+    }
+
+    /// → on a closed folder opens it; on an open one moves into its first item.
+    private func expandOrEnter(_ rows: [(node: Node, depth: Int)]) {
+        guard let n = model.selected, n.isFolder else { return }
+        if n.collapsed {
+            model.toggleCollapsed(n.id)
+        } else if let i = rows.firstIndex(where: { $0.node.id == n.id }), i + 1 < rows.count, rows[i + 1].node.parentId == n.id {
+            model.selectedId = rows[i + 1].node.id
+        }
+    }
+
     private func step(_ d: Int, _ rows: [(node: Node, depth: Int)]) {
         guard !rows.isEmpty else { return }
         let i = rows.firstIndex { $0.node.id == model.selectedId } ?? (d > 0 ? -1 : rows.count)
@@ -70,11 +106,12 @@ struct TreeView: View {
         model.selectedId = rows[j].node.id
     }
 
+    /// ← closes an open folder, else goes to the folder above.
     private func setCollapsed(_ c: Bool) {
         guard let n = model.selected else { return }
-        if n.isFolder, n.collapsed != c {
+        if n.isFolder, !n.collapsed {
             model.toggleCollapsed(n.id)
-        } else if c, let p = n.parentId {
+        } else if let p = n.parentId {
             model.selectedId = p
         }
     }
@@ -98,31 +135,33 @@ struct TreeRow: View {
     let node: Node
     let depth: Int
     @State private var renameText = ""
-    @State private var dropTarget = false
     @FocusState private var renameFocused: Bool
 
     var body: some View {
         let s = model.settings
         let selected = model.selectedId == node.id
+        // Selected in a focused list: blue with white; otherwise grey (as in Orkestro).
+        let active = selected && model.treeFocused
         let live = model.openNodeIds.contains(node.id)
         let rowHeight = CGFloat(s.int("listRowHeight"))
         let iconSize = CGFloat(s.int("listIconSize"))
+        let drop = model.treeDrop?.id == node.id ? model.treeDrop?.pos : nil
         HStack(spacing: 4) {
             if node.isFolder {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .semibold))
                     .rotationEffect(.degrees(node.collapsed ? 0 : 90))
+                    .foregroundStyle(active ? Color.white : Color.secondary)
                     .frame(width: 12)
                     .contentShape(Rectangle())
-                    .onTapGesture { model.toggleCollapsed(node.id) }
+                    .onTapGesture {
+                        select()
+                        model.toggleCollapsed(node.id)
+                    }
             } else {
                 Spacer().frame(width: 12)
             }
-            Image(systemName: symbol(for: node.kind))
-                .symbolVariant(live ? .fill : .none)
-                .font(.system(size: iconSize * 0.8, weight: iconWeight))
-                .foregroundStyle(live ? Color.green : iconColor)
-                .frame(width: iconSize, height: iconSize)
+            icon(live: live, active: active, size: iconSize)
             if model.renamingId == node.id {
                 TextField("", text: $renameText)
                     .textFieldStyle(.plain)
@@ -130,14 +169,16 @@ struct TreeRow: View {
                     .onAppear {
                         renameText = node.name
                         renameFocused = true
+                        // The whole name selected, ready to type over.
+                        DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
                     }
                     .onSubmit { model.rename(node.id, to: renameText) }
                     .onExitCommand { model.renamingId = nil }
             } else {
-                Text(node.name)
-                    .font(.system(size: CGFloat(s.int("listFontSize")), weight: fontWeight))
+                Text(node.name.isEmpty ? L.t("common.unnamed") : node.name)
+                    .font(.system(size: CGFloat(s.int("listFontSize")), weight: live ? liveWeight : fontWeight))
                     .tracking(tracking)
-                    .foregroundStyle(selected ? Color.white : (s.string("contrast") == "normal" ? Color.secondary : Color.primary))
+                    .foregroundStyle(active ? Color.white : (s.string("contrast") == "normal" ? Color.secondary : Color.primary))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -148,34 +189,67 @@ struct TreeRow: View {
         .frame(height: rowHeight)
         .background(
             RoundedRectangle(cornerRadius: 5)
-                .fill(selected ? Color.accentColor : (dropTarget ? Color.accentColor.opacity(0.18) : Color.clear))
+                .fill(active ? Color.accentColor : selected ? Color.primary.opacity(0.12) : Color.clear)
         )
+        .overlay {
+            if drop == .into {
+                RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: 2)
+            }
+        }
+        .overlay(alignment: drop == .before ? .top : .bottom) {
+            if drop == .before || drop == .after {
+                Capsule().fill(Color.accentColor).frame(height: 2)
+                    .padding(.leading, CGFloat(depth) * 16 + 4)
+                    .offset(y: drop == .before ? -1 : 1)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { model.open(node.id) }
-        .simultaneousGesture(TapGesture().onEnded { model.selectedId = node.id })
+        .simultaneousGesture(TapGesture().onEnded {
+            select()
+            // A click on an open connection switches to its tab instead of reconnecting.
+            if live { model.focusTab(of: node.id) }
+        })
         .draggable(node.id) {
             Label(node.name, systemImage: symbol(for: node.kind)).padding(4)
         }
-        .dropDestination(for: String.self) { ids, _ in
-            guard let id = ids.first, id != node.id else { return false }
-            if node.isFolder {
-                model.move(id, to: node.id, before: nil)
-            } else {
-                model.move(id, to: node.parentId, before: node.id)
-            }
-            return true
-        } isTargeted: { dropTarget = $0 }
+        .onDrop(of: [.plainText, .utf8PlainText, .text], delegate: TreeRowDrop(node: node, height: rowHeight, model: model))
         .contextMenu { TreeContextMenu(node: node) }
         .help(node.isFolder ? node.name : "\(node.name) — \(node.host)")
     }
 
-    private var iconColor: Color {
-        let s = model.settings
-        if s.string("iconColorMode") == "type" {
-            return Palette.color(s.typeColor(node.kind), custom: s.typeCustomColor(node.kind))
-        }
-        return Palette.color(s.int("iconColor"), custom: s.string("iconCustomColor"))
+    private func select() {
+        model.selectedId = node.id
+        model.treeFocusRequest += 1
     }
+
+    /// The kind's icon; an open (or opening) connection: green outline over a light green tint.
+    @ViewBuilder
+    private func icon(live: Bool, active: Bool, size: CGFloat) -> some View {
+        let font = Font.system(size: size * 0.8, weight: iconWeight)
+        if live && !node.isFolder {
+            ZStack {
+                Image(systemName: symbol(for: node.kind)).symbolVariant(.fill)
+                    .foregroundStyle((active ? Color.white : Color.green).opacity(0.25))
+                Image(systemName: symbol(for: node.kind))
+                    .foregroundStyle(active ? Color.white : Color.green)
+            }
+            .font(font)
+            .frame(width: size, height: size)
+        } else {
+            Image(systemName: symbol(for: node.kind))
+                .font(font)
+                .foregroundStyle(active ? Color.white : iconColor)
+                .frame(width: size, height: size)
+        }
+    }
+
+    /// Open connections are written bolder (at least semibold).
+    private var liveWeight: Font.Weight {
+        fontWeight == .bold || fontWeight == .heavy ? fontWeight : .semibold
+    }
+
+    private var iconColor: Color { treeIconColor(model.settings, node.kind) }
 
     private var iconWeight: Font.Weight {
         switch model.settings.string("iconWeight") {
@@ -202,39 +276,103 @@ struct TreeRow: View {
     }
 }
 
+/// Icon colour from the settings: one colour, or by connection type.
+func treeIconColor(_ s: OrkestroCore.Settings, _ kind: NodeKind) -> Color {
+    if s.string("iconColorMode") == "type" {
+        return Palette.color(s.typeColor(kind), custom: s.typeCustomColor(kind))
+    }
+    return Palette.color(s.int("iconColor"), custom: s.string("iconCustomColor"))
+}
+
+/// Right-click menu, in Orkestro's order.
 struct TreeContextMenu: View {
     @Environment(AppModel.self) private var model
     let node: Node
 
     var body: some View {
-        if !node.isFolder {
-            Button(L.t("tree.open")) { model.open(node.id) }
-            Button(L.t("tree.openAnother")) { model.open(node.id, another: true) }
-            if node.kind == .ssh {
-                Button(L.t("tree.openSftp")) { model.openSftp(for: node.id) }
-            }
-            Divider()
-            Button(L.t("tree.copyUsername")) { model.copyUser(node.id) }
-            Button(L.t("tree.copyPassword")) { model.copyPassword(node.id) }
-            Divider()
-        }
+        Button(L.t("tree.properties")) { model.edit(node.id) }
+            .keyboardShortcut("o", modifiers: .command)
+        Divider()
         if node.isFolder {
             Menu(L.t("tree.add")) { AddMenuItems(parent: node.id) }
+            Button(L.t("tree.rename")) { model.renamingId = node.id }
+                .keyboardShortcut(.return, modifiers: [])
             Divider()
-        }
-        Button(L.t("tree.properties")) { model.edit(node.id) }
-        if !node.isFolder {
-            Button(L.t("tree.duplicate")) { model.duplicate(node.id) }
-        }
-        Button(L.t("tree.rename")) { model.renamingId = node.id }
-        if node.isFolder {
+            Button(L.t("tree.importFolder")) { ImportExport.shared.importFile(target: node.id) }
             Menu(L.t("tree.exportMenu")) {
                 Button(L.t("tree.exportFolderRdm")) { ImportExport.shared.export(format: .rdm, folderIds: [node.id]) }
                 Button(L.t("tree.exportFolderShare")) { ImportExport.shared.export(format: .share, folderIds: [node.id]) }
             }
+        } else {
+            Button(L.t("tree.open")) { model.open(node.id) }
+            if node.kind == .ssh {
+                // A second session only while one is open.
+                Button(L.t("tree.openAnother")) { model.open(node.id, another: true) }
+                    .disabled(!hasOpenSsh)
+                Button(L.t("tree.openSftp")) { model.openSftp(for: node.id) }
+            }
+            Divider()
+            Button(L.t("tree.copyUsername")) { model.copyUser(node.id) }
+                .disabled(node.username.isEmpty)
+            Button(L.t("tree.copyPassword")) { model.copyPassword(node.id) }
+                .disabled(node.password == nil)
+            Divider()
+            Button(L.t("tree.rename")) { model.renamingId = node.id }
+                .keyboardShortcut(.return, modifiers: [])
+            Button(L.t("tree.duplicate")) { model.duplicate(node.id) }
+                .keyboardShortcut("d", modifiers: .command)
         }
         Divider()
         Button(L.t("tree.delete"), role: .destructive) { model.delete(node.id) }
+            .keyboardShortcut(.delete, modifiers: .command)
+    }
+
+    private var hasOpenSsh: Bool {
+        model.tabs.contains { t in
+            guard t.kind == .ssh, t.nodeId == node.id else { return false }
+            let st = Sessions.shared.status(t.id)
+            return st == .ready || st == .connecting
+        }
+    }
+}
+
+/// Drop on a row: before / after (connections: top / bottom half), or into a folder (its middle).
+struct TreeRowDrop: DropDelegate {
+    let node: Node
+    let height: CGFloat
+    let model: AppModel
+
+    @MainActor private func position(_ info: DropInfo) -> TreeDrop.Position {
+        let y = info.location.y
+        if node.isFolder {
+            if y < height * 0.25 { return .before }
+            if y > height * 0.75 { return .after }
+            return .into
+        }
+        return y < height / 2 ? .before : .after
+    }
+
+    @MainActor func dropUpdated(info: DropInfo) -> DropProposal? {
+        model.treeDrop = TreeDrop(id: node.id, pos: position(info))
+        return DropProposal(operation: .move)
+    }
+
+    @MainActor func dropExited(info: DropInfo) {
+        if model.treeDrop?.id == node.id { model.treeDrop = nil }
+    }
+
+    @MainActor func performDrop(info: DropInfo) -> Bool {
+        let pos = position(info)
+        let target = node.id
+        model.treeDrop = nil
+        guard let provider = info.itemProviders(for: [.plainText, .utf8PlainText, .text]).first else { return false }
+        _ = provider.loadObject(ofClass: NSString.self) { obj, _ in
+            guard let id = obj as? String else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { AppModel.shared.drop(id, on: target, at: pos) }
+            }
+        }
+        return true
     }
 }
 #endif

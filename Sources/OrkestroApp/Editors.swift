@@ -3,33 +3,139 @@ import AppKit
 import OrkestroCore
 import SwiftUI
 
-/// Three-state override: follow the global setting, or on / off for this connection.
-struct OverridePicker: View {
-    let title: String
-    let global: Bool
-    @Binding var value: Bool?
+// Connection and folder properties, laid out as in Orkestro: cards of rows with the label on the
+// left and a framed field on the right (ТЗ 4.6), tabs by name on top, Enter = Save.
+
+/// A card: optional title above, rows inside, an optional hint under it.
+struct EditorCard<Content: View>: View {
+    var title: String?
+    var hint: String?
+    @ViewBuilder var content: Content
 
     var body: some View {
-        Picker(title, selection: $value) {
-            Text(L.t("common.default", global ? L.t("common.on") : L.t("common.off"))).tag(Bool?.none)
-            Text(L.t("common.on")).tag(Bool?.some(true))
-            Text(L.t("common.off")).tag(Bool?.some(false))
+        VStack(alignment: .leading, spacing: 6) {
+            if let title { Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).padding(.leading, 4) }
+            VStack(spacing: 0) { content }
+                .padding(.vertical, 4)
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.primary.opacity(0.08)))
+            if let hint { Text(hint).font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 4) }
         }
     }
 }
 
-/// Picker over a string option where nil = "Default (global)".
+/// One row: label on the left (fixed column), the field on the right, an optional hint under it.
+struct EditorRow<Field: View>: View {
+    let label: String
+    var hint: String?
+    var hintColor: Color = .secondary
+    @ViewBuilder var field: Field
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(label)
+                .frame(width: 180, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) {
+                field
+                if let hint { Text(hint).font(.system(size: 11)).foregroundStyle(hintColor).fixedSize(horizontal: false, vertical: true) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+    }
+}
+
+/// A framed text field with optional icon buttons inside its row.
+struct FramedField: View {
+    let placeholder: String
+    @Binding var text: String
+    var secure = false
+    var width: CGFloat?
+
+    var body: some View {
+        Group {
+            if secure {
+                SecureField("", text: $text, prompt: Text(placeholder))
+            } else {
+                TextField("", text: $text, prompt: Text(placeholder))
+            }
+        }
+        .textFieldStyle(.roundedBorder)
+        .frame(width: width)
+    }
+}
+
+struct IconButton: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 12)).frame(width: 22, height: 20) }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .help(help)
+    }
+}
+
+/// Three-state override: follow the global setting, or on / off here.
+struct OverridePicker: View {
+    let global: Bool
+    @Binding var value: Bool?
+
+    var body: some View {
+        Picker("", selection: $value) {
+            Text(L.t("common.default", global ? L.t("common.on") : L.t("common.off"))).tag(Bool?.none)
+            Text(L.t("common.on")).tag(Bool?.some(true))
+            Text(L.t("common.off")).tag(Bool?.some(false))
+        }
+        .labelsHidden()
+        .fixedSize()
+    }
+}
+
+/// A string option where nil = "Default (…)".
 struct OptionPicker: View {
-    let title: String
     let globalLabel: String
     let options: [(value: String, label: String)]
     @Binding var value: String?
 
     var body: some View {
-        Picker(title, selection: $value) {
+        Picker("", selection: $value) {
             Text(L.t("common.default", globalLabel)).tag(String?.none)
             ForEach(options, id: \.value) { o in Text(o.label).tag(String?.some(o.value)) }
         }
+        .labelsHidden()
+        .fixedSize()
+    }
+}
+
+/// "Remembered <date> · Forget" for a server whose certificate or key was accepted for good.
+struct RememberedRow: View {
+    @Environment(AppModel.self) private var model
+    let kind: TrustEntry.Kind
+    let host: String
+    let port: Int
+    @State private var tick = 0
+
+    var body: some View {
+        let entry = model.store.trust().first { $0.kind == kind && $0.host.lowercased() == host.lowercased() && $0.port == port }
+        if let e = entry, !host.isEmpty {
+            let _ = tick
+            EditorRow(label: L.t("conn.remembered", Self.date(e.savedAt)), hint: e.fingerprint) {
+                Button(L.t("conn.forget")) {
+                    let rest = model.store.trust().filter { !($0.kind == kind && $0.host.lowercased() == host.lowercased() && $0.port == port) }
+                    try? model.store.save(trust: rest)
+                    tick += 1
+                }
+            }
+        }
+    }
+
+    static func date(_ iso: String) -> String {
+        guard let d = ISO8601DateFormatter().date(from: iso) else { return iso }
+        return d.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(Locale(identifier: L.lang == .ru ? "ru_RU" : "en_GB")))
     }
 }
 
@@ -38,21 +144,40 @@ struct ConnectionEditor: View {
     @State var node: Node
     @State private var showPassword = false
     @State private var portText = ""
+    @State private var tab = Tab.general
+
+    enum Tab: Hashable { case general, login, display, keyboard, vpn }
+
+    /// Orkestro's order: General, Login, Display, Keyboard (RDP), VPN.
+    private var tabs: [(Tab, String)] {
+        var t: [(Tab, String)] = [(.general, L.t("conn.tabs.general")), (.login, L.t("conn.tabs.login"))]
+        if node.kind == .rdp { t += [(.display, L.t("conn.tabs.display")), (.keyboard, L.t("conn.tabs.keyboard"))] }
+        t.append((.vpn, L.t("conn.tabs.vpn")))
+        return t
+    }
 
     var body: some View {
-        @Bindable var model = model
-        VStack(spacing: 0) {
+        VStack(spacing: 12) {
             Text(title).font(.headline).padding(.top, 16)
-            TabView {
-                general.tabItem { Text(L.t("conn.tabs.general")) }
-                login.tabItem { Text(L.t("conn.tabs.login")) }
-                vpn.tabItem { Text(L.t("conn.tabs.vpn")) }
-                if node.kind == .rdp {
-                    RdpDisplayForm(node: $node).tabItem { Text(L.t("conn.tabs.display")) }
-                    RdpKeyboardForm(node: $node).tabItem { Text(L.t("conn.tabs.keyboard")) }
-                }
+            Picker("", selection: $tab) {
+                ForEach(tabs, id: \.0) { t in Text(t.1).tag(t.0) }
             }
-            .padding(12)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch tab {
+                    case .general: general
+                    case .login: login
+                    case .display: RdpDisplayForm(node: $node)
+                    case .keyboard: RdpKeyboardForm(node: $node)
+                    case .vpn: VpnForm(node: $node)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 8)
+            }
             HStack {
                 Spacer()
                 Button(L.t("common.cancel")) { model.cancelEditing() }
@@ -60,9 +185,9 @@ struct ConnectionEditor: View {
                 Button(L.t("common.save")) { save() }
                     .keyboardShortcut(.defaultAction)
             }
-            .padding([.horizontal, .bottom], 16)
+            .padding([.horizontal, .bottom], 20)
         }
-        .frame(width: 560, height: 520)
+        .frame(width: 600, height: 560)
         .onAppear { portText = String(node.port) }
     }
 
@@ -77,94 +202,130 @@ struct ConnectionEditor: View {
 
     private func save() {
         if let p = Int(portText.trimmingCharacters(in: .whitespaces)), (1...65535).contains(p) { node.port = p }
-        // "DOMAIN\user" in the username field fills the domain (RDP).
-        if node.kind == .rdp, node.domain.isEmpty, let r = node.username.range(of: "\\") {
-            node.domain = String(node.username[..<r.lowerBound])
-            node.username = String(node.username[r.upperBound...])
-        }
         model.commitEditing(node)
     }
 
     private var general: some View {
-        Form {
-            TextField(L.t("conn.name"), text: $node.name, prompt: Text(L.t("conn.namePlaceholder")))
-            TextField(L.t("conn.address"), text: $node.host, prompt: Text(L.t("conn.addressHint")))
-            if node.kind == .ftp {
-                Picker(L.t("conn.encryption"), selection: Binding(get: { node.encryption }, set: { e in
-                    if node.port == node.encryption.defaultPort { node.port = e.defaultPort; portText = String(e.defaultPort) }
-                    node.encryption = e
-                })) {
-                    ForEach(FtpEncryption.allCases, id: \.self) { e in Text(L.t("conn.encryptions.\(e.rawValue)")).tag(e) }
-                }
-                if node.encryption == .none { Text(L.t("conn.plainWarn")).font(.caption).foregroundStyle(.orange) }
+        EditorCard {
+            EditorRow(label: L.t("conn.name")) {
+                FramedField(placeholder: L.t("conn.namePlaceholder"), text: $node.name)
             }
-            TextField(L.t("conn.port"), text: $portText)
+            EditorRow(label: L.t("conn.address"), hint: L.t("conn.addressHint")) {
+                HStack(spacing: 4) {
+                    FramedField(placeholder: "server.local", text: Binding(get: { node.host }, set: { node.host = $0.trimmingCharacters(in: .whitespaces) }))
+                    IconButton(symbol: "doc.on.doc", help: L.t("conn.copyAddress")) { model.copyText(node.host, what: L.t("conn.addressWhat")) }
+                }
+            }
+            EditorRow(label: L.t("conn.port")) {
+                FramedField(placeholder: String(node.defaultPort), text: $portText, width: 90)
+            }
             if node.kind == .ftp {
-                TextField(L.t("conn.startDir"), text: $node.startDir, prompt: Text(L.t("conn.startDirPlaceholder")))
+                EditorRow(label: L.t("conn.encryption"), hint: node.encryption == .none ? L.t("conn.plainWarn") : nil, hintColor: .orange) {
+                    Picker("", selection: Binding(get: { node.encryption }, set: { e in
+                        // The standard port follows the protocol when it was the standard one.
+                        if Int(portText) == node.encryption.defaultPort { portText = String(e.defaultPort) }
+                        node.encryption = e
+                    })) {
+                        ForEach(FtpEncryption.allCases, id: \.self) { e in Text(L.t("conn.encryptions.\(e.rawValue)")).tag(e) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                EditorRow(label: L.t("conn.startDir")) {
+                    FramedField(placeholder: L.t("conn.startDirPlaceholder"), text: $node.startDir)
+                }
             }
             if node.kind == .ssh {
-                OptionPicker(
-                    title: L.t("conn.termTheme"), globalLabel: L.t("settings.termThemes.\(model.settings.string("terminalTheme"))"),
-                    options: TermTheme.allCases.map { ($0.rawValue, L.t("settings.termThemes.\($0.rawValue)")) },
-                    value: Binding(get: { node.option("termTheme") }, set: { node.setOption("termTheme", $0) }))
-            }
-            if node.kind == .ssh || (node.kind == .ftp && node.encryption == .sftp) {
-                OverridePicker(title: L.t("settings.hostKeyCheck"), global: model.settings.bool("sshHostKeyCheck"),
-                               value: Binding(get: { node.onOff("hostKeyCheck") }, set: { node.setOnOff("hostKeyCheck", $0) }))
-            }
-            if node.kind == .rdp || (node.kind == .ftp && (node.encryption == .explicit || node.encryption == .implicit)) {
-                let global = node.kind == .rdp ? model.settings.bool("rdpCertCheck") : model.settings.bool("ftpsCertCheck")
-                OverridePicker(title: L.t("settings.certCheck"), global: global,
-                               value: Binding(get: { node.onOff("certCheck") }, set: { node.setOnOff("certCheck", $0) }))
+                EditorRow(label: L.t("conn.termTheme")) {
+                    OptionPicker(globalLabel: L.t("settings.termThemes.\(model.settings.string("terminalTheme"))"),
+                                 options: TermTheme.allCases.map { ($0.rawValue, L.t("settings.termThemes.\($0.rawValue)")) },
+                                 value: Binding(get: { node.option("termTheme") }, set: { node.setOption("termTheme", $0) }))
+                }
             }
         }
-        .formStyle(.grouped)
     }
 
+    @ViewBuilder
     private var login: some View {
         @Bindable var model = model
-        return Form {
-            TextField(L.t("conn.user"), text: $node.username,
-                      prompt: Text(node.kind == .rdp ? L.t("conn.userPlaceholderRdp") : ""))
-            if node.kind == .rdp {
-                TextField(L.t("conn.domain"), text: $node.domain, prompt: Text(L.t("conn.domainHint")))
-            }
-            HStack {
-                Group {
-                    if showPassword {
-                        TextField(L.t("conn.password"), text: $model.editingPassword)
-                    } else {
-                        SecureField(L.t("conn.password"), text: $model.editingPassword)
-                    }
+        EditorCard(hint: L.t("conn.loginHint")) {
+            EditorRow(label: L.t("conn.user"),
+                      hint: node.kind == .ftp && node.encryption != .sftp && node.username.isEmpty ? L.t("conn.anonymousHint") : nil) {
+                HStack(spacing: 4) {
+                    FramedField(placeholder: userPlaceholder, text: $node.username)
+                    IconButton(symbol: "doc.on.doc", help: L.t("conn.copyUser")) { model.copyText(node.username, what: L.t("conn.userWhat")) }
                 }
-                .onChange(of: model.editingPassword) { model.editingPasswordChanged = true }
-                Button { showPassword.toggle() } label: { Image(systemName: showPassword ? "eye.slash" : "eye") }
-                    .buttonStyle(.borderless)
-                    .help(showPassword ? L.t("conn.hidePw") : L.t("conn.showPw"))
-            }
-            Text(passwordState).font(.caption).foregroundStyle(.secondary)
-            Text(L.t("conn.loginHint")).font(.caption).foregroundStyle(.secondary)
-            if node.kind == .ftp && node.encryption != .sftp {
-                Text(L.t("conn.anonymousHint")).font(.caption).foregroundStyle(.secondary)
             }
             if node.kind == .rdp {
-                Toggle(L.t("conn.console"), isOn: Binding(get: { node.raw["console"]?.boolValue ?? false },
-                                                         set: { node.raw["console"] = $0 ? .bool(true) : nil }))
-                Text(L.t("conn.consoleHint")).font(.caption).foregroundStyle(.secondary)
+                EditorRow(label: L.t("conn.domain"), hint: L.t("conn.domainHint")) {
+                    FramedField(placeholder: "", text: $node.domain)
+                }
+            }
+            EditorRow(label: L.t("conn.password"), hint: passwordState) {
+                HStack(spacing: 4) {
+                    FramedField(placeholder: node.hasPassword && !model.editingPasswordChanged ? "••••••••" : "",
+                                text: Binding(get: { model.editingPassword }, set: {
+                                    model.editingPassword = $0
+                                    model.editingPasswordChanged = true
+                                }), secure: !showPassword)
+                    IconButton(symbol: showPassword ? "eye.slash" : "eye", help: showPassword ? L.t("conn.hidePw") : L.t("conn.showPw")) {
+                        showPassword.toggle()
+                    }
+                    IconButton(symbol: "doc.on.doc", help: L.t("conn.copyPassword")) { model.copyPasswordText(model.editingPassword) }
+                }
             }
         }
-        .formStyle(.grouped)
+        // Security of the server identity (and NLA / console for RDP).
+        if node.kind == .rdp {
+            EditorCard(title: L.t("settings.sections.security")) {
+                EditorRow(label: L.t("settings.certCheck"), hint: L.t("settings.certCheckHint")) {
+                    OverridePicker(global: model.settings.bool("rdpCertCheck"),
+                                   value: Binding(get: { node.onOff("certCheck") }, set: { node.setOnOff("certCheck", $0) }))
+                }
+                RememberedRow(kind: .tls, host: node.host, port: node.port)
+                EditorRow(label: L.t("settings.nla"), hint: L.t("settings.nlaHint")) {
+                    OverridePicker(global: model.settings.bool("rdpNla"),
+                                   value: Binding(get: { node.onOff("nla") }, set: { node.setOnOff("nla", $0) }))
+                }
+                EditorRow(label: L.t("conn.console"), hint: L.t("conn.consoleHint")) {
+                    Toggle("", isOn: Binding(get: { node.raw["console"]?.boolValue ?? false },
+                                             set: { node.raw["console"] = $0 ? .bool(true) : nil }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+            }
+        } else if node.kind == .ssh || (node.kind == .ftp && node.encryption == .sftp) {
+            EditorCard(title: L.t("settings.sections.security")) {
+                EditorRow(label: L.t("settings.hostKeyCheck"), hint: L.t("settings.hostKeyCheckHint")) {
+                    OverridePicker(global: model.settings.bool("sshHostKeyCheck"),
+                                   value: Binding(get: { node.onOff("hostKeyCheck") }, set: { node.setOnOff("hostKeyCheck", $0) }))
+                }
+                RememberedRow(kind: .ssh, host: node.host, port: node.port)
+            }
+        } else if node.kind == .ftp && (node.encryption == .explicit || node.encryption == .implicit) {
+            EditorCard(title: L.t("settings.sections.security")) {
+                EditorRow(label: L.t("settings.certCheck"), hint: L.t("settings.ftpsCertCheckHint")) {
+                    OverridePicker(global: model.settings.bool("ftpsCertCheck"),
+                                   value: Binding(get: { node.onOff("certCheck") }, set: { node.setOnOff("certCheck", $0) }))
+                }
+                RememberedRow(kind: .tls, host: node.host, port: node.port)
+            }
+        }
     }
 
-    private var passwordState: String {
+    private var userPlaceholder: String {
+        switch node.kind {
+        case .rdp: return L.t("conn.userPlaceholderRdp")
+        case .ftp: return node.encryption == .sftp ? "root" : "anonymous"
+        default: return "root"
+        }
+    }
+
+    private var passwordState: String? {
         if model.editingPasswordChanged {
-            return model.editingPassword.isEmpty && node.hasPassword ? L.t("conn.pwWillDelete") : ""
+            return model.editingPassword.isEmpty && node.hasPassword ? L.t("conn.pwWillDelete") : nil
         }
         return node.hasPassword ? L.t("conn.pwSaved") : L.t("conn.pwNotSaved")
-    }
-
-    private var vpn: some View {
-        VpnForm(node: $node)
     }
 }
 
@@ -175,19 +336,20 @@ struct VpnForm: View {
 
     var body: some View {
         let folderVpn = folderVpnName
-        Form {
-            Picker(L.t("conn.vpnService"), selection: Binding(get: { node.vpnMode }, set: { node.vpnMode = $0 })) {
-                Text(folderVpn.map { L.t("conn.vpnFolder", $0) } ?? L.t("conn.vpnFolder", "—")).tag(VpnMode.folder)
-                Text(L.t("conn.vpnNone")).tag(VpnMode.none)
-                Text(L.t("conn.vpnCustom")).tag(VpnMode.custom)
+        EditorCard(hint: L.t("conn.vpnHint")) {
+            EditorRow(label: "VPN") {
+                Picker("", selection: Binding(get: { node.vpnMode }, set: { node.vpnMode = $0 })) {
+                    Text(L.t("conn.vpnFolder", folderVpn ?? "—")).tag(VpnMode.folder)
+                    Text(L.t("conn.vpnNone")).tag(VpnMode.none)
+                    Text(L.t("conn.vpnCustom")).tag(VpnMode.custom)
+                }
+                .labelsHidden()
+                .fixedSize()
             }
-            .pickerStyle(.radioGroup)
             if node.vpnMode == .custom {
-                VpnServicePicker(value: Binding(get: { node.vpn }, set: { node.vpn = $0 }))
+                VpnServiceRow(value: Binding(get: { node.vpn }, set: { node.vpn = $0 }))
             }
-            Text(L.t("conn.vpnHint")).font(.caption).foregroundStyle(.secondary)
         }
-        .formStyle(.grouped)
     }
 
     private var folderVpnName: String? {
@@ -199,19 +361,23 @@ struct VpnForm: View {
     }
 }
 
-struct VpnServicePicker: View {
+/// The VPN service row: the services macOS knows, the saved one even if it's gone.
+struct VpnServiceRow: View {
     @Binding var value: String?
     let vpn = VpnController.shared
 
     var body: some View {
         let names = vpn.services.map(\.name)
-        Picker(L.t("conn.vpnService"), selection: $value) {
-            Text("—").tag(String?.none)
-            ForEach(names, id: \.self) { n in Text(n).tag(String?.some(n)) }
-            if let v = value, !names.contains(v) { Text(L.t("conn.notFound", v)).tag(String?.some(v)) }
+        EditorRow(label: L.t("conn.vpnService"), hint: names.isEmpty ? L.t("conn.noVpns") : nil) {
+            Picker("", selection: $value) {
+                Text(L.t("conn.choose")).tag(String?.none)
+                if let v = value, !names.contains(v) { Text(L.t("conn.notFound", v)).tag(String?.some(v)) }
+                ForEach(names, id: \.self) { n in Text(n).tag(String?.some(n)) }
+            }
+            .labelsHidden()
+            .fixedSize()
         }
         .onAppear { vpn.loadServices() }
-        if names.isEmpty { Text(L.t("conn.noVpns")).font(.caption).foregroundStyle(.secondary) }
     }
 }
 
@@ -221,43 +387,58 @@ struct RdpDisplayForm: View {
 
     var body: some View {
         let s = model.settings
-        Form {
-            OverridePicker(title: L.t("settings.highDpi"), global: s.bool("rdpHighDpi"),
-                           value: Binding(get: { node.onOff("highDpi") }, set: { node.setOnOff("highDpi", $0) }))
-            OptionPicker(title: L.t("settings.zoom"), globalLabel: "\(s.int("rdpZoom"))%",
-                         options: rdpZooms.map { (String($0), "\($0)%") },
-                         value: Binding(get: { node.raw["zoom"]?.intValue.map(String.init) },
-                                        set: { node.raw["zoom"] = $0.flatMap(Int.init).map { .number(Double($0)) } }))
-            OptionPicker(title: L.t("settings.resolution"), globalLabel: resolutionLabel(s.string("rdpResolution")),
-                         options: RdpResolution.allCases.map { ($0.rawValue, resolutionLabel($0.rawValue)) },
-                         value: Binding(get: { node.option("resolution") }, set: { node.setOption("resolution", $0) }))
-            OptionPicker(title: L.t("settings.colorDepth"), globalLabel: L.t("settings.depth", s.int("rdpColorDepth")),
-                         options: rdpColorDepths.map { (String($0), L.t("settings.depth", $0)) },
-                         value: Binding(get: { node.raw["colorDepth"]?.intValue.map(String.init) },
-                                        set: { node.raw["colorDepth"] = $0.flatMap(Int.init).map { .number(Double($0)) } }))
-            GfxPicker(node: $node)
-            Section(L.t("settings.performance")) {
-                ForEach(PerfKey.allCases, id: \.self) { k in
-                    OverridePicker(title: L.t("settings.perf.\(k.rawValue)"), global: s.perf(k),
-                                   value: Binding(get: { node.raw["perf"]?[k.rawValue]?.stringValue.map { $0 == "on" } },
-                                                  set: { v in
-                                                      var m = node.raw["perf"]?.objectValue ?? [:]
-                                                      m[k.rawValue] = v.map { .string($0 ? "on" : "off") }
-                                                      node.raw["perf"] = m.isEmpty ? nil : .object(m)
-                                                  }))
+        VStack(alignment: .leading, spacing: 14) {
+            EditorCard(title: L.t("settings.graphics")) {
+                GfxRow(node: $node)
+            }
+            EditorCard(title: L.t("settings.display")) {
+                EditorRow(label: L.t("settings.highDpi")) {
+                    OverridePicker(global: s.bool("rdpHighDpi"),
+                                   value: Binding(get: { node.onOff("highDpi") }, set: { node.setOnOff("highDpi", $0) }))
+                }
+                EditorRow(label: L.t("settings.resolution")) {
+                    OptionPicker(globalLabel: resolutionLabel(s.string("rdpResolution")),
+                                 options: RdpResolution.allCases.map { ($0.rawValue, resolutionLabel($0.rawValue)) },
+                                 value: Binding(get: { node.option("resolution") }, set: { node.setOption("resolution", $0) }))
+                }
+                EditorRow(label: L.t("settings.zoom")) {
+                    OptionPicker(globalLabel: "\(s.int("rdpZoom"))%",
+                                 options: rdpZooms.map { (String($0), "\($0)%") },
+                                 value: Binding(get: { node.raw["zoom"]?.intValue.map(String.init) },
+                                                set: { node.raw["zoom"] = $0.flatMap(Int.init).map { .number(Double($0)) } }))
+                }
+                EditorRow(label: L.t("settings.colorDepth")) {
+                    OptionPicker(globalLabel: L.t("settings.depth", s.int("rdpColorDepth")),
+                                 options: rdpColorDepths.map { (String($0), L.t("settings.depth", $0)) },
+                                 value: Binding(get: { node.raw["colorDepth"]?.intValue.map(String.init) },
+                                                set: { node.raw["colorDepth"] = $0.flatMap(Int.init).map { .number(Double($0)) } }))
                 }
             }
-            Section(L.t("settings.clipSound")) {
-                OverridePicker(title: L.t("settings.clipboard"), global: s.bool("rdpClipboard"),
-                               value: Binding(get: { node.onOff("clipboard") }, set: { node.setOnOff("clipboard", $0) }))
-                OptionPicker(title: L.t("settings.sound"), globalLabel: L.t("settings.sounds.\(s.string("rdpSound"))"),
-                             options: RdpSound.allCases.map { ($0.rawValue, L.t("settings.sounds.\($0.rawValue)")) },
-                             value: Binding(get: { node.option("sound") }, set: { node.setOption("sound", $0) }))
-                OverridePicker(title: L.t("settings.nla"), global: s.bool("rdpNla"),
-                               value: Binding(get: { node.onOff("nla") }, set: { node.setOnOff("nla", $0) }))
+            EditorCard(title: L.t("settings.clipSound")) {
+                EditorRow(label: L.t("settings.clipboard")) {
+                    OverridePicker(global: s.bool("rdpClipboard"),
+                                   value: Binding(get: { node.onOff("clipboard") }, set: { node.setOnOff("clipboard", $0) }))
+                }
+                EditorRow(label: L.t("settings.sound")) {
+                    OptionPicker(globalLabel: L.t("settings.sounds.\(s.string("rdpSound"))"),
+                                 options: RdpSound.allCases.map { ($0.rawValue, L.t("settings.sounds.\($0.rawValue)")) },
+                                 value: Binding(get: { node.option("sound") }, set: { node.setOption("sound", $0) }))
+                }
+            }
+            EditorCard(title: L.t("settings.performance")) {
+                ForEach(PerfKey.allCases, id: \.self) { k in
+                    EditorRow(label: L.t("settings.perf.\(k.rawValue)")) {
+                        OverridePicker(global: s.perf(k),
+                                       value: Binding(get: { node.raw["perf"]?[k.rawValue]?.stringValue.map { $0 == "on" } },
+                                                      set: { v in
+                                                          var m = node.raw["perf"]?.objectValue ?? [:]
+                                                          m[k.rawValue] = v.map { .string($0 ? "on" : "off") }
+                                                          node.raw["perf"] = m.isEmpty ? nil : .object(m)
+                                                      }))
+                    }
+                }
             }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -266,7 +447,7 @@ func resolutionLabel(_ r: String) -> String {
 }
 
 /// Graphics mode with inheritance from the folders above (or the global setting).
-struct GfxPicker: View {
+struct GfxRow: View {
     @Environment(AppModel.self) private var model
     @Binding var node: Node
 
@@ -275,9 +456,11 @@ struct GfxPicker: View {
         let inherited = node.parentId.map { p in
             Tree.inherited(model.nodes, id: p, global: global) { $0.option("gfx") }.value
         } ?? global
-        OptionPicker(title: L.t("settings.graphicsMode"), globalLabel: L.t("settings.gfx.\(inherited)"),
-                     options: GfxMode.allCases.map { ($0.rawValue, L.t("settings.gfx.\($0.rawValue)")) },
-                     value: Binding(get: { node.option("gfx") }, set: { node.setOption("gfx", $0) }))
+        EditorRow(label: L.t("settings.graphicsMode")) {
+            OptionPicker(globalLabel: L.t("settings.gfx.\(inherited)"),
+                         options: GfxMode.allCases.map { ($0.rawValue, L.t("settings.gfx.\($0.rawValue)")) },
+                         value: Binding(get: { node.option("gfx") }, set: { node.setOption("gfx", $0) }))
+        }
     }
 }
 
@@ -287,26 +470,29 @@ struct RdpKeyboardForm: View {
 
     var body: some View {
         let s = model.settings
-        Form {
-            Section {
-                ForEach(ModKey.allCases, id: \.self) { k in
-                    OptionPicker(title: L.t("settings.mods.\(k.rawValue)"), globalLabel: L.t("settings.modTargets.\(s.mod(k).rawValue)"),
-                                 options: ModTarget.allCases.map { ($0.rawValue, L.t("settings.modTargets.\($0.rawValue)")) },
-                                 value: Binding(get: { node.raw["mods"]?[k.rawValue]?.stringValue },
-                                                set: { v in
-                                                    var m = node.raw["mods"]?.objectValue ?? [:]
-                                                    m[k.rawValue] = v.map { .string($0) }
-                                                    node.raw["mods"] = m.isEmpty ? nil : .object(m)
-                                                }))
+        VStack(alignment: .leading, spacing: 14) {
+            EditorCard(title: L.t("settings.rdpInput"), hint: L.t("settings.rdpInputHint")) {
+                EditorRow(label: L.t("settings.rdpInput")) {
+                    OptionPicker(globalLabel: L.t("settings.rdpInputs.\(s.string("rdpInput"))"),
+                                 options: RdpInputMode.allCases.map { ($0.rawValue, L.t("settings.rdpInputs.\($0.rawValue)")) },
+                                 value: Binding(get: { node.option("input") }, set: { node.setOption("input", $0) }))
                 }
-            } footer: {
-                Text(L.t("conn.keyboardHint")).font(.caption).foregroundStyle(.secondary)
             }
-            OptionPicker(title: L.t("settings.rdpInput"), globalLabel: L.t("settings.rdpInputs.\(s.string("rdpInput"))"),
-                         options: RdpInputMode.allCases.map { ($0.rawValue, L.t("settings.rdpInputs.\($0.rawValue)")) },
-                         value: Binding(get: { node.option("input") }, set: { node.setOption("input", $0) }))
+            EditorCard(hint: L.t("conn.keyboardHint")) {
+                ForEach(ModKey.allCases, id: \.self) { k in
+                    EditorRow(label: L.t("settings.mods.\(k.rawValue)")) {
+                        OptionPicker(globalLabel: L.t("settings.modTargets.\(s.mod(k).rawValue)"),
+                                     options: ModTarget.allCases.map { ($0.rawValue, L.t("settings.modTargets.\($0.rawValue)")) },
+                                     value: Binding(get: { node.raw["mods"]?[k.rawValue]?.stringValue },
+                                                    set: { v in
+                                                        var m = node.raw["mods"]?.objectValue ?? [:]
+                                                        m[k.rawValue] = v.map { .string($0) }
+                                                        node.raw["mods"] = m.isEmpty ? nil : .object(m)
+                                                    }))
+                    }
+                }
+            }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -315,29 +501,32 @@ struct FolderEditor: View {
     @State var node: Node
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                TextField(L.t("conn.name"), text: $node.name, prompt: Text(L.t("tree.newFolderName")))
-                Section {
-                    VpnServicePicker(value: Binding(get: { node.vpn }, set: { node.vpn = $0 }))
-                } footer: {
-                    Text(L.t("folder.vpnHint")).font(.caption).foregroundStyle(.secondary)
-                }
-                Section {
-                    GfxPicker(node: $node)
-                } footer: {
-                    Text(L.t("folder.rdpHint")).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            Text(model.editingIsNew ? L.t("tree.newFolderName") : node.name)
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 16)
+            EditorCard {
+                EditorRow(label: L.t("conn.name")) {
+                    FramedField(placeholder: L.t("tree.newFolderName"), text: $node.name)
                 }
             }
-            .formStyle(.grouped)
+            EditorCard(title: "VPN", hint: L.t("folder.vpnHint")) {
+                VpnServiceRow(value: Binding(get: { node.vpn }, set: { node.vpn = $0 }))
+            }
+            EditorCard(title: "RDP", hint: L.t("folder.rdpHint")) {
+                GfxRow(node: $node)
+            }
+            Spacer(minLength: 0)
             HStack {
                 Spacer()
                 Button(L.t("common.cancel")) { model.cancelEditing() }.keyboardShortcut(.cancelAction)
                 Button(L.t("common.save")) { model.commitEditing(node) }.keyboardShortcut(.defaultAction)
             }
-            .padding(16)
+            .padding(.bottom, 20)
         }
-        .frame(width: 460, height: 380)
+        .padding(.horizontal, 20)
+        .frame(width: 600, height: 440)
     }
 }
 #endif

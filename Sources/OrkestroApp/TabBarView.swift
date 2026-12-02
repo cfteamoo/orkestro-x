@@ -34,7 +34,7 @@ struct TabBarView: View {
                 Spacer().frame(width: 72)
             }
             ScrollView(.horizontal) {
-                HStack(spacing: 4) {
+                HStack(spacing: 0) {
                     ForEach(shown) { tab in
                         TabChip(tab: tab, dragging: dragId == tab.id, insertBefore: dragId != nil && target == tab.id,
                                 onDrag: { v in dragChanged(tab, v) }, onDragEnd: { dragEnded() })
@@ -106,6 +106,9 @@ struct TabFramesKey: PreferenceKey {
     }
 }
 
+/// A tab as in Orkestro: a flat chip on a faint background with a thin separator; the active one
+/// tinted with the accent colour and underlined; a closed session dimmed. On hover the close
+/// button takes the icon's place on the left.
 struct TabChip: View {
     @Environment(AppModel.self) private var model
     let tab: TabItem
@@ -117,37 +120,40 @@ struct TabChip: View {
 
     var body: some View {
         let active = model.activeTabId == tab.id
-        let status = Sessions.shared.status(tab.id)
+        let closed = Sessions.shared.status(tab.id) == .closed && tab.kind != .home
         HStack(spacing: 6) {
-            icon
-                .font(.system(size: 12))
-                .foregroundStyle(statusColor(status))
-            if tab.kind == .home {
-                Text(L.t("tabs.home")).lineLimit(1)
-            } else {
-                Text(tab.title).lineLimit(1).truncationMode(.middle)
+            if tab.kind != .home && hover {
                 Button { model.close(tab: tab.id) } label: {
                     Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                        .frame(width: 16, height: 16)
+                        .frame(width: 14, height: 14)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .opacity(hover || active ? 1 : 0)
                 .help(L.t("tabs.close"))
+            } else {
+                icon.font(.system(size: 12)).frame(width: 14, height: 14)
             }
+            Text(tab.kind == .home ? L.t("tabs.home") : tab.title)
+                .lineLimit(1)
+                .truncationMode(.middle)
         }
-        .font(.system(size: 12))
-        .padding(.horizontal, 10)
-        .frame(height: 26)
-        .frame(maxWidth: 220)
-        .background(
-            RoundedRectangle(cornerRadius: 7)
-                .fill(active ? Color(nsColor: .controlBackgroundColor) : (hover ? Color.primary.opacity(0.06) : .clear))
-                .shadow(color: .black.opacity(active || dragging ? 0.15 : 0), radius: dragging ? 4 : 1, y: 0.5)
-        )
+        .font(.system(size: 12, weight: active ? .medium : .regular))
+        .foregroundStyle(active ? Color.primary : Color.secondary)
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .frame(maxWidth: 200)
+        .background(active ? Color.accentColor.opacity(0.15) : Color.primary.opacity(hover ? 0.08 : 0.05))
+        .overlay(alignment: .bottom) {
+            if active { Rectangle().fill(Color.accentColor).frame(height: 2) }
+        }
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 0.5).padding(.vertical, 7)
+        }
         .overlay(alignment: .leading) {
-            if insertBefore { Rectangle().fill(Color.accentColor).frame(width: 2, height: 22).offset(x: -3) }
+            if insertBefore { Rectangle().fill(Color.accentColor).frame(width: 2) }
         }
+        .shadow(color: .black.opacity(dragging ? 0.2 : 0), radius: 4)
+        .opacity(closed && !active ? 0.5 : 1)
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { model.select(tab: tab.id) }
@@ -157,6 +163,7 @@ struct TabChip: View {
                     .onEnded { _ in onDragEnd() },
                  including: tab.kind == .home ? .subviews : .all)
         .contextMenu { if tab.kind != .home { TabMenu(tab: tab) } }
+        .help(tab.kind == .home ? L.t("tabs.home") : tab.title)
     }
 
     @ViewBuilder private var icon: some View {
@@ -167,33 +174,28 @@ struct TabChip: View {
         case .files: Image(systemName: "externaldrive.connected.to.line.below")
         }
     }
-
-    private func statusColor(_ s: SessionStatus) -> Color {
-        switch s {
-        case .ready: return .green
-        case .connecting: return .orange
-        case .error: return .red
-        case .closed: return .secondary
-        }
-    }
 }
 
-/// Right-click on a tab (doesn't switch to it).
+/// Right-click on a tab (doesn't switch to it), in Orkestro's order.
 struct TabMenu: View {
     @Environment(AppModel.self) private var model
     let tab: TabItem
 
     var body: some View {
-        Button(L.t("tabs.reconnect")) { Sessions.shared.reconnect(tab.id) }
         if let nid = tab.nodeId {
+            let n = model.node(nid)
             Button(L.t("tabs.copyUsername")) { model.copyUser(nid) }
+                .disabled(n?.username.isEmpty ?? true)
             Button(L.t("tabs.copyPassword")) { model.copyPassword(nid) }
-            if tab.kind == .ssh {
-                Button(L.t("tabs.openSftp")) { model.openSftp(for: nid) }
-            }
-            if tab.kind == .rdp {
-                Button(L.t("tabs.info")) { Sessions.shared.showInfo(tab.id) }
-            }
+                .disabled(n?.password == nil)
+            Divider()
+        }
+        Button(L.t("tabs.reconnect")) { Sessions.shared.reconnect(tab.id) }
+        if tab.kind == .rdp {
+            Button(L.t("tabs.info")) { Sessions.shared.showInfo(tab.id) }
+        }
+        if tab.kind == .ssh, let nid = tab.nodeId {
+            Button(L.t("tabs.openSftp")) { model.openSftp(for: nid) }
         }
         Divider()
         Button(L.t("tabs.close")) { model.close(tab: tab.id) }

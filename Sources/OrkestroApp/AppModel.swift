@@ -36,6 +36,11 @@ final class AppModel {
 
     var selectedId: String?
     var renamingId: String?
+    /// The tree has the keyboard (selection blue) or not (selection grey), and a request to give it.
+    var treeFocused = false
+    var treeFocusRequest = 0
+    /// Where a dragged tree row would land, for the line (or the folder outline).
+    var treeDrop: TreeDrop?
     var query = ""
 
     var tabs: [TabItem] = [TabItem(id: "home", kind: .home, nodeId: nil, title: "")]
@@ -146,6 +151,7 @@ final class AppModel {
         L.lang = settings.language
         tabs[0].title = L.t("tabs.home")
         UserDefaults.standard.set([settings.language.rawValue], forKey: "AppleLanguages")
+        AppDelegate.hideSystemHelp()
     }
 
     func message(_ error: Error) -> String {
@@ -205,6 +211,29 @@ final class AppModel {
             save()
         }
         selectedId = id
+    }
+
+    /// Drop a row before / after / into another row, as in Orkestro: A–Z order only changes the folder.
+    func drop(_ id: String, on targetId: String, at pos: TreeDrop.Position) {
+        guard id != targetId, let target = node(targetId) else { return }
+        if pos == .into { return move(id, to: target.id, before: nil) }
+        let parent = target.parentId
+        if !settings.sortManual { return move(id, to: parent, before: nil) }
+        let siblings = Tree.children(nodes, of: parent, manual: true).filter { $0.id != id }
+        guard let i = siblings.firstIndex(where: { $0.id == target.id }) else { return }
+        let before = pos == .before ? target.id : (i + 1 < siblings.count ? siblings[i + 1].id : nil)
+        if before == nil {
+            // After the last one: the end of that folder (manual order kept).
+            nodes = Tree.move(nodes, id: id, to: parent, before: nil)
+            save()
+        } else {
+            move(id, to: parent, before: before)
+        }
+    }
+
+    /// A connection with a tab: switch to that tab (a click on an open connection, as in Orkestro).
+    func focusTab(of nodeId: String) {
+        if let t = tabs.first(where: { $0.nodeId == nodeId }) { select(tab: t.id) }
     }
 
     func move(_ id: String, to parent: String?, before: String?) {
@@ -318,6 +347,20 @@ final class AppModel {
             toast(L.t("toast.noPassword"))
             return
         }
+        copyPasswordText(pw)
+    }
+
+    /// Plain text to the clipboard with a toast ("Address copied").
+    func copyText(_ text: String, what: String) {
+        guard !text.isEmpty else { toast(L.t("toast.empty", what)); return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        toast(L.t("toast.copiedWhat", what))
+    }
+
+    /// A password to the clipboard: concealed, cleared after 60 s.
+    func copyPasswordText(_ pw: String) {
+        guard !pw.isEmpty else { toast(L.t("toast.noPassword")); return }
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(pw, forType: .string)
@@ -427,7 +470,7 @@ final class AppModel {
     /// Open SFTP for an SSH connection: a file tab with the same host, user and password.
     func openSftp(for id: String) {
         guard let n = node(id), n.kind == .ssh else { return }
-        let tab = TabItem(id: UUID().uuidString, kind: .files, nodeId: id, title: "\(n.name) — SFTP")
+        let tab = TabItem(id: UUID().uuidString, kind: .files, nodeId: id, title: L.t("fileTab.title", n.name))
         tabs.append(tab)
         activeTabId = tab.id
         Sessions.shared.start(tab: tab, node: n, sftp: true)
@@ -448,6 +491,12 @@ final class AppModel {
 
     /// Open sessions that would be closed by quitting.
     var openSessionCount: Int { tabs.filter { $0.kind != .home }.count }
+}
+
+struct TreeDrop: Equatable {
+    enum Position: Equatable { case before, after, into }
+    var id: String
+    var pos: Position
 }
 
 struct Toast: Identifiable, Equatable {

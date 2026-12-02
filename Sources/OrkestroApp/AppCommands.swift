@@ -10,7 +10,9 @@ struct AppCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
-        CommandGroup(replacing: .appInfo) {
+        // Settings first (ТЗ 2.1), then Check for Updates; About is in the Help menu.
+        CommandGroup(replacing: .appInfo) {}
+        CommandGroup(after: .appSettings) {
             Button(L.t("menu.checkUpdates")) { Updates.shared.check(silent: false) }
         }
         CommandGroup(replacing: .newItem) {
@@ -36,10 +38,26 @@ struct AppCommands: Commands {
             Button(L.t("menu.closeWindow")) { NSApp.keyWindow?.performClose(nil) }
                 .keyboardShortcut("w", modifiers: [.command, .shift])
         }
+        // Edit as in Orkestro: Undo/Redo, Cut/Copy/Paste/Select All, Find, Rename/Delete — without the
+        // system's extra items (Paste and Match Style, its own Delete, the Find and Spelling submenus).
+        CommandGroup(replacing: .pasteboard) {
+            Button(L.t("menu.cut")) { NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil) }
+                .keyboardShortcut("x", modifiers: .command)
+            Button(L.t("menu.copy")) { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) }
+                .keyboardShortcut("c", modifiers: .command)
+            Button(L.t("menu.paste")) { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) }
+                .keyboardShortcut("v", modifiers: .command)
+            Button(L.t("menu.selectAll")) { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+                .keyboardShortcut("a", modifiers: .command)
+        }
+        CommandGroup(replacing: .textEditing) {}
+        CommandGroup(replacing: .textFormatting) {}
+        CommandGroup(replacing: .toolbar) {}
         CommandGroup(after: .pasteboard) {
             Divider()
             Button(L.t("menu.find")) { model.find() }
                 .keyboardShortcut("f", modifiers: .command)
+            Divider()
             Button(L.t("menu.rename")) { if let id = model.selectedId { model.renamingId = id } }
                 .disabled(model.selectedId == nil)
             Button(L.t("menu.delete")) { if let id = model.selectedId { model.delete(id) } }
@@ -62,9 +80,13 @@ struct AppCommands: Commands {
         CommandMenu(L.t("menu.tools")) {
             Button(L.t("menu.sendCad")) { Sessions.shared.sendCtrlAltDel() }
         }
-        CommandGroup(replacing: .help) {
+        // Help without macOS's search field (ТЗ 2.6): the system Help menu is emptied (and hidden by
+        // AppDelegate), ours has a zero-width space in its title so macOS doesn't take it for Help.
+        CommandGroup(replacing: .help) {}
+        CommandMenu(L.t("menu.help") + "\u{200B}") {
             Button(L.t("menu.about")) { model.showAbout() }
             Button(L.t("menu.github")) { NSWorkspace.shared.open(Updates.repoURL) }
+            Divider()
             Button(L.t("menu.showLog")) { Log.shared.reveal() }
         }
     }

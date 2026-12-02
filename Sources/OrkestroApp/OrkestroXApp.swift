@@ -28,7 +28,26 @@ struct OrkestroXApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        MainActor.assumeIsolated { AppModel.shared.start() }
+        MainActor.assumeIsolated {
+            AppModel.shared.start()
+            AppDelegate.hideSystemHelp()
+        }
+    }
+
+    /// The system Help menu (emptied in AppCommands) is hidden, and macOS's Help search goes to a
+    /// menu that is not in the menu bar. Called again when SwiftUI rebuilds the menu (language).
+    /// Not checked on a Mac.
+    @MainActor static func hideSystemHelp() {
+        DispatchQueue.main.async {
+            guard let main = NSApp.mainMenu else { return }
+            NSApp.helpMenu = NSMenu(title: "Help")
+            for item in main.items {
+                guard let sub = item.submenu, !item.title.contains("\u{200B}") else { continue }
+                let real = sub.items.filter { !$0.isSeparatorItem && !$0.isHidden }
+                let looksHelp = item.title == "Help" || item.title == "Справка" || item.title == L.t("menu.help")
+                if looksHelp && real.isEmpty { item.isHidden = true }
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

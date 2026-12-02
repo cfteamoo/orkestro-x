@@ -1,5 +1,31 @@
 # Orkestro X release notes
 
+## 0.3
+
+Brings the window closer to Orkestro.
+
+- Sidebar as in Finder on macOS 26 (the system sidebar), resizable; its width is remembered.
+- Menus: no extra system items; Edit has Cut, Copy, Paste and Select All only; Help has About,
+  GitHub and Show Log; Check for Updates sits under Settings.
+- Tree: a selected row shows a white icon and arrow (grey selection when the tree is not
+  focused); open connections are bold with a green outline icon, and a click on one switches to
+  its tab. Keys: Enter renames (the whole name selected), ⌘⌫ deletes, ⌘D duplicates, ⌘O opens
+  the properties. Right-click menus in Orkestro's order ("Open another session" for SSH only, and
+  only while one is open); the empty space offers New Folder / RDP / SSH / FTP. Dragging shows a
+  line before or after a row, or a frame around a folder it goes into.
+- Properties: tabs General, Login, Display, Keyboard, VPN; labels on the left, framed fields on
+  the right; Enter saves. Certificate / host key check, NLA and console session are on the Login
+  tab under Security, with "Remembered <date> · Forget" for an accepted server. Copy buttons for
+  the address, username and password; show / hide the password. The folder editor uses the same
+  layout.
+- Tabs styled as in Orkestro: the active tab is tinted and underlined, a closed session is
+  dimmed, the close button takes the icon's place on hover. Tab menu in Orkestro's order. SFTP
+  tabs are titled "Name · SFTP".
+- Home: totals by type (RDP, SSH, FTP) and folders, no logo; results show the address and the
+  folder path; Esc clears the search; a folder result is shown in the tree. VPN appears in the
+  status line only when something uses a VPN; a failed backup opens Settings on click.
+- Darker app icon.
+
 ## 0.2
 
 - Tabs can be dragged to a new place again (the window no longer takes the drag); a line shows

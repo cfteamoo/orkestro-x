@@ -39,36 +39,35 @@ struct MainView: View {
     }
 }
 
-/// The window once the connections are open: sidebar, tab bar, tab content, notifications.
+/// The window once the connections are open: the system sidebar (as Finder on macOS 26), tab bar,
+/// tab content, notifications. Not checked on a Mac.
 struct ReadyView: View {
     @Environment(AppModel.self) private var model
-    @State private var dragStartWidth: CGFloat?
+    @State private var widthSave: DispatchWorkItem?
 
     var body: some View {
         @Bindable var model = model
         ZStack(alignment: .bottomTrailing) {
-            HStack(spacing: 0) {
-                if model.sidebarVisible {
-                    // A floating Liquid Glass panel, as macOS 26 sidebars; no dividing line.
-                    SidebarView()
-                        .frame(width: CGFloat(model.settings.int("sidebarWidth")))
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(alignment: .trailing) { resizeHandle.offset(x: 6) }
-                        .padding(.leading, 6)
-                        .padding(.vertical, 6)
-                        .padding(.trailing, 2)
-                }
+            NavigationSplitView(columnVisibility: Binding(
+                get: { model.sidebarVisible ? .all : .detailOnly },
+                set: { model.sidebarVisible = $0 != .detailOnly }
+            )) {
+                SidebarView()
+                    .navigationSplitViewColumnWidth(min: 220, ideal: CGFloat(model.settings.int("sidebarWidth")), max: 520)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { saveWidth($0) }
+                    .toolbar(removing: .sidebarToggle)
+            } detail: {
                 VStack(spacing: 0) {
                     TabBarView()
                     Divider()
                     TabContent()
                 }
+                .ignoresSafeArea(.container, edges: .top)
             }
             NotificationStack()
                 .padding(.trailing, 12)
                 .padding(.bottom, 16)
         }
-        .ignoresSafeArea(.container, edges: .top)
         .sheet(isPresented: Binding(get: { model.editing != nil }, set: { if !$0 { model.cancelEditing() } })) {
             if let n = model.editing {
                 if n.isFolder { FolderEditor(node: n) } else { ConnectionEditor(node: n) }
@@ -80,29 +79,14 @@ struct ReadyView: View {
         .sheet(item: $model.exportFlow) { flow in ExportSheet(flow: flow) }
     }
 
-    /// Invisible strip at the panel's edge that changes the sidebar width (220–520 px).
-    private var resizeHandle: some View {
-        Color.clear
-            .frame(width: 1)
-            .overlay(
-                Color.clear
-                    .frame(width: 8)
-                    .contentShape(Rectangle())
-                    .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                    .gesture(
-                        DragGesture(minimumDistance: 1)
-                            .onChanged { v in
-                                let start = dragStartWidth ?? CGFloat(model.settings.int("sidebarWidth"))
-                                dragStartWidth = start
-                                let w = Int(min(max(start + v.translation.width, 220), 520))
-                                model.settings.set("sidebarWidth", w)
-                            }
-                            .onEnded { _ in
-                                dragStartWidth = nil
-                                model.save()
-                            }
-                    )
-            )
+    /// The sidebar width the user dragged to, saved once the drag has stopped.
+    private func saveWidth(_ w: CGFloat) {
+        let width = Int(w.rounded())
+        guard width >= 220, width != model.settings.int("sidebarWidth") else { return }
+        widthSave?.cancel()
+        let item = DispatchWorkItem { MainActor.assumeIsolated { AppModel.shared.updateSettings { $0.set("sidebarWidth", width) } } }
+        widthSave = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: item)
     }
 }
 

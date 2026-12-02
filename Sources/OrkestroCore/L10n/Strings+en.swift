@@ -63,6 +63,7 @@ extension L {
         "conn.console": "Connect to the console (/admin)",
         "conn.consoleHint": "Like mstsc /admin: the server’s console session, not a new one.",
         "conn.copyAddress": "Copy Address",
+        "conn.copyPassword": "Copy Password",
         "conn.copyPw": "Copy Password",
         "conn.copyUser": "Copy Username",
         "conn.domain": "Domain",

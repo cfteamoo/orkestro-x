@@ -44,16 +44,17 @@ struct SidebarView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        // On the glass panel (MainView): no background or dividing line of its own.
+        // In the system sidebar (MainView): its material, no background or dividing line of our own.
+        // The toolbar sits in the title bar row next to the window buttons.
         VStack(spacing: 0) {
             SidebarToolbar()
-                .frame(height: 28)
+                .frame(height: 38)
                 .padding(.leading, 70) // room for the window buttons
                 .padding(.trailing, 8)
-                .padding(.top, 2)
                 .background(WindowDragArea())
             TreeView()
         }
+        .ignoresSafeArea(.container, edges: .top)
     }
 }
 
@@ -63,8 +64,9 @@ struct SidebarToolbar: View {
 
     var body: some View {
         let buttons = model.settings.toolbar.filter { Settings.allToolbarButtons.contains($0) }
+        // Sizes as in Orkestro: icon 16/18/20, button 28×26 / 32×30 / 36×34; labels add room.
         let size = model.settings.string("toolbarSize")
-        let iconSize: CGFloat = size == "large" ? 17 : size == "medium" ? 15 : 13
+        let iconSize: CGFloat = size == "large" ? 20 : size == "medium" ? 18 : 16
         let labels = model.settings.bool("toolbarLabels")
         ViewThatFits(in: .horizontal) {
             row(buttons, iconSize: iconSize, labels: labels)
@@ -79,14 +81,16 @@ struct SidebarToolbar: View {
             Spacer(minLength: 0)
             ForEach(shown, id: \.self) { b in
                 Button { run(b) } label: {
-                    VStack(spacing: 1) {
+                    VStack(spacing: 2) {
                         Image(systemName: Self.icon(b)).font(.system(size: iconSize))
-                        if labels { Text(L.t("toolbarShort.\(b)")).font(.system(size: 9)) }
+                        if labels { Text(L.t("toolbarShort.\(b)")).font(.system(size: 10)).lineLimit(1) }
                     }
-                    .frame(minWidth: iconSize + 12, minHeight: iconSize + 10)
+                    .frame(width: iconSize + 12 + (labels ? 26 : 0), height: iconSize + 10 + (labels ? 14 : 0))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
+                // The sort button is lit while the manual order is on.
+                .foregroundStyle(b == "sort" && model.settings.sortManual ? Color.accentColor : Color.secondary)
                 .help(L.t("toolbar.\(b)"))
                 .disabled(!enabled(b))
             }
