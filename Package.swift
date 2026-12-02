@@ -31,11 +31,18 @@ let package = Package(
             pkgConfig: "libssh2",
             providers: [.brew(["libssh2"]), .apt(["libssh2-1-dev"])]
         ),
+        // libcurl for FTP/FTPS: the system one on macOS (always there), libcurl4-openssl-dev on Linux.
+        // No pkg-config on purpose, so a Homebrew curl is never picked up on the build machine.
+        .systemLibrary(
+            name: "CLibCurl",
+            path: "Sources/CLibCurl"
+        ),
         .target(
             name: "OrkestroCore",
             dependencies: [
                 "CArgon2",
                 "CLibSSH2",
+                "CLibCurl",
                 .product(name: "Crypto", package: "swift-crypto")
             ],
             path: "Sources/OrkestroCore",

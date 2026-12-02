@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: System libraries
-        run: apt-get update -qq && apt-get install -y -qq libssh2-1-dev pkg-config openssh-server >/dev/null
+        run: apt-get update -qq && apt-get install -y -qq libssh2-1-dev libcurl4-openssl-dev pkg-config openssh-server vsftpd openssl >/dev/null
       - name: UI strings exist
         run: sh tools/check-strings.sh
       - name: Build core
@@ -27,7 +27,34 @@ jobs:
           mkdir -p /run/sshd
           ssh-keygen -A >/dev/null
           /usr/sbin/sshd -p 2222 -o PasswordAuthentication=yes -o KbdInteractiveAuthentication=yes -o UsePAM=no
+      - name: Test FTP servers (plain + explicit TLS on 2121, implicit TLS on 9990)
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=orkx-test \
+            -keyout /etc/ssl/private/orkx.key -out /etc/ssl/certs/orkx.pem 2>/dev/null
+          mkdir -p /var/run/vsftpd/empty
+          common='background=YES
+          anonymous_enable=NO
+          local_enable=YES
+          write_enable=YES
+          local_umask=022
+          seccomp_sandbox=NO
+          pam_service_name=vsftpd
+          secure_chroot_dir=/var/run/vsftpd/empty
+          rsa_cert_file=/etc/ssl/certs/orkx.pem
+          rsa_private_key_file=/etc/ssl/private/orkx.key
+          ssl_enable=YES
+          allow_anon_ssl=NO
+          force_local_logins_ssl=NO
+          force_local_data_ssl=NO
+          require_ssl_reuse=YES'
+          printf '%s\nlisten=YES\nlisten_port=2121\npasv_min_port=30000\npasv_max_port=30019\n' "$common" | sed 's/^ *//' > /etc/vsftpd-plain.conf
+          printf '%s\nlisten=YES\nlisten_port=9990\nimplicit_ssl=YES\npasv_min_port=30020\npasv_max_port=30039\n' "$common" | sed 's/^ *//' > /etc/vsftpd-implicit.conf
+          /usr/sbin/vsftpd /etc/vsftpd-plain.conf
+          /usr/sbin/vsftpd /etc/vsftpd-implicit.conf
+          sleep 1
       - name: Tests
         env:
           ORKX_SSH_PORT: "2222"
+          ORKX_FTP_PORT: "2121"
+          ORKX_FTPS_PORT: "9990"
         run: swift test --parallel

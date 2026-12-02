@@ -143,6 +143,17 @@ public final class SshConnection: @unchecked Sendable {
         hostKey = Self.readHostKey(session)
     }
 
+    /// Longest wait of one blocking call (0 = forever). File connections use it so a dead
+    /// server ends an operation instead of hanging.
+    public func setTimeout(_ seconds: TimeInterval) {
+        if let session { libssh2_session_set_timeout(session, Int(seconds * 1000)) }
+    }
+
+    /// Unblock a call that waits on the network (from another thread); the connection is dead after it.
+    public func abort() {
+        if fd >= 0 { shutdown(fd, Int32(SHUT_RDWR)) }
+    }
+
     static func readHostKey(_ session: OpaquePointer) -> HostKey? {
         var len = 0
         var type: Int32 = 0

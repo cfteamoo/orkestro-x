@@ -1,0 +1,473 @@
+import Foundation
+import XCTest
+
+@testable import OrkestroCore
+
+final class RemoteFilesTests: XCTestCase {
+    func testPaths() {
+        XCTAssertEqual(RemotePath.join("/", "etc"), "/etc")
+        XCTAssertEqual(RemotePath.join("/var/", "log"), "/var/log")
+        XCTAssertEqual(RemotePath.join("", "x"), "/x")
+        XCTAssertEqual(RemotePath.parent("/var/log"), "/var")
+        XCTAssertEqual(RemotePath.parent("/var"), "/")
+        XCTAssertEqual(RemotePath.parent("/"), "/")
+        XCTAssertEqual(RemotePath.base("/var/log/"), "log")
+        XCTAssertEqual(RemotePath.base("/"), "/")
+        XCTAssertEqual(RemotePath.crumbs("/var/log").map(\.path), ["/", "/var", "/var/log"])
+    }
+
+    func testModesAndNames() {
+        XCTAssertEqual(RemoteFiles.modeString(0o040755), "drwxr-xr-x")
+        XCTAssertEqual(RemoteFiles.modeString(0o100644), "-rw-r--r--")
+        XCTAssertEqual(RemoteFiles.modeString(0o104755), "-rwsr-xr-x")
+        XCTAssertEqual(RemoteFiles.modeString(0o041777), "drwxrwxrwt")
+        XCTAssertEqual(RemoteFiles.modeString(0o101644), "-rw-r--r-T")
+        XCTAssertEqual(RemoteFiles.permsToOctal("drwxr-xr-x"), "755")
+        XCTAssertEqual(RemoteFiles.permsToOctal("rw-r-----"), "640")
+        XCTAssertEqual(RemoteFiles.parseOctal("0755"), 0o755)
+        XCTAssertNil(RemoteFiles.parseOctal("789"))
+        XCTAssertNil(RemoteFiles.parseOctal("12"))
+        XCTAssertTrue(RemoteFiles.validName("a b.txt"))
+        XCTAssertFalse(RemoteFiles.validName(".."))
+        XCTAssertFalse(RemoteFiles.validName("a/b"))
+        XCTAssertFalse(RemoteFiles.validName("  "))
+        XCTAssertEqual(RemoteFiles.owner(fromLongname: "-rw-r--r--  1 root  wheel  4100 Nov  3 08:55 nginx.conf"), "root")
+        let taken: Set<String> = ["file.txt", "file (2).txt", "dir"]
+        XCTAssertEqual(RemoteFiles.freeName("file.txt") { taken.contains($0) }, "file (3).txt")
+        XCTAssertEqual(RemoteFiles.freeName("dir") { taken.contains($0) }, "dir (2)")
+        XCTAssertEqual(RemoteFiles.freeName("new") { taken.contains($0) }, "new")
+        XCTAssertEqual(RemoteFiles.safeLocalName("a:b"), "a_b")
+        XCTAssertTrue(RemoteFiles.looksLikeText("nginx.conf"))
+        XCTAssertTrue(RemoteFiles.looksLikeText(".bashrc"))
+        XCTAssertTrue(RemoteFiles.looksLikeText("Dockerfile"))
+        XCTAssertFalse(RemoteFiles.looksLikeText("photo.jpg"))
+    }
+
+    func testSorting() {
+        let list = [
+            RemoteEntry(name: "file10", kind: .file, size: 5),
+            RemoteEntry(name: "File2", kind: .file, size: 50),
+            RemoteEntry(name: "zdir", kind: .dir),
+            RemoteEntry(name: "alink", kind: .link, linkTo: .dir),
+            RemoteEntry(name: ".hidden", kind: .file, size: 1)
+        ]
+        XCTAssertEqual(RemoteFiles.sorted(list, by: .name, descending: false).map(\.name), ["alink", "zdir", ".hidden", "File2", "file10"])
+        XCTAssertEqual(RemoteFiles.sorted(list, by: .size, descending: true).map(\.name), ["zdir", "alink", "File2", "file10", ".hidden"])
+        XCTAssertEqual(RemoteFiles.visible(list, showHidden: false).count, 4)
+    }
+}
+
+final class FtpListingTests: XCTestCase {
+    let now = ISO8601DateFormatter().date(from: "2026-03-10T12:00:00Z")!
+
+    func testMlsd() {
+        let e = FtpListing.parseMlsd("type=file;size=1234;modify=20240115103000;UNIX.mode=0644;UNIX.owner=web; index.html")
+        XCTAssertEqual(e?.name, "index.html")
+        XCTAssertEqual(e?.kind, .file)
+        XCTAssertEqual(e?.size, 1234)
+        XCTAssertEqual(e?.perms, "-rw-r--r--")
+        XCTAssertEqual(e?.owner, "web")
+        XCTAssertEqual(e?.mtime, ISO8601DateFormatter().date(from: "2024-01-15T10:30:00Z"))
+        XCTAssertEqual(FtpListing.parseMlsd("UNIX.mode=0755;type=dir; my folder")?.perms, "drwxr-xr-x")
+        XCTAssertEqual(FtpListing.parseMlsd("type=dir; my folder")?.name, "my folder")
+        XCTAssertNil(FtpListing.parseMlsd("type=cdir; ."))
+        XCTAssertEqual(FtpListing.parseMlsd("type=OS.unix=symlink;size=4; ln")?.kind, .link)
+    }
+
+    func testUnix() {
+        let a = FtpListing.parseList("drwxr-xr-x    2 1000     1000         4096 Jan 15 10:30 some dir", now: now)
+        XCTAssertEqual(a?.name, "some dir")
+        XCTAssertEqual(a?.kind, .dir)
+        XCTAssertEqual(a?.perms, "drwxr-xr-x")
+        XCTAssertEqual(a?.owner, "1000")
+        XCTAssertEqual(a?.mtime, ISO8601DateFormatter().date(from: "2026-01-15T10:30:00Z"))
+        // A date "in the future" without a year is last year's.
+        let b = FtpListing.parseList("-rw-r--r--   1 ftp ftp  77 Dec 24 08:00 notes.txt", now: now)
+        XCTAssertEqual(b?.mtime, ISO8601DateFormatter().date(from: "2025-12-24T08:00:00Z"))
+        XCTAssertEqual(b?.size, 77)
+        let c = FtpListing.parseList("-rw-r--r--   1 owner group 1048576 Mar  3  2019 old.tar.gz", now: now)
+        XCTAssertEqual(c?.size, 1_048_576)
+        XCTAssertEqual(c?.mtime, ISO8601DateFormatter().date(from: "2019-03-03T00:00:00Z"))
+        let d = FtpListing.parseList("lrwxrwxrwx   1 root root 11 Feb  1 09:00 latest -> release-2.0", now: now)
+        XCTAssertEqual(d?.name, "latest")
+        XCTAssertEqual(d?.kind, .link)
+        let e = FtpListing.parseList("-rw-r--r--   1 owner   512 Feb  1 09:00 nogroup.txt", now: now)
+        XCTAssertEqual(e?.name, "nogroup.txt")
+        XCTAssertEqual(e?.size, 512)
+        XCTAssertNil(FtpListing.parseList("total 24", now: now))
+        XCTAssertNil(FtpListing.parseList("drwxr-xr-x 2 u g 4096 Jan 15 10:30 .", now: now))
+    }
+
+    func testDos() {
+        let a = FtpListing.parseList("01-15-24  10:30PM       <DIR>          Shared Docs")
+        XCTAssertEqual(a?.name, "Shared Docs")
+        XCTAssertEqual(a?.kind, .dir)
+        XCTAssertEqual(a?.mtime, ISO8601DateFormatter().date(from: "2024-01-15T22:30:00Z"))
+        let b = FtpListing.parseList("12-01-2023  09:05AM             1,234 report.pdf")
+        XCTAssertEqual(b?.size, 1234)
+        XCTAssertEqual(b?.kind, .file)
+    }
+
+    func testFtpUrls() {
+        let o = FtpBackend.Options(host: "ftp.example.com", port: 21, user: "u", password: "p", encryption: .explicit)
+        XCTAssertEqual(FtpBackend.url(o, "/var/www/a b.txt", dir: false), "ftp://ftp.example.com:21/%2Fvar/www/a%20b.txt")
+        XCTAssertEqual(FtpBackend.url(o, "/", dir: true), "ftp://ftp.example.com:21/%2F")
+        XCTAssertEqual(FtpBackend.url(o, "/home/u", dir: true), "ftp://ftp.example.com:21/%2Fhome/u/")
+        var i = o
+        i.encryption = .implicit
+        i.host = "::1"
+        XCTAssertEqual(FtpBackend.rootURL(i), "ftps://[::1]:21/")
+        XCTAssertEqual(CurlConn.commonName("C = US, O = Example, CN = ftp.example.com"), "ftp.example.com")
+        XCTAssertEqual(CurlConn.commonName("/C=US/CN=localhost"), "localhost")
+    }
+}
+
+/// A server in memory, for the transfer queue.
+final class MemoryBackend: FileBackend, @unchecked Sendable {
+    var files: [String: Data] = [:]
+    var dirs: Set<String> = ["/"]
+    var onLost: (@Sendable (String?) -> Void)?
+    let lock = NSLock()
+    /// Slow transfers (seconds per file) to test cancel and parallel limits.
+    var delay: TimeInterval = 0
+    var running = 0
+    var maxRunning = 0
+
+    func home() throws -> String { "/" }
+
+    func list(_ path: String) throws -> [RemoteEntry] {
+        lock.lock()
+        defer { lock.unlock() }
+        guard dirs.contains(path) else { throw FilesError.notFound(path) }
+        let prefix = path == "/" ? "/" : path + "/"
+        var out: [RemoteEntry] = []
+        for d in dirs where d != path && d.hasPrefix(prefix) && !d.dropFirst(prefix.count).contains("/") {
+            out.append(RemoteEntry(name: String(d.dropFirst(prefix.count)), kind: .dir))
+        }
+        for (f, data) in files where f.hasPrefix(prefix) && !f.dropFirst(prefix.count).contains("/") {
+            out.append(RemoteEntry(name: String(f.dropFirst(prefix.count)), kind: .file, size: Int64(data.count)))
+        }
+        return out
+    }
+
+    func stat(_ path: String) throws -> RemoteKind? {
+        lock.lock()
+        defer { lock.unlock() }
+        return dirs.contains(path) ? .dir : files[path] != nil ? .file : nil
+    }
+
+    func mkdir(_ path: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        if dirs.contains(path) || files[path] != nil { throw FilesError.exists(path) }
+        dirs.insert(path)
+    }
+
+    func rename(_ from: String, to: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        if let d = files.removeValue(forKey: from) { files[to] = d } else { throw FilesError.notFound(from) }
+    }
+
+    func remove(_ path: String, isDir: Bool) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        if isDir {
+            let prefix = path + "/"
+            if files.keys.contains(where: { $0.hasPrefix(prefix) }) || dirs.contains(where: { $0.hasPrefix(prefix) }) {
+                throw FilesError.notEmpty(path)
+            }
+            dirs.remove(path)
+        } else {
+            files[path] = nil
+        }
+    }
+
+    func chmod(_ path: String, mode: UInt) throws {}
+
+    private func slow(_ cancel: CancelFlag) throws {
+        lock.lock()
+        running += 1
+        maxRunning = max(maxRunning, running)
+        lock.unlock()
+        defer {
+            lock.lock()
+            running -= 1
+            lock.unlock()
+        }
+        let end = Date().addingTimeInterval(delay)
+        while Date() < end {
+            if cancel.isCancelled { throw FilesError.canceled }
+            usleep(5000)
+        }
+    }
+
+    func download(_ remote: String, to local: URL, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
+        try slow(cancel)
+        lock.lock()
+        let d = files[remote]
+        lock.unlock()
+        guard let d else { throw FilesError.notFound(remote) }
+        try d.write(to: local)
+        onBytes(Int64(d.count))
+    }
+
+    func upload(_ local: URL, to remote: String, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
+        try slow(cancel)
+        let d = try Data(contentsOf: local)
+        lock.lock()
+        files[remote] = d
+        lock.unlock()
+        onBytes(Int64(d.count))
+    }
+
+    func close() {}
+}
+
+final class Events: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [TransferInfo] = []
+    func add(_ e: TransferInfo) { lock.lock(); all.append(e); lock.unlock() }
+    var list: [TransferInfo] { lock.lock(); defer { lock.unlock() }; return all }
+    func last(_ id: UUID) -> TransferInfo? { list.last { $0.id == id } }
+    func wait(_ ids: [UUID], timeout: TimeInterval = 10) {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if ids.allSatisfy({ last($0)?.finished == true }) { return }
+            usleep(10000)
+        }
+    }
+}
+
+func tempDir(_ name: String) -> URL {
+    let u = FileManager.default.temporaryDirectory.appendingPathComponent("orkx-\(name)-\(UUID().uuidString.prefix(8))")
+    try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+    return u
+}
+
+final class FilesEngineTests: XCTestCase {
+    func testDownloadFolderAndFreeNames() throws {
+        let b = MemoryBackend()
+        b.dirs = ["/", "/site", "/site/css"]
+        b.files = ["/site/index.html": Data("hello".utf8), "/site/css/a.css": Data("body{}".utf8)]
+        let events = Events()
+        let engine = FilesEngine(backend: b, tmpRoot: tempDir("tmp"), parallel: { 2 }, onEvent: events.add)
+        let dest = tempDir("dest")
+        try Data().write(to: dest.appendingPathComponent("site"))
+        let ids = engine.download([("/site", RemoteEntry(name: "site", kind: .dir))], to: dest)
+        events.wait(ids)
+        let e = try XCTUnwrap(events.last(ids[0]))
+        XCTAssertEqual(e.state, .done)
+        XCTAssertEqual(e.total, 11)
+        XCTAssertEqual(e.done, 11)
+        XCTAssertEqual(e.local?.lastPathComponent, "site (2)")
+        XCTAssertEqual(try String(contentsOf: dest.appendingPathComponent("site (2)/css/a.css"), encoding: .utf8), "body{}")
+        XCTAssertEqual(events.list.first?.state, .queued)
+        engine.close()
+    }
+
+    func testUploadFolderReplacesAndRemoves() async throws {
+        let b = MemoryBackend()
+        b.dirs = ["/", "/up"]
+        b.files = ["/up/proj/readme.md": Data("old".utf8)]
+        b.dirs.insert("/up/proj")
+        let src = tempDir("src").appendingPathComponent("proj")
+        try FileManager.default.createDirectory(at: src.appendingPathComponent("lib"), withIntermediateDirectories: true)
+        try Data("new".utf8).write(to: src.appendingPathComponent("readme.md"))
+        try Data("x".utf8).write(to: src.appendingPathComponent("lib/a.c"))
+        let events = Events()
+        let engine = FilesEngine(backend: b, tmpRoot: tempDir("tmp"), parallel: { 1 }, onEvent: events.add)
+        let ids = engine.upload([src], to: "/up")
+        events.wait(ids)
+        XCTAssertEqual(events.last(ids[0])?.state, .done)
+        XCTAssertEqual(b.files["/up/proj/readme.md"], Data("new".utf8))
+        XCTAssertEqual(b.files["/up/proj/lib/a.c"], Data("x".utf8))
+        let names = try await engine.existing(["proj", "other"], in: "/up")
+        XCTAssertEqual(names, ["proj"])
+        try await engine.remove([(path: "/up/proj", isDir: true)])
+        XCTAssertNil(try b.stat("/up/proj"))
+        XCTAssertTrue(b.files.isEmpty)
+        engine.close()
+    }
+
+    func testParallelLimitAndCancel() throws {
+        let b = MemoryBackend()
+        b.delay = 0.3
+        for i in 0..<5 { b.files["/f\(i)"] = Data(repeating: 1, count: 10) }
+        let events = Events()
+        let engine = FilesEngine(backend: b, tmpRoot: tempDir("tmp"), parallel: { 2 }, onEvent: events.add)
+        let dest = tempDir("dest")
+        let ids = engine.download((0..<5).map { ("/f\($0)", RemoteEntry(name: "f\($0)", kind: .file, size: 10)) }, to: dest)
+        usleep(50000)
+        engine.cancel(ids[0]) // running
+        engine.cancel(ids[4]) // waiting
+        events.wait(ids)
+        XCTAssertEqual(events.last(ids[0])?.state, .canceled)
+        XCTAssertEqual(events.last(ids[4])?.state, .canceled)
+        XCTAssertEqual(events.last(ids[1])?.state, .done)
+        XCTAssertLessThanOrEqual(b.maxRunning, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dest.appendingPathComponent("f4").path))
+        engine.close()
+    }
+
+    func testOpenAndEditUploadsBack() async throws {
+        let b = MemoryBackend()
+        b.files["/etc/app.conf"] = Data("a=1".utf8)
+        b.dirs.insert("/etc")
+        let events = Events()
+        let engine = FilesEngine(backend: b, tmpRoot: tempDir("tmp"), parallel: { 1 }, onEvent: events.add)
+        let local = try await engine.fetchForOpening("/etc/app.conf", entry: RemoteEntry(name: "app.conf", kind: .file, size: 3), edit: true)
+        XCTAssertEqual(try String(contentsOf: local, encoding: .utf8), "a=1")
+        engine.watchEdits(local: local, remote: "/etc/app.conf", name: "app.conf")
+        try await Task.sleep(nanoseconds: 1_100_000_000)
+        try Data("a=2".utf8).write(to: local)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: local.path)
+        let end = Date().addingTimeInterval(8)
+        while Date() < end && b.files["/etc/app.conf"] != Data("a=2".utf8) { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertEqual(b.files["/etc/app.conf"], Data("a=2".utf8))
+        XCTAssertTrue(events.list.contains { $0.direction == .up && $0.purpose == .edit && $0.state == .done })
+        engine.close()
+    }
+}
+
+/// Against the Tests workflow's sshd (SFTP subsystem) and vsftpd; skipped elsewhere.
+final class LiveFilesTests: XCTestCase {
+    var env: [String: String] { ProcessInfo.processInfo.environment }
+    let user = "orktest"
+    let password = "Test pass 1"
+
+    func roundTrip(_ backend: FileBackend, label: String) async throws {
+        let events = Events()
+        let engine = FilesEngine(backend: backend, tmpRoot: tempDir("tmp"), parallel: { 3 }, onEvent: events.add)
+        let home = try await engine.home()
+        XCTAssertTrue(home.hasPrefix("/"), home)
+        let dir = RemotePath.join(home, "orkx-\(label)-\(UUID().uuidString.prefix(6))")
+        try await engine.mkdir(dir)
+        // A folder with a 3 MB file, a small one and a subfolder.
+        let src = tempDir("src-\(label)").appendingPathComponent("data set")
+        try FileManager.default.createDirectory(at: src.appendingPathComponent("sub"), withIntermediateDirectories: true)
+        var big = Data(count: 3 * 1024 * 1024)
+        for i in stride(from: 0, to: big.count, by: 4096) { big[i] = UInt8(i / 4096 % 251) }
+        try big.write(to: src.appendingPathComponent("big.bin"))
+        try Data("привет".utf8).write(to: src.appendingPathComponent("sub/note é.txt"))
+        let up = engine.upload([src], to: dir)
+        events.wait(up, timeout: 60)
+        let u = try XCTUnwrap(events.last(up[0]))
+        XCTAssertEqual(u.state, .done, u.error ?? "")
+        XCTAssertEqual(u.total, Int64(big.count) + 12)
+
+        let listing = try await engine.list(RemotePath.join(dir, "data set"))
+        XCTAssertEqual(Set(listing.map(\.name)), ["big.bin", "sub"])
+        XCTAssertEqual(listing.first { $0.name == "big.bin" }?.size, Int64(big.count))
+        XCTAssertEqual(listing.first { $0.name == "sub" }?.kind, .dir)
+        XCTAssertEqual(try backend.stat(RemotePath.join(dir, "data set")), .dir)
+        XCTAssertEqual(try backend.stat(RemotePath.join(dir, "data set/big.bin")), .file)
+        XCTAssertNil(try backend.stat(RemotePath.join(dir, "nope")))
+
+        try await engine.rename(RemotePath.join(dir, "data set/big.bin"), to: RemotePath.join(dir, "data set/big2.bin"))
+        try await engine.chmod(RemotePath.join(dir, "data set/big2.bin"), mode: 0o600)
+        let after = try await engine.list(RemotePath.join(dir, "data set"))
+        let renamed = try XCTUnwrap(after.first { $0.name == "big2.bin" })
+        if let p = renamed.perms { XCTAssertEqual(p, "-rw-------") }
+
+        let dest = tempDir("dest-\(label)")
+        let down = engine.download([(RemotePath.join(dir, "data set"), RemoteEntry(name: "data set", kind: .dir))], to: dest)
+        events.wait(down, timeout: 60)
+        XCTAssertEqual(events.last(down[0])?.state, .done, events.last(down[0])?.error ?? "")
+        XCTAssertEqual(try Data(contentsOf: dest.appendingPathComponent("data set/big2.bin")), big)
+        XCTAssertEqual(try String(contentsOf: dest.appendingPathComponent("data set/sub/note é.txt"), encoding: .utf8), "привет")
+
+        do {
+            try await engine.mkdir(RemotePath.join(dir, "data set"))
+            XCTFail("mkdir over an existing folder")
+        } catch {
+            XCTAssertFalse(error.filesMessage.isEmpty)
+        }
+        do {
+            _ = try await engine.list(RemotePath.join(dir, "missing"))
+            XCTFail("listing a missing folder")
+        } catch {
+            XCTAssertFalse(error.filesMessage.isEmpty)
+        }
+
+        try await engine.remove([(path: dir, isDir: true)])
+        XCTAssertNil(try backend.stat(dir))
+        engine.close()
+    }
+
+    func testSftp() async throws {
+        guard let port = env["ORKX_SSH_PORT"].flatMap(Int.init) else { throw XCTSkip("no test sshd") }
+        let seen = Locked<HostKey?>(nil)
+        let b = try await SftpBackend.connect(.init(host: "127.0.0.1", port: port, user: user, password: password)) { key in
+            seen.mutate { $0 = key }
+            return true
+        }
+        XCTAssertEqual(seen.value, b.hostKey)
+        try await roundTrip(b, label: "sftp")
+    }
+
+    func testSftpRejectedKeyAndWrongPassword() async throws {
+        guard let port = env["ORKX_SSH_PORT"].flatMap(Int.init) else { throw XCTSkip("no test sshd") }
+        do {
+            _ = try await SftpBackend.connect(.init(host: "127.0.0.1", port: port, user: user, password: password)) { _ in false }
+            XCTFail("rejected key")
+        } catch {
+            XCTAssertEqual(error as? SshError, .hostKeyRejected)
+        }
+        do {
+            _ = try await SftpBackend.connect(.init(host: "127.0.0.1", port: port, user: user, password: "nope")) { _ in true }
+            XCTFail("wrong password")
+        } catch {
+            XCTAssertEqual(error as? SshError, .authFailed)
+        }
+    }
+
+    func testFtpPlain() async throws {
+        guard let port = env["ORKX_FTP_PORT"].flatMap(Int.init) else { throw XCTSkip("no test ftp") }
+        let b = try await FtpBackend.connect(.init(host: "127.0.0.1", port: port, user: user, password: password, encryption: .none), trust: nil)
+        try await roundTrip(b, label: "ftp")
+    }
+
+    func testFtpsExplicitWithCertificateCheck() async throws {
+        guard let port = env["ORKX_FTP_PORT"].flatMap(Int.init) else { throw XCTSkip("no test ftp") }
+        let seen = Locked<TlsCertificate?>(nil)
+        let b = try await FtpBackend.connect(.init(host: "127.0.0.1", port: port, user: user, password: password, encryption: .explicit)) { cert in
+            seen.mutate { $0 = cert }
+            return true
+        }
+        let cert = try XCTUnwrap(seen.value)
+        XCTAssertEqual(cert.fingerprint.count, 95) // 32 bytes as "AB:" pairs
+        XCTAssertEqual(cert.subject, "orkx-test")
+        XCTAssertEqual(b.certificate?.fingerprint, cert.fingerprint)
+        try await roundTrip(b, label: "ftpes")
+
+        do {
+            _ = try await FtpBackend.connect(.init(host: "127.0.0.1", port: port, user: user, password: password, encryption: .explicit)) { _ in false }
+            XCTFail("rejected certificate")
+        } catch {
+            XCTAssertEqual(error as? FtpError, .certRejected)
+        }
+    }
+
+    func testFtpsImplicit() async throws {
+        guard let port = env["ORKX_FTPS_PORT"].flatMap(Int.init) else { throw XCTSkip("no test ftps") }
+        let b = try await FtpBackend.connect(.init(host: "127.0.0.1", port: port, user: user, password: password, encryption: .implicit), trust: nil)
+        try await roundTrip(b, label: "ftps")
+    }
+
+    func testFtpErrors() async throws {
+        guard let port = env["ORKX_FTP_PORT"].flatMap(Int.init) else { throw XCTSkip("no test ftp") }
+        do {
+            _ = try await FtpBackend.connect(.init(host: "127.0.0.1", port: port, user: user, password: "nope", encryption: .none), trust: nil)
+            XCTFail("wrong password")
+        } catch {
+            XCTAssertEqual(error as? FtpError, .authFailed)
+        }
+        do {
+            _ = try await FtpBackend.connect(.init(host: "127.0.0.1", port: 1, user: user, password: password, encryption: .none), trust: nil)
+            XCTFail("refused")
+        } catch {
+            XCTAssertEqual(error as? FtpError, .refused)
+        }
+    }
+}
