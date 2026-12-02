@@ -1,0 +1,431 @@
+#if os(macOS)
+import AppKit
+import Observation
+import OrkestroCore
+import SwiftUI
+
+/// A tab in the tab bar: Home or a session.
+struct TabItem: Identifiable, Equatable {
+    enum Kind: Equatable { case home, ssh, rdp, files }
+    let id: String
+    var kind: Kind
+    var nodeId: String?
+    var title: String
+}
+
+enum Phase: Equatable {
+    case loading
+    case locked
+    case offerCopy
+    case error(String)
+    case ready
+}
+
+/// Everything the window shows. One instance for the app, used on the main thread.
+@MainActor
+@Observable
+final class AppModel {
+    static let shared = AppModel()
+
+    let store = VaultStore(paths: .standard())
+    let version: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0"
+
+    var phase: Phase = .loading
+    var nodes: [Node] = []
+    var settings = Settings()
+
+    var selectedId: String?
+    var renamingId: String?
+    var query = ""
+
+    var tabs: [TabItem] = [TabItem(id: "home", kind: .home, nodeId: nil, title: "")]
+    var activeTabId = "home"
+    /// Bumped to ask the active session view to take the keyboard.
+    var focusRequest = 0
+
+    /// Connection / folder being edited (a copy; saved on OK). New ones aren't in `nodes` yet.
+    var editing: Node?
+    var editingIsNew = false
+    var editingPassword = ""
+    var editingPasswordChanged = false
+
+    var sidebarVisible = true
+    var fullScreen = false
+    /// Bumped by Edit → Find to focus the search field.
+    var focusSearch = 0
+    var aboutVisible = false
+    var toasts: [Toast] = []
+    var backupError: String?
+
+    private var clipboardClear: Task<Void, Never>?
+
+    private init() {}
+
+    // MARK: Start
+
+    func start() {
+        do {
+            if !store.exists && VaultStore.orkestroVaultExists(.orkestro()) {
+                phase = .offerCopy
+                return
+            }
+            try openVault()
+        } catch {
+            phase = .error(message(error))
+        }
+    }
+
+    func openVault() throws {
+        let status = try store.open()
+        settings = store.settings
+        applyLanguage()
+        if status == .locked {
+            phase = .locked
+        } else {
+            didUnlock()
+        }
+    }
+
+    func unlock(_ password: String) -> String? {
+        do {
+            try store.unlock(password: password)
+            didUnlock()
+            return nil
+        } catch {
+            return message(error)
+        }
+    }
+
+    private func didUnlock() {
+        nodes = store.nodes
+        settings = store.settings
+        applyLanguage()
+        phase = .ready
+        _ = try? store.backupIfNewVersion(version)
+        runAutoBackup()
+        VpnController.shared.refresh()
+        if settings.bool("checkUpdates") { Updates.shared.check(silent: true) }
+    }
+
+    func copyFromOrkestro() {
+        do {
+            try store.copyFromOrkestro(.orkestro())
+            if store.status == .locked {
+                settings = store.settings
+                applyLanguage()
+                phase = .locked
+            } else {
+                didUnlock()
+            }
+        } catch {
+            phase = .error(message(error))
+        }
+    }
+
+    func startEmpty() {
+        do { try openVault() } catch { phase = .error(message(error)) }
+    }
+
+    func runAutoBackup() {
+        guard settings.bool("backupEnabled") else { return }
+        do {
+            try store.autoBackupIfDue(frequency: settings.string("backupFrequency"), keep: settings.int("backupKeep"))
+            backupError = nil
+        } catch {
+            backupError = message(error)
+        }
+    }
+
+    func applyLanguage() {
+        L.lang = settings.language
+        tabs[0].title = L.t("tabs.home")
+        UserDefaults.standard.set([settings.language.rawValue], forKey: "AppleLanguages")
+    }
+
+    func message(_ error: Error) -> String {
+        if let e = error as? VaultError { return e.message }
+        if let e = error as? VaultFormatError { return e.message }
+        return error.localizedDescription
+    }
+
+    // MARK: Saving
+
+    func save() {
+        do {
+            try store.save(nodes: nodes, settings: settings)
+        } catch {
+            toast(message(error), tone: .error)
+        }
+    }
+
+    func updateSettings(_ change: (inout Settings) -> Void) {
+        var s = settings
+        change(&s)
+        let langChanged = s.language != settings.language
+        settings = s
+        if langChanged { applyLanguage() }
+        save()
+    }
+
+    // MARK: Tree
+
+    func node(_ id: String?) -> Node? {
+        guard let id else { return nil }
+        return nodes.first { $0.id == id }
+    }
+
+    var selected: Node? { node(selectedId) }
+
+    /// Folder that gets new items: the selected folder, or the selected connection's folder.
+    var insertParent: String? {
+        guard let s = selected else { return nil }
+        return s.isFolder ? s.id : s.parentId
+    }
+
+    func toggleCollapsed(_ id: String) {
+        guard let i = nodes.firstIndex(where: { $0.id == id }), nodes[i].isFolder else { return }
+        nodes[i].collapsed.toggle()
+        save()
+    }
+
+    func collapseAll() {
+        for i in nodes.indices where nodes[i].isFolder { nodes[i].collapsed = true }
+        save()
+    }
+
+    func reveal(_ id: String) {
+        if let opened = Tree.expand(nodes, to: id) {
+            nodes = opened
+            save()
+        }
+        selectedId = id
+    }
+
+    func move(_ id: String, to parent: String?, before: String?) {
+        let moved = Tree.move(nodes, id: id, to: parent, before: before)
+        guard moved != nodes else { return }
+        nodes = moved
+        if !settings.sortManual, before != nil { settings.set("sort", "manual") }
+        save()
+    }
+
+    func rename(_ id: String, to name: String) {
+        renamingId = nil
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, let i = nodes.firstIndex(where: { $0.id == id }) else { return }
+        nodes[i].name = trimmed
+        save()
+    }
+
+    func delete(_ id: String) {
+        guard let n = node(id) else { return }
+        let count = Tree.descendantIds(nodes, of: id).count
+        let alert = NSAlert()
+        alert.messageText = n.isFolder ? L.t("tree.confirmDeleteFolder", n.name) : L.t("tree.confirmDeleteConnection", n.name)
+        alert.informativeText = n.isFolder && count > 0
+            ? L.t("tree.deleteInside", count).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: L.t("tree.delete"))
+        alert.addButton(withTitle: L.t("common.cancel"))
+        alert.buttons[0].hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        nodes = Tree.remove(nodes, id: id)
+        if selectedId == id { selectedId = nil }
+        save()
+    }
+
+    func duplicate(_ id: String) {
+        guard var n = node(id), !n.isFolder else { return }
+        n.id = Node.newId()
+        n.name = "\(n.name) \(L.t("tree.copySuffix"))"
+        n.order = Tree.nextOrder(nodes, parentId: n.parentId)
+        nodes.append(n)
+        selectedId = n.id
+        save()
+    }
+
+    // MARK: Editing
+
+    /// parent: .some(id or nil) = that folder / the top level; nil = next to the selection.
+    func newItem(_ kind: NodeKind, parent explicit: String?? = nil) {
+        let parent: String? = explicit ?? insertParent
+        var n = Node(kind: kind, name: "", parentId: parent, order: Tree.nextOrder(nodes, parentId: parent))
+        if kind == .ftp {
+            let p = FtpEncryption(rawValue: settings.string("ftpDefaultProtocol")) ?? .explicit
+            n.encryption = p
+            n.port = p.defaultPort
+        }
+        editing = n
+        editingIsNew = true
+        editingPassword = ""
+        editingPasswordChanged = false
+    }
+
+    func edit(_ id: String) {
+        guard let n = node(id) else { return }
+        editing = n
+        editingIsNew = false
+        editingPassword = (n.password.flatMap { try? store.decrypt($0) }) ?? ""
+        editingPasswordChanged = false
+    }
+
+    func commitEditing(_ n: Node) {
+        var n = n
+        if n.name.trimmingCharacters(in: .whitespaces).isEmpty {
+            n.name = n.isFolder ? L.t("tree.newFolderName") : (n.host.isEmpty ? L.t("common.unnamed") : n.host)
+        }
+        if !n.isFolder && editingPasswordChanged {
+            n.password = editingPassword.isEmpty ? nil : try? store.encrypt(editingPassword)
+        }
+        if let i = nodes.firstIndex(where: { $0.id == n.id }) {
+            nodes[i] = n
+        } else {
+            nodes.append(n)
+            if let p = n.parentId, let opened = Tree.expand(nodes, to: n.id) { nodes = opened; _ = p }
+        }
+        selectedId = n.id
+        editing = nil
+        editingPassword = ""
+        save()
+    }
+
+    func cancelEditing() {
+        editing = nil
+        editingPassword = ""
+    }
+
+    // MARK: Clipboard
+
+    func copyUser(_ id: String) {
+        guard let n = node(id), !n.isFolder else { return }
+        let user = n.domain.isEmpty ? n.username : "\(n.domain)\\\(n.username)"
+        guard !user.isEmpty else { toast(L.t("toast.noUsername")); return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(user, forType: .string)
+        toast(L.t("toast.usernameCopied"))
+    }
+
+    /// Copied as concealed (clipboard managers skip it) and cleared after 60 s if still there.
+    func copyPassword(_ id: String) {
+        guard let n = node(id), let secret = n.password, let pw = try? store.decrypt(secret) else {
+            toast(L.t("toast.noPassword"))
+            return
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(pw, forType: .string)
+        pb.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        let count = pb.changeCount
+        clipboardClear?.cancel()
+        clipboardClear = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(60))
+            if !Task.isCancelled, NSPasteboard.general.changeCount == count { NSPasteboard.general.clearContents() }
+        }
+        toast(L.t("toast.passwordCopied"))
+    }
+
+    // MARK: View
+
+    /// ⌘= / ⌘− / ⌘0: terminal text size (0 = back to 13).
+    func terminalFont(_ step: Int) {
+        updateSettings { s in
+            let size = step == 0 ? 13 : min(max(s.int("sshFontSize") + step, 9), 28)
+            s.set("sshFontSize", size)
+        }
+    }
+
+    func showAbout() {
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "Orkestro X",
+            .applicationVersion: version
+        ])
+    }
+
+    // MARK: Toasts
+
+    func toast(_ text: String, tone: Toast.Tone = .info) {
+        let t = Toast(text: text, tone: tone)
+        toasts.append(t)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(tone == .error ? 6 : 2.5))
+            self.toasts.removeAll { $0.id == t.id }
+        }
+    }
+
+    // MARK: Tabs
+
+    var activeTab: TabItem? { tabs.first { $0.id == activeTabId } }
+
+    func select(tab id: String) {
+        activeTabId = id
+        focusRequest += 1
+        if let nid = tabs.first(where: { $0.id == id })?.nodeId, renamingId == nil { reveal(nid) }
+    }
+
+    func close(tab id: String) {
+        guard id != "home", let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        Sessions.shared.close(id)
+        tabs.remove(at: i)
+        if activeTabId == id {
+            let next = tabs.indices.contains(i) ? tabs[i] : tabs.last
+            activeTabId = next?.id ?? "home"
+        }
+        VpnController.shared.sessionEnded(id)
+    }
+
+    func closeActiveTab() {
+        if activeTabId == "home" { NSApp.keyWindow?.performClose(nil) } else { close(tab: activeTabId) }
+    }
+
+    func moveTab(_ id: String, before: String?) {
+        guard let from = tabs.firstIndex(where: { $0.id == id }), id != "home" else { return }
+        let t = tabs.remove(at: from)
+        if let before, let to = tabs.firstIndex(where: { $0.id == before }) {
+            tabs.insert(t, at: max(to, 1))
+        } else {
+            tabs.append(t)
+        }
+    }
+
+    /// Open a connection: a new tab (or the existing one unless `another`).
+    func open(_ id: String, another: Bool = false) {
+        guard let n = node(id), !n.isFolder else {
+            if let n = node(id), n.isFolder { toggleCollapsed(n.id) }
+            return
+        }
+        if !another, let existing = tabs.first(where: { $0.nodeId == id }) {
+            select(tab: existing.id)
+            return
+        }
+        let kind: TabItem.Kind = n.kind == .rdp ? .rdp : n.kind == .ssh ? .ssh : .files
+        let tab = TabItem(id: UUID().uuidString, kind: kind, nodeId: id, title: n.name)
+        tabs.append(tab)
+        activeTabId = tab.id
+        Sessions.shared.start(tab: tab, node: n)
+        focusRequest += 1
+    }
+
+    /// Open SFTP for an SSH connection: a file tab with the same host, user and password.
+    func openSftp(for id: String) {
+        guard let n = node(id), n.kind == .ssh else { return }
+        let tab = TabItem(id: UUID().uuidString, kind: .files, nodeId: id, title: "\(n.name) — SFTP")
+        tabs.append(tab)
+        activeTabId = tab.id
+        Sessions.shared.start(tab: tab, node: n, sftp: true)
+        focusRequest += 1
+    }
+
+    var openNodeIds: Set<String> { Set(tabs.compactMap(\.nodeId)) }
+
+    /// Open sessions that would be closed by quitting.
+    var openSessionCount: Int { tabs.filter { $0.kind != .home }.count }
+}
+
+struct Toast: Identifiable, Equatable {
+    enum Tone: Equatable { case info, error }
+    let id = UUID()
+    var text: String
+    var tone: Tone
+}
+#endif

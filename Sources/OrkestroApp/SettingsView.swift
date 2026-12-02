@@ -1,0 +1,540 @@
+#if os(macOS)
+import AppKit
+import OrkestroCore
+import SwiftUI
+
+/// Settings window (⌘,): one tab per section, every change saved at once.
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        TabView {
+            GeneralSettings().tabItem { Label(L.t("settings.sections.general"), systemImage: "gearshape") }
+            ListSettings().tabItem { Label(L.t("settings.sections.list"), systemImage: "list.bullet") }
+            TerminalSettings().tabItem { Label(L.t("settings.sections.terminal"), systemImage: "apple.terminal") }
+            RdpSettings().tabItem { Label(L.t("settings.sections.rdp"), systemImage: "display") }
+            FilesSettings().tabItem { Label(L.t("settings.sections.files"), systemImage: "externaldrive.connected.to.line.below") }
+            VpnSettings().tabItem { Label(L.t("settings.sections.vpn"), systemImage: "network.badge.shield.half.filled") }
+            SecuritySettings().tabItem { Label(L.t("settings.sections.security"), systemImage: "lock") }
+        }
+        .frame(width: 620, height: 560)
+    }
+}
+
+/// Bindings into the settings that save on every change.
+@MainActor
+struct SettingsBindings {
+    let model: AppModel
+
+    func bool(_ key: String) -> Binding<Bool> {
+        Binding(get: { model.settings.bool(key) }, set: { v in model.updateSettings { $0.set(key, v) } })
+    }
+
+    func string(_ key: String) -> Binding<String> {
+        Binding(get: { model.settings.string(key) }, set: { v in model.updateSettings { $0.set(key, v) } })
+    }
+
+    func int(_ key: String) -> Binding<Int> {
+        Binding(get: { model.settings.int(key) }, set: { v in model.updateSettings { $0.set(key, v) } })
+    }
+
+    func double(_ key: String) -> Binding<Double> {
+        Binding(get: { Double(model.settings.int(key)) }, set: { v in model.updateSettings { $0.set(key, Int(v.rounded())) } })
+    }
+}
+
+struct Hint: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.caption).foregroundStyle(.secondary) }
+}
+
+struct GeneralSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var checking = false
+
+    var body: some View {
+        let b = SettingsBindings(model: model)
+        let updates = Updates.shared
+        Form {
+            Section {
+                Picker(L.t("settings.language"), selection: b.string("language")) {
+                    Text("English").tag("en")
+                    Text("Русский").tag("ru")
+                }
+                Hint(L.t("settings.languageHint"))
+                Picker(L.t("settings.theme"), selection: b.string("theme")) {
+                    ForEach(["system", "light", "dark"], id: \.self) { Text(L.t("settings.themes.\($0)")).tag($0) }
+                }
+                Toggle(L.t("menu.toggleHome"), isOn: b.bool("showHome"))
+            }
+            Section(L.t("settings.sections.updates")) {
+                Toggle(L.t("settings.checkOnLaunch"), isOn: b.bool("checkUpdates"))
+                HStack {
+                    Button(L.t("settings.checkNow")) { updates.check(silent: false) }
+                        .disabled(updates.checking)
+                    if updates.checking { ProgressView().controlSize(.small) }
+                    Spacer()
+                    Text(updates.statusText).foregroundStyle(.secondary).font(.callout)
+                }
+                Hint(L.t("settings.updatesHint"))
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct ListSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let b = SettingsBindings(model: model)
+        let s = model.settings
+        Form {
+            Section(L.t("settings.order")) {
+                Picker(L.t("settings.order"), selection: b.string("sort")) {
+                    Text(L.t("settings.sortAz")).tag("az")
+                    Text(L.t("settings.sortManual")).tag("manual")
+                }
+                Hint(L.t("settings.orderHint"))
+            }
+            Section(L.t("settings.icons")) {
+                Picker(L.t("settings.iconColorMode"), selection: b.string("iconColorMode")) {
+                    Text(L.t("settings.iconModes.single")).tag("single")
+                    Text(L.t("settings.iconModes.type")).tag("type")
+                }
+                if s.string("iconColorMode") == "type" {
+                    ForEach(NodeKind.allCases, id: \.self) { k in
+                        ColorRow(title: L.t("settings.typeNames.\(k.rawValue)"),
+                                 index: Binding(get: { model.settings.typeColor(k) },
+                                                set: { v in model.updateSettings { $0.setNested("typeColors", k.rawValue, .number(Double(v))) } }),
+                                 custom: Binding(get: { model.settings.typeCustomColor(k) },
+                                                 set: { v in model.updateSettings { $0.setNested("typeCustomColors", k.rawValue, .string(v)) } }))
+                    }
+                } else {
+                    ColorRow(title: L.t("settings.color"), index: b.int("iconColor"), custom: b.string("iconCustomColor"))
+                }
+                Picker(L.t("settings.weight"), selection: b.string("iconWeight")) {
+                    Text(L.t("settings.regular")).tag("regular")
+                    Text(L.t("settings.weights.semibold")).tag("bold")
+                    Text(L.t("settings.high")).tag("heavy")
+                }
+                Picker(L.t("settings.iconSize"), selection: b.int("listIconSize")) {
+                    ForEach([16, 18, 20], id: \.self) { Text("\($0) px").tag($0) }
+                }
+                Hint(L.t("settings.iconsHint"))
+            }
+            Section(L.t("settings.text")) {
+                Picker(L.t("settings.textSize"), selection: b.int("listFontSize")) {
+                    ForEach(11...15, id: \.self) { Text("\($0) px").tag($0) }
+                }
+                Picker(L.t("settings.fontWeight"), selection: b.string("listFontWeight")) {
+                    ForEach(["regular", "medium", "semibold"], id: \.self) { Text(L.t("settings.weights.\($0)")).tag($0) }
+                }
+                Picker(L.t("settings.letterSpacing"), selection: b.string("listLetterSpacing")) {
+                    ForEach(["normal", "tight", "tighter"], id: \.self) { Text(L.t("settings.spacings.\($0)")).tag($0) }
+                }
+                Picker(L.t("settings.rowHeight"), selection: b.int("listRowHeight")) {
+                    ForEach([22, 24, 28], id: \.self) { Text("\($0) px").tag($0) }
+                }
+                Picker(L.t("settings.contrast"), selection: b.string("contrast")) {
+                    Text(L.t("settings.high")).tag("high")
+                    Text(L.t("settings.normal")).tag("normal")
+                }
+                Picker(L.t("settings.textRendering"), selection: b.string("listTextRendering")) {
+                    Text(L.t("settings.renderings.macos")).tag("macos")
+                    Text(L.t("settings.renderings.thin")).tag("thin")
+                }
+            }
+            Section(L.t("settings.sections.toolbar")) {
+                Picker(L.t("settings.toolbarSize"), selection: b.string("toolbarSize")) {
+                    ForEach(["small", "medium", "large"], id: \.self) { Text(L.t("settings.toolbarSizes.\($0)")).tag($0) }
+                }
+                Toggle(L.t("settings.toolbarLabels"), isOn: b.bool("toolbarLabels"))
+                ToolbarEditor()
+                Hint(L.t("settings.toolbarHint"))
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// Palette dots, the system accent, and your own color (the macOS Colors window).
+struct ColorRow: View {
+    let title: String
+    @Binding var index: Int
+    @Binding var custom: String
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 6) {
+                dot(.accentColor, selected: index == -1) { index = -1 }
+                    .help(L.t("settings.systemColor"))
+                ForEach(Palette.colors.indices, id: \.self) { i in
+                    dot(Palette.color(i, custom: ""), selected: index == i) { index = i }
+                }
+                ColorPicker("", selection: Binding(
+                    get: { Color(hex: custom) ?? .gray },
+                    set: { c in custom = c.hexString; index = -2 }), supportsOpacity: false)
+                    .labelsHidden()
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(index == -2 ? Color.primary : .clear, lineWidth: 2))
+                    .help(L.t("settings.customColor"))
+            }
+        }
+    }
+
+    private func dot(_ c: Color, selected: Bool, action: @escaping () -> Void) -> some View {
+        Circle().fill(c).frame(width: 16, height: 16)
+            .overlay(Circle().stroke(Color.primary.opacity(selected ? 0.9 : 0), lineWidth: 2).padding(-3))
+            .onTapGesture(perform: action)
+    }
+}
+
+/// Which toolbar buttons are shown, in order (checkbox + up/down).
+struct ToolbarEditor: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let shown = model.settings.toolbar
+        let hidden = Settings.allToolbarButtons.filter { !shown.contains($0) }
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(shown + hidden, id: \.self) { b in
+                HStack {
+                    Toggle(isOn: Binding(get: { shown.contains(b) }, set: { on in
+                        model.updateSettings { s in
+                            var t = s.toolbar
+                            if on { t.append(b) } else { t.removeAll { $0 == b } }
+                            s.toolbar = t
+                        }
+                    })) {
+                        Label(L.t("toolbar.\(b)"), systemImage: SidebarToolbar.icon(b))
+                    }
+                    Spacer()
+                    if let i = shown.firstIndex(of: b) {
+                        Button { move(i, -1) } label: { Image(systemName: "chevron.up") }
+                            .buttonStyle(.borderless).disabled(i == 0)
+                        Button { move(i, 1) } label: { Image(systemName: "chevron.down") }
+                            .buttonStyle(.borderless).disabled(i == shown.count - 1)
+                    }
+                }
+            }
+        }
+    }
+
+    private func move(_ i: Int, _ d: Int) {
+        model.updateSettings { s in
+            var t = s.toolbar
+            let j = i + d
+            guard t.indices.contains(j) else { return }
+            t.swapAt(i, j)
+            s.toolbar = t
+        }
+    }
+}
+
+struct TerminalSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let b = SettingsBindings(model: model)
+        Form {
+            Picker(L.t("settings.terminal"), selection: b.string("terminalTheme")) {
+                ForEach(TermTheme.allCases, id: \.self) { Text(L.t("settings.termThemes.\($0.rawValue)")).tag($0.rawValue) }
+            }
+            Hint(L.t("settings.terminalHint"))
+            Stepper(value: b.int("sshFontSize"), in: 9...28) {
+                LabeledContent(L.t("settings.fontSize"), value: "\(model.settings.int("sshFontSize")) px")
+            }
+            Hint(L.t("settings.fontSizeHint"))
+            Picker(L.t("settings.scrollback"), selection: b.int("sshScrollback")) {
+                ForEach([1000, 5000, 10000, 50000, 100000], id: \.self) { Text(L.t("settings.scrollbackLines", $0)).tag($0) }
+            }
+            Toggle(L.t("settings.optionMeta"), isOn: b.bool("sshOptionMeta"))
+            Hint(L.t("settings.optionMetaHint"))
+            Toggle(L.t("settings.hostKeyCheck"), isOn: b.bool("sshHostKeyCheck"))
+            Hint(L.t("settings.hostKeyCheckHint"))
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct RdpSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let b = SettingsBindings(model: model)
+        let s = model.settings
+        Form {
+            Section(L.t("settings.display")) {
+                Toggle(L.t("settings.highDpi"), isOn: b.bool("rdpHighDpi"))
+                Hint(L.t("settings.retinaHint"))
+                VStack(alignment: .leading) {
+                    LabeledContent(L.t("settings.zoom"), value: "\(s.int("rdpZoom"))%")
+                    Slider(value: b.double("rdpZoom"), in: 50...200, step: 5)
+                    Hint(L.t("settings.zoomHint"))
+                }
+                Picker(L.t("settings.resolution"), selection: b.string("rdpResolution")) {
+                    ForEach(RdpResolution.allCases, id: \.self) { Text(resolutionLabel($0.rawValue)).tag($0.rawValue) }
+                }
+                Picker(L.t("settings.colorDepth"), selection: b.int("rdpColorDepth")) {
+                    ForEach(rdpColorDepths, id: \.self) { Text(L.t("settings.depth", $0)).tag($0) }
+                }
+            }
+            Section(L.t("settings.graphics")) {
+                Picker(L.t("settings.graphicsMode"), selection: b.string("rdpGfx")) {
+                    ForEach(GfxMode.allCases, id: \.self) { Text(L.t("settings.gfx.\($0.rawValue)")).tag($0.rawValue) }
+                }
+                Hint(L.t("settings.graphicsHint"))
+            }
+            Section(L.t("settings.performance")) {
+                ForEach(PerfKey.allCases, id: \.self) { k in
+                    Toggle(L.t("settings.perf.\(k.rawValue)"), isOn: Binding(
+                        get: { model.settings.perf(k) },
+                        set: { v in model.updateSettings { $0.setNested("rdpPerf", k.rawValue, .bool(v)) } }))
+                }
+                Hint(L.t("settings.performanceHint"))
+            }
+            Section(L.t("settings.modifiers")) {
+                ForEach(ModKey.allCases, id: \.self) { k in
+                    Picker(L.t("settings.mods.\(k.rawValue)"), selection: Binding(
+                        get: { model.settings.mod(k).rawValue },
+                        set: { v in model.updateSettings { $0.setNested("rdpMods", k.rawValue, .string(v)) } })) {
+                        ForEach(ModTarget.allCases, id: \.self) { Text(L.t("settings.modTargets.\($0.rawValue)")).tag($0.rawValue) }
+                    }
+                }
+                Hint(L.t("settings.modifiersHint"))
+                Picker(L.t("settings.rdpInput"), selection: b.string("rdpInput")) {
+                    ForEach(RdpInputMode.allCases, id: \.self) { Text(L.t("settings.rdpInputs.\($0.rawValue)")).tag($0.rawValue) }
+                }
+                Hint(L.t("settings.rdpInputHint"))
+                Picker(L.t("settings.scrolling"), selection: b.string("scrollSpeed")) {
+                    ForEach(ScrollSpeed.allCases, id: \.self) { Text(L.t("settings.speeds.\($0.rawValue)")).tag($0.rawValue) }
+                }
+                Hint(L.t("settings.scrollingHint"))
+            }
+            Section(L.t("settings.clipSound")) {
+                Toggle(L.t("settings.clipboard"), isOn: b.bool("rdpClipboard"))
+                Picker(L.t("settings.sound"), selection: b.string("rdpSound")) {
+                    ForEach(RdpSound.allCases, id: \.self) { Text(L.t("settings.sounds.\($0.rawValue)")).tag($0.rawValue) }
+                }
+                Toggle(L.t("settings.nla"), isOn: b.bool("rdpNla"))
+                Hint(L.t("settings.nlaHint"))
+                Toggle(L.t("settings.certCheck"), isOn: b.bool("rdpCertCheck"))
+                Hint(L.t("settings.certCheckHint"))
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct FilesSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let b = SettingsBindings(model: model)
+        let s = model.settings
+        Form {
+            Section(L.t("settings.files.downloads")) {
+                Picker(L.t("settings.files.downloadTo"), selection: b.string("filesDownloadMode")) {
+                    ForEach(["downloads", "ask", "custom"], id: \.self) { Text(L.t("settings.files.downloadModes.\($0)")).tag($0) }
+                }
+                if s.string("filesDownloadMode") == "custom" {
+                    HStack {
+                        Text(s.string("filesDownloadDir").isEmpty ? "—" : s.string("filesDownloadDir"))
+                            .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                        Spacer()
+                        Button(L.t("settings.files.choose")) {
+                            let p = NSOpenPanel()
+                            p.canChooseDirectories = true
+                            p.canChooseFiles = false
+                            if p.runModal() == .OK, let u = p.url { model.updateSettings { $0.set("filesDownloadDir", u.path) } }
+                        }
+                    }
+                }
+            }
+            Section(L.t("settings.files.uploads")) {
+                Picker(L.t("settings.files.conflict"), selection: b.string("filesConflict")) {
+                    ForEach(["replace", "ask", "skip"], id: \.self) { Text(L.t("settings.files.conflicts.\($0)")).tag($0) }
+                }
+                Hint(L.t("settings.files.conflictHint"))
+                Picker(L.t("settings.files.parallel"), selection: b.int("filesParallel")) {
+                    ForEach(1...4, id: \.self) { Text("\($0)").tag($0) }
+                }
+            }
+            Section(L.t("settings.files.opening")) {
+                Picker(L.t("settings.files.doubleClick"), selection: b.string("filesDoubleClick")) {
+                    ForEach(["auto", "edit", "download"], id: \.self) { Text(L.t("settings.files.doubleClicks.\($0)")).tag($0) }
+                }
+                HStack {
+                    Text(L.t("settings.files.editor"))
+                    Spacer()
+                    Text(s.string("filesEditor").isEmpty ? L.t("settings.files.editorSystem")
+                         : URL(fileURLWithPath: s.string("filesEditor")).deletingPathExtension().lastPathComponent)
+                        .foregroundStyle(.secondary)
+                    Button(L.t("settings.files.editorPick")) {
+                        let p = NSOpenPanel()
+                        p.allowedContentTypes = [.application]
+                        p.directoryURL = URL(fileURLWithPath: "/Applications")
+                        if p.runModal() == .OK, let u = p.url { model.updateSettings { $0.set("filesEditor", u.path) } }
+                    }
+                    if !s.string("filesEditor").isEmpty {
+                        Button { model.updateSettings { $0.set("filesEditor", "") } } label: { Image(systemName: "xmark.circle") }
+                            .buttonStyle(.borderless)
+                    }
+                }
+            }
+            Section(L.t("settings.files.list")) {
+                Toggle(L.t("settings.files.showHidden"), isOn: b.bool("filesShowHidden"))
+            }
+            Section(L.t("settings.files.newConnections")) {
+                Picker(L.t("settings.files.protocol"), selection: b.string("ftpDefaultProtocol")) {
+                    ForEach(FtpEncryption.allCases, id: \.self) { Text(L.t("conn.encryptions.\($0.rawValue)")).tag($0.rawValue) }
+                }
+                Toggle(L.t("settings.certCheck"), isOn: b.bool("ftpsCertCheck"))
+                Hint(L.t("settings.ftpsCertCheckHint"))
+            }
+            Hint(L.t("settings.files.hint"))
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct VpnSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let b = SettingsBindings(model: model)
+        Form {
+            Toggle(L.t("settings.vpnAfterLast"), isOn: b.bool("vpnDisconnectAfterLast"))
+            Toggle(L.t("settings.vpnOnQuit"), isOn: b.bool("vpnDisconnectOnQuit"))
+            Toggle(L.t("settings.vpnShowInTabBar"), isOn: b.bool("vpnShowInTabBar"))
+            Toggle(L.t("settings.vpnSwitchOthers"), isOn: b.bool("vpnSwitchOthers"))
+            Hint(L.t("settings.vpnSwitchOthersHint"))
+            Toggle(L.t("settings.vpnAskSwitch"), isOn: b.bool("vpnAskSwitch"))
+                .disabled(!model.settings.bool("vpnSwitchOthers"))
+            Hint(L.t("settings.vpnHint"))
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct SecuritySettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var newPassword = ""
+    @State private var repeatPassword = ""
+    @State private var error: String?
+    @State private var backups: [BackupInfo] = []
+
+    var body: some View {
+        let b = SettingsBindings(model: model)
+        Form {
+            Section(L.t("app.masterPassword")) {
+                if model.store.hasMasterPassword {
+                    Text(L.t("settings.masterOn"))
+                    Button(L.t("settings.turnOff")) { turnOff() }
+                } else {
+                    Text(L.t("settings.masterOff"))
+                    SecureField(L.t("settings.password"), text: $newPassword)
+                    SecureField(L.t("settings.again"), text: $repeatPassword)
+                    if let error { Text(error).foregroundStyle(.red).font(.callout) }
+                    Button(L.t("settings.turnOn")) { turnOn() }
+                        .disabled(newPassword.isEmpty)
+                }
+                Hint(L.t("settings.masterHint"))
+            }
+            Section(L.t("settings.vaultFile")) {
+                LabeledContent(L.t("settings.location")) {
+                    Text(model.store.paths.vault.path).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                }
+                Button(L.t("settings.showInFinder")) { NSWorkspace.shared.activateFileViewerSelecting([model.store.paths.vault]) }
+            }
+            Section(L.t("backup.title")) {
+                Toggle(L.t("backup.enabled"), isOn: b.bool("backupEnabled"))
+                Picker(L.t("backup.frequency"), selection: b.string("backupFrequency")) {
+                    ForEach(["daily", "weekly", "launch"], id: \.self) { Text(L.t("backup.frequencies.\($0)")).tag($0) }
+                }
+                Picker(L.t("backup.keep"), selection: b.int("backupKeep")) {
+                    ForEach([3, 7, 14, 30], id: \.self) { Text(L.t("backup.keepN", $0)).tag($0) }
+                }
+                HStack {
+                    Button(L.t("backup.now")) {
+                        do {
+                            try model.store.backup(label: "manual", keep: model.settings.int("backupKeep"))
+                            model.toast(L.t("backup.made"))
+                        } catch { model.toast(model.message(error), tone: .error) }
+                        reload()
+                    }
+                    Button(L.t("backup.folder")) { NSWorkspace.shared.open(model.store.paths.backupDir) }
+                }
+                Hint(L.t("backup.hint"))
+            }
+            Section(L.t("backup.list")) {
+                if backups.isEmpty { Text(L.t("backup.empty")).foregroundStyle(.secondary) }
+                ForEach(backups, id: \.name) { bk in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(bk.time.formatted(date: .abbreviated, time: .shortened))
+                            Text(kindText(bk)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(L.bytes(bk.size)).foregroundStyle(.secondary).font(.caption)
+                        Button(L.t("backup.restore")) { restore(bk) }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear(perform: reload)
+    }
+
+    private func reload() { backups = model.store.listBackups() }
+
+    private func kindText(_ b: BackupInfo) -> String {
+        if b.kind == .update { return L.t("backup.beforeVersion", b.version ?? "") }
+        return L.t("backup.kinds.\(b.kind.rawValue)")
+    }
+
+    private func turnOn() {
+        guard newPassword == repeatPassword else { error = L.t("settings.mismatch"); return }
+        guard newPassword.count >= 4 else { error = L.t("settings.tooShort"); return }
+        do {
+            try model.store.enableMasterPassword(newPassword)
+            model.settings = model.store.settings
+            newPassword = ""
+            repeatPassword = ""
+            error = nil
+        } catch { self.error = model.message(error) }
+    }
+
+    private func turnOff() {
+        let a = NSAlert()
+        a.messageText = L.t("settings.masterOffConfirm")
+        a.addButton(withTitle: L.t("settings.turnOff"))
+        a.addButton(withTitle: L.t("common.cancel"))
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            try model.store.disableMasterPassword()
+            model.settings = model.store.settings
+        } catch { model.toast(model.message(error), tone: .error) }
+    }
+
+    private func restore(_ b: BackupInfo) {
+        let a = NSAlert()
+        a.messageText = L.t("backup.restoreConfirm", b.time.formatted(date: .abbreviated, time: .shortened))
+        a.addButton(withTitle: L.t("backup.restore"))
+        a.addButton(withTitle: L.t("common.cancel"))
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            let status = try model.store.restoreBackup(b.name)
+            model.settings = model.store.settings
+            if status == .locked {
+                model.phase = .locked
+            } else {
+                model.nodes = model.store.nodes
+            }
+            model.toast(L.t("backup.restored"))
+        } catch { model.toast(L.t("backup.restoreFailed"), tone: .error) }
+        reload()
+    }
+}
+#endif

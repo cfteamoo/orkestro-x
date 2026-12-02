@@ -1,0 +1,104 @@
+import Foundation
+import XCTest
+
+@testable import OrkestroCore
+
+final class VpnParseTests: XCTestCase {
+    func testListAndNames() {
+        let nc = """
+            Available network connection services in the current set (*=enabled):
+            * (Connected)      5D0B9A3C-1A2B-4C5D-8E9F-0123456789AB PPP --> L2TP       "Office 10 VPN"                  [PPP:L2TP]
+            * (Disconnected)   6D0B9A3C-1A2B-4C5D-8E9F-0123456789AB IPSec              "A very long company VPN na..."  [IPSec]
+            * (Disconnected)   7D0B9A3C-1A2B-4C5D-8E9F-0123456789AB PPP --> Modem      "USB Modem"                      [PPP:Modem]
+            * (Connecting)     8D0B9A3C-1A2B-4C5D-8E9F-0123456789AB VPN (com.wireguard) "Office 2 VPN"                  [VPN:com.wireguard.macos]
+            """
+        let services = "An asterisk (*) denotes that a network service is disabled.\nWi-Fi\n*A very long company VPN name here\nOffice 10 VPN\nOffice 2 VPN\n"
+        let list = VpnParse.merge(nc: nc, services: services)
+        XCTAssertEqual(list.map(\.name), ["A very long company VPN name here", "Office 2 VPN", "Office 10 VPN"])
+        XCTAssertEqual(list.first { $0.name == "Office 10 VPN" }?.state, .connected)
+        XCTAssertTrue(list.first { $0.name == "Office 10 VPN" }!.isL2tp)
+        XCTAssertEqual(list.first { $0.name == "Office 2 VPN" }?.state, .connecting)
+    }
+
+    func testStatusAndRoute() {
+        XCTAssertEqual(VpnParse.status("Connected\nExtended Status <dictionary> {"), .connected)
+        XCTAssertEqual(VpnParse.routeInterface("   route to: 10.0.0.5\n  interface: ppp0\n flags: <UP>"), "ppp0")
+        XCTAssertNil(VpnParse.routeInterface("route: writing to routing socket: not in table"))
+    }
+}
+
+/// System stand-in: VPNs connect after one status poll; the route moves to ppp0 once connected.
+final class FakeOps: VpnOps, @unchecked Sendable {
+    let lock = NSLock()
+    var states: [String: VpnState]
+    var answer = true
+    var asked: [String] = []
+    var stopped: [String] = []
+    var started: [String] = []
+
+    init(_ states: [String: VpnState]) { self.states = states }
+
+    private func with<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
+
+    func list() async throws -> [VpnService] {
+        with { states.map { VpnService(id: $0.key, name: $0.key, type: "IPSec", state: $0.value) } }
+    }
+    func status(_ v: VpnService) async -> VpnState { with { states[v.name] ?? .unknown } }
+    func start(_ v: VpnService) async throws { with { started.append(v.name); states[v.name] = .connected } }
+    func stop(_ v: VpnService) async { with { stopped.append(v.name); states[v.name] = .disconnected } }
+    func routeInterface(_ host: String) async -> String? { with { states.values.contains(.connected) ? "ppp0" : "en0" } }
+    func confirmSwitch(name: String, other: String, sessions: Int) async -> Bool { with { asked.append(other); return answer } }
+    func log(_ line: String) {}
+}
+
+final class VpnEngineTests: XCTestCase {
+    func engine(_ ops: FakeOps) async -> VpnEngine {
+        let e = VpnEngine(ops: ops)
+        await e.setTiming(connect: 2, statusPoll: 0.01, routeWait: 0.1, routePoll: 0.01)
+        return e
+    }
+
+    func testStartsAndReleases() async {
+        let ops = FakeOps(["A": .disconnected])
+        let e = await engine(ops)
+        let r = await e.ensure("A", session: "s1", host: "h", settings: VpnSettings(), company: ["A"])
+        XCTAssertEqual(r, VpnReady(error: nil, fresh: true))
+        let r2 = await e.ensure("A", session: "s2", host: "h", settings: VpnSettings(), company: ["A"])
+        XCTAssertEqual(r2.fresh, false)
+        XCTAssertEqual(await e.release("s1", settings: VpnSettings()), [])
+        XCTAssertEqual(await e.release("s2", settings: VpnSettings()), ["A"])
+        XCTAssertEqual(ops.stopped, ["A"])
+    }
+
+    func testSwitchAsksAndCanBeCancelled() async {
+        let ops = FakeOps(["A": .connected, "B": .disconnected, "Personal": .connected])
+        let e = await engine(ops)
+        ops.answer = false
+        let r = await e.ensure("B", session: "s1", host: "h", settings: VpnSettings(), company: ["A", "B"])
+        XCTAssertNotNil(r.error)
+        XCTAssertEqual(ops.asked, ["A"])
+        XCTAssertEqual(ops.stopped, [])
+        ops.answer = true
+        let r2 = await e.ensure("B", session: "s1", host: "h", settings: VpnSettings(), company: ["A", "B"])
+        XCTAssertNil(r2.error)
+        XCTAssertEqual(ops.stopped, ["A"]) // the personal VPN stays
+    }
+
+    func testNoSwitchWhenOff() async {
+        let ops = FakeOps(["A": .connected, "B": .disconnected])
+        let e = await engine(ops)
+        var s = VpnSettings()
+        s.switchOthers = false
+        _ = await e.ensure("B", session: "s1", host: "h", settings: s, company: ["A", "B"])
+        XCTAssertEqual(ops.stopped, [])
+    }
+
+    func testTakesOverManualVpnAndStopsOnQuit() async {
+        let ops = FakeOps(["A": .connected])
+        let e = await engine(ops)
+        _ = await e.ensure("A", session: "s1", host: "h", settings: VpnSettings(), company: ["A"])
+        XCTAssertEqual(await e.ownedNames, ["A"])
+        await e.quit(settings: VpnSettings())
+        XCTAssertEqual(ops.stopped, ["A"])
+    }
+}

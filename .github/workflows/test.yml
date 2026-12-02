@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: System libraries
         run: apt-get update -qq && apt-get install -y -qq libssh2-1-dev pkg-config openssh-server >/dev/null
+      - name: UI strings exist
+        run: sh tools/check-strings.sh
       - name: Build core
         run: swift build --target OrkestroCore
       - name: Tests

@@ -1,0 +1,324 @@
+import Foundation
+
+// VPN control, the same behaviour as Orkestro (src/main/vpn.ts):
+// - the service list comes from `scutil --nc list`, full names from `networksetup
+//   -listallnetworkservices` (scutil truncates long names); modems are hidden;
+// - L2TP starts with `networksetup -connectpppoeservice` (no "missing shared secret" window),
+//   other types with `scutil --nc start <id>`;
+// - after "connected" the route to the server may not exist yet: wait until it changes (≤ 5 s).
+
+public enum VpnState: String, Sendable { case connected, connecting, disconnected, disconnecting, invalid, unknown }
+
+public struct VpnService: Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var type: String
+    public var state: VpnState
+
+    public init(id: String, name: String, type: String, state: VpnState) {
+        self.id = id
+        self.name = name
+        self.type = type
+        self.state = state
+    }
+
+    public var isL2tp: Bool { type.lowercased().contains("l2tp") }
+}
+
+public enum VpnParse {
+    static func state(_ s: String) -> VpnState { VpnState(rawValue: s.trimmingCharacters(in: .whitespaces).lowercased()) ?? .unknown }
+
+    static let ncLine = try! NSRegularExpression(pattern: #"\(([^)]+)\)\s+([0-9A-F-]{36})\s+.*?"(.*)"\s+\[([^\]]+)\]\s*$"#, options: [.caseInsensitive])
+
+    /// `scutil --nc list` lines: `* (Disconnected)   UUID PPP --> L2TP   "Office VPN"   [PPP:L2TP]`.
+    public static func ncList(_ out: String) -> [(id: String, shortName: String, type: String, state: VpnState)] {
+        var res: [(String, String, String, VpnState)] = []
+        for line in out.split(separator: "\n", omittingEmptySubsequences: true).map(String.init) {
+            let r = NSRange(line.startIndex..., in: line)
+            guard let m = ncLine.firstMatch(in: line, range: r), m.numberOfRanges == 5 else { continue }
+            func g(_ i: Int) -> String { Range(m.range(at: i), in: line).map { String(line[$0]) } ?? "" }
+            let type = g(4)
+            if type.range(of: "modem|serial", options: [.regularExpression, .caseInsensitive]) != nil { continue }
+            res.append((g(2), g(3), type, state(g(1))))
+        }
+        return res
+    }
+
+    /// `networksetup -listallnetworkservices`: the first line is a legend; `*` marks disabled ones.
+    public static func services(_ out: String) -> [String] {
+        out.split(separator: "\n", omittingEmptySubsequences: false).dropFirst().map { line -> String in
+            var l = String(line)
+            if l.hasPrefix("*") { l = String(l.dropFirst()).trimmingCharacters(in: .whitespaces) }
+            while l.last?.isWhitespace == true { l.removeLast() }
+            return l
+        }.filter { !$0.isEmpty }
+    }
+
+    /// Full service name for a (possibly truncated) scutil name.
+    public static func fullName(_ short: String, _ services: [String]) -> String {
+        if services.contains(short) { return short }
+        var base = short
+        if base.hasSuffix("...") { base.removeLast(3) } else if base.hasSuffix("…") { base.removeLast() }
+        let matches = services.filter { $0.hasPrefix(base) }
+        return matches.count == 1 ? matches[0] : short
+    }
+
+    /// VPN services sorted A–Z (numbers as numbers).
+    public static func merge(nc: String, services servicesOut: String) -> [VpnService] {
+        let services = self.services(servicesOut)
+        return ncList(nc).map { VpnService(id: $0.id, name: fullName($0.shortName, services), type: $0.type, state: $0.state) }
+            .sorted { Tree.compareNames($0.name, $1.name) }
+    }
+
+    /// First line of `scutil --nc status <id>`.
+    public static func status(_ out: String) -> VpnState { state(String(out.split(separator: "\n").first ?? "")) }
+
+    /// The interface in `route -n get <host>` output ("interface: ppp0").
+    public static func routeInterface(_ out: String) -> String? {
+        for line in out.split(separator: "\n") {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("interface:") {
+                let v = t.dropFirst("interface:".count).trimmingCharacters(in: .whitespaces)
+                return v.isEmpty ? nil : v
+            }
+        }
+        return nil
+    }
+}
+
+/// What the engine does to the system (real commands in the app, fakes in tests).
+public protocol VpnOps: Sendable {
+    func list() async throws -> [VpnService]
+    func status(_ v: VpnService) async -> VpnState
+    func start(_ v: VpnService) async throws
+    func stop(_ v: VpnService) async
+    func routeInterface(_ host: String) async -> String?
+    /// Ask before taking `other` down for `name`; sessions = how many still use it.
+    func confirmSwitch(name: String, other: String, sessions: Int) async -> Bool
+    func log(_ line: String)
+}
+
+public struct VpnSettings: Sendable {
+    public var disconnectAfterLast = true
+    public var disconnectOnQuit = true
+    public var switchOthers = true
+    public var askSwitch = true
+    public init() {}
+}
+
+public struct VpnReady: Equatable, Sendable {
+    public var error: String?
+    /// The VPN was just brought up: the first connection may get one more try.
+    public var fresh: Bool
+}
+
+/// Progress shown in a connecting tab.
+public struct VpnStep: Equatable, Sendable {
+    public var name: String
+    public var done: Bool
+    public var retry = false
+    public init(name: String, done: Bool, retry: Bool = false) {
+        self.name = name
+        self.done = done
+        self.retry = retry
+    }
+}
+
+/// VPNs Orkestro X looks after, sessions using them, switching between companies.
+/// Calls of ensure() run one after another (several servers of one company share the VPN).
+public actor VpnEngine {
+    struct Owned { var service: VpnService; var sessions: Set<String> }
+
+    let ops: VpnOps
+    var owned: [String: Owned] = [:]
+    var pending = Set<String>()
+    var cancelled = Set<String>()
+    var busy = false
+    var waiters: [CheckedContinuation<Void, Never>] = []
+
+    public var connectTimeout: TimeInterval = 30
+    public var statusPoll: TimeInterval = 0.5
+    public var routeWait: TimeInterval = 5
+    public var routePoll: TimeInterval = 0.2
+
+    public var onStep: (@Sendable (String, VpnStep?) -> Void)?
+
+    public init(ops: VpnOps) { self.ops = ops }
+
+    public func setTiming(connect: TimeInterval, statusPoll: TimeInterval, routeWait: TimeInterval, routePoll: TimeInterval) {
+        connectTimeout = connect
+        self.statusPoll = statusPoll
+        self.routeWait = routeWait
+        self.routePoll = routePoll
+    }
+
+    public func setOnStep(_ f: @escaping @Sendable (String, VpnStep?) -> Void) { onStep = f }
+
+    public var ownedNames: [String] { owned.keys.sorted() }
+
+    private func acquire() async {
+        if !busy { busy = true; return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    private func releaseLock() {
+        if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
+    }
+
+    /// Make sure the VPN is up before a session to `host` connects.
+    public func ensure(_ name: String, session: String, host: String, settings: VpnSettings, company: Set<String>) async -> VpnReady {
+        pending.insert(session)
+        await acquire()
+        let r = await ensureNow(name, session: session, host: host, settings: settings, company: company)
+        releaseLock()
+        pending.remove(session)
+        if cancelled.remove(session) != nil {
+            await release(session, settings: settings)
+            return VpnReady(error: L.t("vpn.canceled"), fresh: false)
+        }
+        return r
+    }
+
+    private func own(_ s: VpnService, _ session: String) {
+        if owned[s.name] != nil { owned[s.name]!.sessions.insert(session) } else { owned[s.name] = Owned(service: s, sessions: [session]) }
+    }
+
+    private func ensureNow(_ name: String, session: String, host: String, settings: VpnSettings, company: Set<String>) async -> VpnReady {
+        let list: [VpnService]
+        do { list = try await ops.list() } catch { return VpnReady(error: L.t("vpn.failed", name, "\(error)"), fresh: false) }
+        guard let svc = list.first(where: { $0.name == name }) else {
+            ops.log("vpn \"\(name)\" not found (session \(session.prefix(8)))")
+            return VpnReady(error: L.t("vpn.notFound", name), fresh: false)
+        }
+        onStep?(session, VpnStep(name: name, done: false))
+        if !(await switchTo(name, list: list, settings: settings, company: company)) {
+            return VpnReady(error: L.t("vpn.switchCanceled"), fresh: false)
+        }
+        let state = await ops.status(svc)
+        if state == .connected {
+            ops.log("vpn \"\(name)\" already connected\(owned[name] == nil ? " (taken over)" : ""), session \(session.prefix(8))")
+            own(svc, session)
+            onStep?(session, VpnStep(name: name, done: true))
+            return VpnReady(error: nil, fresh: false)
+        }
+        let before = await ops.routeInterface(host)
+        let startNow = state != .connecting
+        do {
+            if startNow {
+                if state == .disconnecting { _ = await waitFor(svc, timeout: 10) { $0 != .disconnecting } }
+                ops.log("vpn \"\(name)\" start (was \(state.rawValue)) for session \(session.prefix(8))")
+                try await ops.start(svc)
+            }
+        } catch {
+            return VpnReady(error: L.t("vpn.failed", name, "\(error)"), fresh: false)
+        }
+        if !(await waitFor(svc, timeout: connectTimeout) { $0 == .connected }) {
+            if startNow { await ops.stop(svc) }
+            return VpnReady(error: L.t("vpn.timeout", name, Int(connectTimeout)), fresh: false)
+        }
+        await waitRoute(name, host: host, before: before)
+        own(svc, session)
+        onStep?(session, VpnStep(name: name, done: true))
+        return VpnReady(error: nil, fresh: true)
+    }
+
+    /// Other companies' VPNs go down before this one comes up (asking when they're in use).
+    private func switchTo(_ name: String, list: [VpnService], settings: VpnSettings, company: Set<String>) async -> Bool {
+        guard settings.switchOthers else { return true }
+        func stateOf(_ n: String) -> VpnState { list.first { $0.name == n }?.state ?? .unknown }
+        var leaving: [(service: VpnService, sessions: Int, ours: Bool)] = []
+        for (n, o) in owned where n != name {
+            if o.sessions.isEmpty && isDown(stateOf(n)) { owned[n] = nil } else { leaving.append((o.service, o.sessions.count, true)) }
+        }
+        for v in list where v.name != name && owned[v.name] == nil && company.contains(v.name) {
+            if v.state == .connected || v.state == .connecting { leaving.append((v, 0, false)) }
+        }
+        for l in leaving where settings.askSwitch && (l.sessions > 0 || !l.ours) {
+            if !(await ops.confirmSwitch(name: name, other: l.service.name, sessions: l.sessions)) { return false }
+        }
+        for l in leaving {
+            ops.log("vpn \"\(l.service.name)\" stop: switching to \"\(name)\"")
+            await ops.stop(l.service)
+            owned[l.service.name] = nil
+            _ = await waitFor(l.service, timeout: 10, isDown)
+        }
+        return true
+    }
+
+    private func waitFor(_ v: VpnService, timeout: TimeInterval, _ ok: (VpnState) -> Bool) async -> Bool {
+        let until = Date().addingTimeInterval(timeout)
+        while Date() < until {
+            if ok(await ops.status(v)) { return true }
+            try? await Task.sleep(nanoseconds: UInt64(statusPoll * 1e9))
+        }
+        return false
+    }
+
+    private func waitRoute(_ name: String, host: String, before: String?) async {
+        let t0 = Date()
+        while true {
+            let now = await ops.routeInterface(host)
+            if let now, now != before {
+                ops.log("vpn \"\(name)\": route to \(host) via \(now) (was \(before ?? "none"))")
+                return
+            }
+            if Date().timeIntervalSince(t0) >= routeWait { break }
+            try? await Task.sleep(nanoseconds: UInt64(routePoll * 1e9))
+        }
+        ops.log("vpn \"\(name)\": route to \(host) unchanged after \(Int(routeWait)) s, connecting anyway")
+    }
+
+    /// The first connection after the VPN came up got no answer and is tried once more.
+    public func retrying(_ session: String) {
+        if let name = owned.first(where: { $0.value.sessions.contains(session) })?.key {
+            onStep?(session, VpnStep(name: name, done: true, retry: true))
+        }
+    }
+
+    /// A session ended: disconnect its VPN when no other session uses it (if enabled).
+    /// Returns the VPNs that were stopped.
+    @discardableResult
+    public func release(_ session: String, settings: VpnSettings) async -> [String] {
+        onStep?(session, nil)
+        if pending.contains(session) { cancelled.insert(session); return [] }
+        var stopped: [String] = []
+        for (name, o) in owned where o.sessions.contains(session) {
+            owned[name]!.sessions.remove(session)
+            if owned[name]!.sessions.isEmpty && settings.disconnectAfterLast {
+                owned[name] = nil
+                ops.log("vpn \"\(name)\" stop: its last session ended")
+                await ops.stop(o.service)
+                stopped.append(name)
+            }
+        }
+        return stopped
+    }
+
+    /// Disconnect from the tab bar, whoever connected the VPN.
+    public func disconnect(_ name: String) async {
+        let service: VpnService?
+        if let o = owned[name] { service = o.service } else { service = (try? await ops.list())?.first { $0.name == name } }
+        guard let service else { return }
+        owned[name] = nil
+        ops.log("vpn \"\(name)\" stop: from the tab bar")
+        await ops.stop(service)
+    }
+
+    /// Connected VPN names; forgets owned VPNs that went down with no session left.
+    public func refresh() async -> [String]? {
+        guard let list = try? await ops.list() else { return nil }
+        for (name, o) in owned where o.sessions.isEmpty {
+            let v = list.first { $0.name == name }
+            if v == nil || isDown(v!.state) { owned[name] = nil }
+        }
+        return list.filter { $0.state == .connected }.map(\.name)
+    }
+
+    public func quit(settings: VpnSettings) async {
+        guard settings.disconnectOnQuit else { return }
+        for o in owned.values { await ops.stop(o.service) }
+        owned = [:]
+    }
+}
+
+func isDown(_ s: VpnState) -> Bool { s == .disconnected || s == .invalid }

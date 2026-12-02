@@ -1,0 +1,169 @@
+#if os(macOS)
+import AppKit
+import OrkestroCore
+import SwiftUI
+
+/// Palette of icon colors (same as Orkestro); index −1 = macOS accent, −2 = your own color.
+enum Palette {
+    static let colors: [String] = ["#007aff", "#a550a7", "#f74f9e", "#ff5257", "#f7821b", "#ffc600", "#62ba46", "#8c8c8c"]
+    static let names = ["blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite"]
+
+    static func color(_ index: Int, custom: String) -> Color {
+        if index == -2, let c = Color(hex: custom) { return c }
+        if index >= 0, index < colors.count, let c = Color(hex: colors[index]) { return c }
+        return .accentColor
+    }
+}
+
+extension Color {
+    init?(hex: String) {
+        let s = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
+        self.init(
+            .sRGB, red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255,
+            blue: Double(v & 0xFF) / 255)
+    }
+
+    var hexString: String {
+        let c = NSColor(self).usingColorSpace(.sRGB) ?? .systemBlue
+        return String(format: "#%02x%02x%02x", Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
+    }
+}
+
+/// SF Symbol for each kind.
+func symbol(for kind: NodeKind, open: Bool = false) -> String {
+    switch kind {
+    case .folder: return open ? "folder" : "folder"
+    case .rdp: return "display"
+    case .ssh: return "apple.terminal"
+    case .ftp: return "externaldrive.connected.to.line.below"
+    }
+}
+
+struct SidebarView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SidebarToolbar()
+                .frame(height: 38)
+                .padding(.leading, 78) // room for the window buttons
+                .padding(.trailing, 8)
+                .background(WindowDragArea())
+            Divider()
+            TreeView()
+        }
+        .background(.background.secondary)
+    }
+}
+
+/// Toolbar above the tree: the buttons chosen in Settings, in their order; extra ones go to "More".
+struct SidebarToolbar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let buttons = model.settings.toolbar.filter { Settings.allToolbarButtons.contains($0) }
+        let size = model.settings.string("toolbarSize")
+        let iconSize: CGFloat = size == "large" ? 17 : size == "medium" ? 15 : 13
+        let labels = model.settings.bool("toolbarLabels")
+        ViewThatFits(in: .horizontal) {
+            row(buttons, iconSize: iconSize, labels: labels)
+            row(Array(buttons.prefix(max(buttons.count - 2, 0))), iconSize: iconSize, labels: labels, more: Array(buttons.suffix(2)))
+            row(Array(buttons.prefix(max(buttons.count - 4, 0))), iconSize: iconSize, labels: labels, more: Array(buttons.suffix(4)))
+            row([], iconSize: iconSize, labels: labels, more: buttons)
+        }
+    }
+
+    private func row(_ shown: [String], iconSize: CGFloat, labels: Bool, more: [String] = []) -> some View {
+        HStack(spacing: 2) {
+            Spacer(minLength: 0)
+            ForEach(shown, id: \.self) { b in
+                Button { run(b) } label: {
+                    VStack(spacing: 1) {
+                        Image(systemName: Self.icon(b)).font(.system(size: iconSize))
+                        if labels { Text(L.t("toolbarShort.\(b)")).font(.system(size: 9)) }
+                    }
+                    .frame(minWidth: iconSize + 12, minHeight: iconSize + 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help(L.t("toolbar.\(b)"))
+                .disabled(!enabled(b))
+            }
+            if !more.isEmpty {
+                Menu {
+                    ForEach(more, id: \.self) { b in
+                        Button(L.t("toolbar.\(b)")) { run(b) }.disabled(!enabled(b))
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.system(size: iconSize))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(L.t("toolbar.more"))
+            }
+        }
+    }
+
+    static func icon(_ b: String) -> String {
+        switch b {
+        case "new-rdp": return "display"
+        case "new-ssh": return "apple.terminal"
+        case "new-ftp": return "externaldrive.connected.to.line.below"
+        case "new-folder": return "folder.badge.plus"
+        case "properties": return "pencil"
+        case "copy-user": return "person.crop.circle"
+        case "copy-pass": return "key"
+        case "delete": return "trash"
+        case "sort": return "arrow.up.arrow.down"
+        case "settings": return "gearshape"
+        case "collapse": return "rectangle.compress.vertical"
+        default: return "questionmark"
+        }
+    }
+
+    private func enabled(_ b: String) -> Bool {
+        let sel = model.selected
+        switch b {
+        case "properties", "delete": return sel != nil
+        case "copy-user", "copy-pass": return sel.map { !$0.isFolder } ?? false
+        default: return true
+        }
+    }
+
+    private func run(_ b: String) {
+        switch b {
+        case "new-rdp": model.newItem(.rdp)
+        case "new-ssh": model.newItem(.ssh)
+        case "new-ftp": model.newItem(.ftp)
+        case "new-folder": model.newItem(.folder)
+        case "properties": if let id = model.selectedId { model.edit(id) }
+        case "copy-user": if let id = model.selectedId { model.copyUser(id) }
+        case "copy-pass": if let id = model.selectedId { model.copyPassword(id) }
+        case "delete": if let id = model.selectedId { model.delete(id) }
+        case "sort": model.updateSettings { $0.set("sort", $0.sortManual ? "az" : "manual") }
+        case "settings": openSettings()
+        case "collapse": model.collapseAll()
+        default: break
+        }
+    }
+}
+
+/// Opens the Settings window (the SwiftUI Settings scene).
+@MainActor
+func openSettings() {
+    NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    NSApp.activate()
+}
+
+/// Empty space that moves the window (macOS 15+: WindowDragGesture).
+struct WindowDragArea: View {
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(WindowDragGesture())
+            .allowsWindowActivationEvents(true)
+    }
+}
+#endif
