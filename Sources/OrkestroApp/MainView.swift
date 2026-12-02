@@ -58,9 +58,9 @@ struct ReadyView: View {
                     .toolbar(removing: .sidebarToggle)
             } detail: {
                 VStack(spacing: 0) {
-                    // The tab row on the sidebar's frosted glass (hosted inside it).
-                    GlassTabRow(content: TabBarView().environment(model))
-                        .frame(height: 38)
+                    // The tab row in the grey of Home (the owner's choice).
+                    TabBarView()
+                        .background(DialogColors.page, ignoresSafeAreaEdges: .top)
                     Divider()
                     TabContent()
                 }

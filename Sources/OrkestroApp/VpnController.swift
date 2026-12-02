@@ -133,14 +133,22 @@ final class VpnController {
         let check = checks
         Task {
             guard let names = await engine.refresh(), check == checks else { return }
-            if names != connected { connected = names }
+            apply(names)
         }
+    }
+
+    /// The connected list changed: a VPN that went away ends the sessions that go through it.
+    private func apply(_ names: [String]) {
+        guard names != connected else { return }
+        let gone = connected.filter { !names.contains($0) }
+        connected = names
+        for name in gone { Sessions.shared.vpnDropped(name) }
     }
 
     /// Is this VPN connected right now (asked fresh, not the last poll)?
     func isUp(_ name: String) async -> Bool {
         if let names = await engine.refresh() {
-            if names != connected { connected = names }
+            apply(names)
             return names.contains(name)
         }
         return connected.contains(name)
@@ -152,6 +160,7 @@ final class VpnController {
 
     func disconnect(_ name: String) {
         connected.removeAll { $0 == name }
+        Sessions.shared.vpnDropped(name)
         checks += 1
         Task {
             await engine.disconnect(name)

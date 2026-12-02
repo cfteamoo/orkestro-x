@@ -27,12 +27,16 @@ final class TransferProgress {
     /// Names of file-tab downloads finished since the last notice.
     @ObservationIgnored private var downloadedNames: [String] = []
 
-    /// Small sets don't get a card (they finish before it could be read).
+    /// Settings → Notifications: file tab cards for any size, from 1 MB (small ones finish before
+    /// they could be read), or none.
     static let cardMinimum: Int64 = 1024 * 1024
 
     var cards: [Card] {
-        running.values
-            .filter { $0.info.state == .running && $0.info.total >= Self.cardMinimum && $0.info.purpose == .normal }
+        let mode = AppModel.shared.settings.string("notifyFileCards")
+        guard mode != "off" else { return [] }
+        let minimum: Int64 = mode == "any" ? 0 : Self.cardMinimum
+        return running.values
+            .filter { $0.info.state == .running && $0.info.total >= minimum && $0.info.purpose == .normal }
             .sorted { ($0.info.startedAt ?? .distantPast) < ($1.info.startedAt ?? .distantPast) }
     }
 
@@ -105,7 +109,7 @@ final class TransferProgress {
 
     /// A system notice "Download finished" — only while Orkestro X is not the front app.
     static func notifyDownloaded(_ what: String, detail: String? = nil) {
-        guard !NSApp.isActive else { return }
+        guard !NSApp.isActive, AppModel.shared.settings.bool("notifyDone") else { return }
         let title = L.t("notify.downloaded")
         let body = detail.map { "\(what). \($0)" } ?? what
         let center = UNUserNotificationCenter.current()
@@ -124,7 +128,8 @@ final class TransferProgress {
         let active = running.values.map(\.info).filter { $0.state == .running && $0.total > 0 }
         let total = active.reduce(Int64(0)) { $0 + $1.total } + clip.values.reduce(Int64(0)) { $0 + $1.total }
         let done = active.reduce(Int64(0)) { $0 + min($1.done, $1.total) } + clip.values.reduce(Int64(0)) { $0 + min($1.done, $1.total) }
-        dock.fraction = total > 0 ? Double(done) / Double(total) : nil
+        // Settings → Notifications can turn the Dock bar off.
+        dock.fraction = total > 0 && AppModel.shared.settings.bool("notifyDock") ? Double(done) / Double(total) : nil
         let tile = NSApp.dockTile
         if dock.fraction != nil {
             if tile.contentView !== dock { tile.contentView = dock }

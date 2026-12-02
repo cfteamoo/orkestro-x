@@ -204,11 +204,27 @@ final class Sessions {
 
     func closeAll() { for id in Array(states.keys) { close(id) } }
 
+    /// A VPN went down (or was disconnected): the open sessions that go through it can't work any
+    /// more, so they end now and say why — over a gone VPN, a connection can take minutes to notice
+    /// by itself (RDP waits for TCP to time out).
+    func vpnDropped(_ name: String) {
+        let nodes = AppModel.shared.nodes
+        for st in states.values where st.status == .ready && Tree.vpn(for: st.node, in: nodes) == name {
+            disconnect(st.id)
+            st.status = .error
+            st.error = L.t("session.vpnDropped", name)
+            st.details = nil
+            Log.shared.warn("session \(st.id.prefix(8)) \(st.node.host): VPN \(name) went down")
+            VpnController.shared.sessionEnded(st.id)
+        }
+    }
+
     /// The session ended by itself (server closed it, network dropped). A drop is told in plain
     /// words — and when the connection's VPN is no longer up, that it was the VPN; the library's
     /// own text goes under it. The VPN is asked before the session lets go of it (which may stop it).
     func ended(_ id: String, error: String?) {
-        guard let st = states[id] else { return }
+        // Already ended and told why (e.g. its VPN went down): the late report changes nothing.
+        guard let st = states[id], st.status != .error, st.status != .closed else { return }
         guard let error else {
             st.status = .closed
             VpnController.shared.sessionEnded(id)

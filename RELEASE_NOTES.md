@@ -1,5 +1,22 @@
 # Orkestro X release notes
 
+## 0.10
+
+- The tab row is the grey of Home; the active tab keeps its blue tint and line. The frosted glass
+  under the tabs is gone, and with it the tabs cut in half in 0.9.
+- The VPN menu drops down under the indicator instead of covering it.
+- When a VPN goes down (or is disconnected), the open sessions that go through it end at once and
+  say "VPN … is off — the connection was lost" (RDP would otherwise wait minutes for TCP).
+- A server that announces the same files again (e.g. when its tab is shown again) no longer makes
+  them download a second time while they are still on the Mac clipboard.
+- New Settings section "Notifications": cards for RDP file copies (any size by default) and for
+  file tabs (from 1 MB), the "download finished" notice, the Dock bar, and up to what size RDP
+  downloads at once (10 MB by default).
+- Settings: "Connection list" is called "Appearance" again, with a palette icon.
+- Menu bar: the empty Format menu is gone and Help is last, after Window.
+- Colour swatches are all round, as in Orkestro: a rainbow for the system colour, a dashed + for
+  your own colour until it is chosen (the macOS Colors window).
+
 ## 0.9
 
 - The tabs are back: in 0.8 the frosted glass of the tab row covered them. The row is now hosted

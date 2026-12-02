@@ -37,16 +37,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The system Help menu (emptied in AppCommands) is hidden, and macOS's Help search goes to a
     /// menu that is not in the menu bar. Called again when SwiftUI rebuilds the menu (language).
     /// Not checked on a Mac.
+    /// Menu bar as in Orkestro: empty menus (the system Format and Help, whose items we removed)
+    /// are hidden, and our Help menu (marked with a zero-width space) goes last, after Window.
+    /// SwiftUI may rebuild the bar, so this runs again whenever an item is added. Not checked on a Mac.
     @MainActor static func hideSystemHelp() {
-        DispatchQueue.main.async {
-            guard let main = NSApp.mainMenu else { return }
-            NSApp.helpMenu = NSMenu(title: "Help")
-            for item in main.items {
-                guard let sub = item.submenu, !item.title.contains("\u{200B}") else { continue }
-                let real = sub.items.filter { !$0.isSeparatorItem && !$0.isHidden }
-                let looksHelp = item.title == "Help" || item.title == "Справка" || item.title == L.t("menu.help")
-                if looksHelp && real.isEmpty { item.isHidden = true }
-            }
+        DispatchQueue.main.async { tidyMenus() }
+        guard menuObserver == nil, let main = NSApp.mainMenu else { return }
+        menuObserver = NotificationCenter.default.addObserver(forName: NSMenu.didAddItemNotification, object: main, queue: .main) { _ in
+            MainActor.assumeIsolated { DispatchQueue.main.async { tidyMenus() } }
+        }
+    }
+
+    @MainActor private static var menuObserver: NSObjectProtocol?
+
+    @MainActor static func tidyMenus() {
+        guard let main = NSApp.mainMenu else { return }
+        NSApp.helpMenu = NSMenu(title: "Help")
+        for (i, item) in main.items.enumerated() where i > 0 {
+            guard let sub = item.submenu, !item.title.contains("\u{200B}") else { continue }
+            let real = sub.items.filter { !$0.isSeparatorItem && !$0.isHidden }
+            if real.isEmpty && !item.isHidden { item.isHidden = true }
+        }
+        if let help = main.items.first(where: { $0.title.contains("\u{200B}") }),
+           let last = main.items.last(where: { !$0.isHidden }), last !== help {
+            main.removeItem(help)
+            main.addItem(help)
         }
     }
 

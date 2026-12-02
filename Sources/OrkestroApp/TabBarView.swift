@@ -148,7 +148,7 @@ struct TabChip: View {
         .padding(.horizontal, 9)
         .frame(height: 26)
         .frame(maxWidth: 200)
-        .background(shape.fill(active ? Color.accentColor.opacity(0.15) : Color(nsColor: .controlBackgroundColor).opacity(hover ? 0.7 : 0.45)))
+        .background(shape.fill(active ? Color.accentColor.opacity(0.15) : Color.primary.opacity(hover ? 0.10 : 0.05)))
         // Active: a 2 pt accent line along the bottom, inside the rounded shape.
         .overlay(alignment: .bottom) {
             if active { Rectangle().fill(Color.accentColor).frame(height: 2) }
@@ -208,39 +208,14 @@ struct TabMenu: View {
     }
 }
 
-/// The tab row inside frosted glass that blurs what is behind the window (as the sidebar does).
-/// The row is hosted inside the glass view, so the glass is always under it, never over it.
-struct GlassTabRow<Content: View>: NSViewRepresentable {
-    let content: Content
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .sidebar
-        v.blendingMode = .behindWindow
-        v.state = .followsWindowActiveState
-        let host = NSHostingView(rootView: content)
-        host.translatesAutoresizingMaskIntoConstraints = false
-        v.addSubview(host)
-        NSLayoutConstraint.activate([
-            host.leadingAnchor.constraint(equalTo: v.leadingAnchor),
-            host.trailingAnchor.constraint(equalTo: v.trailingAnchor),
-            host.topAnchor.constraint(equalTo: v.topAnchor),
-            host.bottomAnchor.constraint(equalTo: v.bottomAnchor),
-        ])
-        return v
-    }
-
-    func updateNSView(_ v: NSVisualEffectView, context: Context) {
-        (v.subviews.first as? NSHostingView<Content>)?.rootView = content
-    }
-}
-
 struct VpnChip: View {
     let name: String
+    @State private var anchor = MenuAnchor.Box()
 
     var body: some View {
-        // A real menu on click: nothing preselected, the item lit blue under the pointer.
-        Button { VpnMenu.show(name) } label: {
+        // A real menu, dropping down under the chip: nothing preselected, the item lit blue
+        // under the pointer.
+        Button { VpnMenu.show(name, under: anchor.view) } label: {
             HStack(spacing: 5) {
                 Circle().fill(Color.green).frame(width: 7, height: 7)
                 Text(name).font(.system(size: 11)).lineLimit(1)
@@ -249,11 +224,26 @@ struct VpnChip: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
+        .background(MenuAnchor(box: anchor))
         .help(L.t("tabs.vpnTitle", name))
     }
 }
 
-/// The system menu under the pointer with "Disconnect …".
+/// An invisible view behind a control, so a menu can drop down from it.
+struct MenuAnchor: NSViewRepresentable {
+    final class Box { weak var view: NSView? }
+    let box: Box
+
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        box.view = v
+        return v
+    }
+
+    func updateNSView(_ v: NSView, context: Context) { box.view = v }
+}
+
+/// The system menu with "Disconnect …", under the chip, its right edge at the chip's.
 @MainActor
 enum VpnMenu {
     final class Action: NSObject {
@@ -262,16 +252,20 @@ enum VpnMenu {
         @objc func fire() { run() }
     }
 
-    static func show(_ name: String) {
+    static func show(_ name: String, under view: NSView?) {
         let menu = NSMenu()
         let action = Action { VpnController.shared.disconnect(name) }
         let item = NSMenuItem(title: L.t("tabs.vpnDisconnect", name), action: #selector(Action.fire), keyEquivalent: "")
         item.target = action
         item.representedObject = action
         menu.addItem(item)
-        var at = NSEvent.mouseLocation
-        at.y -= 6
-        menu.popUp(positioning: nil, at: at, in: nil)
+        guard let v = view, v.window != nil else {
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            return
+        }
+        let x = v.bounds.maxX - menu.size.width
+        let y = v.isFlipped ? v.bounds.maxY + 4 : v.bounds.minY - 4
+        menu.popUp(positioning: nil, at: NSPoint(x: x, y: y), in: v)
     }
 }
 

@@ -66,7 +66,14 @@ public struct Settings: Equatable, Sendable {
         "backupEnabled": true,
         "backupFrequency": "daily",
         "backupKeep": 7,
-        "masterPassword": false
+        "masterPassword": false,
+        // Orkestro X only — Settings → Notifications. Defaults as things worked before, except
+        // RDP copy cards for any size (the owner's choice).
+        "notifyRdpCards": "any",
+        "notifyFileCards": "mb",
+        "notifyDone": true,
+        "notifyDock": true,
+        "rdpAutoDownloadMb": 10
     ]
 
     /// Toolbar buttons added in each toolbar version (appended once to older toolbars).

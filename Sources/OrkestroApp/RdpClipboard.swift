@@ -9,9 +9,10 @@ import SwiftUI
 /// While sessions are connected the Mac clipboard is checked twice a second. What one server
 /// copies goes to the Mac and on to the other sessions, never back to where it came from.
 /// One kind goes to the servers, in this order: files copied in Finder, text, an image.
-/// Files from a server: sets up to 10 MB are downloaded at once into a temporary folder, put
-/// on the Mac clipboard and offered to the other sessions (paste on another server); larger ones
-/// wait for Download on a card. Sets up to 1 MB get no card. Copies also move the Dock bar.
+/// Files from a server: sets up to the size set in Settings → Notifications (10 MB at first) are
+/// downloaded at once into a temporary folder, put on the Mac clipboard and offered to the other
+/// sessions (paste on another server); larger ones wait for Download on a card. Whether copies get
+/// a card at all, and from what size, is set there too. Copies also move the Dock bar.
 /// A password copied in Orkestro X goes only to the session of the active tab, and is taken back
 /// when the Mac clipboard is cleared.
 @MainActor
@@ -19,7 +20,6 @@ import SwiftUI
 final class RdpClipboard {
     static let shared = RdpClipboard()
 
-    static let autoDownloadLimit: Int64 = 10 * 1024 * 1024
     static let quietLimit: Int64 = 1024 * 1024
     static let maxImageBytes = 30 * 1024 * 1024
 
@@ -48,6 +48,12 @@ final class RdpClipboard {
     @ObservationIgnored private var localImage: Data?
     /// Server file sets waiting: session → (label, bytes, quiet).
     @ObservationIgnored private var offers: [String: (label: String, roots: [String], bytes: Int64, quiet: Bool, dir: URL?)] = [:]
+    /// The list each server last announced, while it is being fetched.
+    @ObservationIgnored private var pendingList: [String: String] = [:]
+    /// Per server: the set already downloaded and the Mac clipboard count it was written with.
+    /// The same set announced again while it is still on the clipboard is not fetched twice
+    /// (Windows announces its clipboard again, e.g. when its tab is shown again).
+    @ObservationIgnored private var downloadedSet: [String: (list: String, count: Int)] = [:]
     /// Mac → server: label of the files offered.
     @ObservationIgnored private var localLabel = ""
 
@@ -81,6 +87,8 @@ final class RdpClipboard {
     func sessionGone(_ s: RdpSession) {
         sessions[s.state.id] = nil
         offers[s.state.id] = nil
+        pendingList[s.state.id] = nil
+        downloadedSet[s.state.id] = nil
         clearDock(s.state.id)
         cards.removeAll { $0.id == s.state.id && $0.kind != .error }
         if secretSession == s.state.id { secretSession = nil }
@@ -194,9 +202,26 @@ final class RdpClipboard {
         }
     }
 
+    /// Settings → Notifications: cards for any size, from 1 MB, or none.
+    static func quiet(_ bytes: Int64) -> Bool {
+        switch AppModel.shared.settings.string("notifyRdpCards") {
+        case "off": return true
+        case "mb": return bytes <= quietLimit
+        default: return false
+        }
+    }
+
+    /// Settings → Notifications: sets up to this size are fetched at once (0 = always ask).
+    static var autoLimit: Int64 { Int64(max(0, AppModel.shared.settings.int("rdpAutoDownloadMb"))) * 1024 * 1024 }
+
     func serverFiles(_ list: String, from s: RdpSession) {
         let files = Self.parseFiles(list)
         guard !files.isEmpty else { return }
+        if let d = downloadedSet[s.state.id], d.list == list, d.count == NSPasteboard.general.changeCount {
+            s.send(RdpProtocol.filesDismiss())
+            return
+        }
+        pendingList[s.state.id] = list
         var roots: [String] = []
         var count = 0
         var bytes: Int64 = 0
@@ -209,13 +234,14 @@ final class RdpClipboard {
             }
         }
         let label = roots.count == 1 ? roots[0] : L.t("files.filesCount", count)
-        let quiet = bytes <= Self.quietLimit
+        let quiet = Self.quiet(bytes)
         offers[s.state.id] = (label, roots, bytes, quiet, nil)
-        if bytes <= Self.autoDownloadLimit {
+        if Self.autoLimit > 0 && bytes <= Self.autoLimit {
             download(s.state.id)
         } else {
+            // The Download card shows whatever the card setting: without it the set can't be fetched.
             show(Card(id: s.state.id, kind: .offer, label: label,
-                      detail: L.t("files.bigSet", L.bytes(bytes), L.bytes(Self.autoDownloadLimit))))
+                      detail: Self.autoLimit > 0 ? L.t("files.bigSet", L.bytes(bytes), L.bytes(Self.autoLimit)) : L.bytes(bytes)))
         }
     }
 
@@ -248,8 +274,8 @@ final class RdpClipboard {
     func progress(_ s: RdpSession, upload: Bool, index: Int, count: Int, done: Int64, total: Int64) {
         let id = s.state.id
         let label = upload ? localLabel : (offers[id]?.label ?? "")
-        if total <= Self.quietLimit { return }
         TransferProgress.shared.clipProgress(id + (upload ? ".up" : ".down"), done: done, total: total)
+        if Self.quiet(total) { return }
         if var c = cards.first(where: { $0.id == id }), c.kind == .progress, c.upload == upload {
             c.done = done
             c.total = total
@@ -278,6 +304,7 @@ final class RdpClipboard {
             return
         }
         write { $0.writeObjects(urls.map { $0 as NSURL }) }
+        if let list = pendingList.removeValue(forKey: id) { downloadedSet[id] = (list, NSPasteboard.general.changeCount) }
         let others = live.filter { $0 !== s }
         if !others.isEmpty {
             localLabel = urls.count == 1 ? urls[0].lastPathComponent : L.t("files.filesCount", urls.count)

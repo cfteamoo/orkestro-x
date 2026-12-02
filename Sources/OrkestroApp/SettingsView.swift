@@ -10,11 +10,12 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             GeneralSettings().tabItem { Label(L.t("settings.sections.general"), systemImage: "gearshape") }
-            ListSettings().tabItem { Label(L.t("settings.sections.list"), systemImage: "list.bullet") }
+            ListSettings().tabItem { Label(L.t("settings.sections.appearance"), systemImage: "paintpalette") }
             TerminalSettings().tabItem { Label(L.t("settings.sections.terminal"), systemImage: "apple.terminal") }
             RdpSettings().tabItem { Label(L.t("settings.sections.rdp"), systemImage: "display") }
             FilesSettings().tabItem { Label(L.t("settings.sections.files"), systemImage: "externaldrive.connected.to.line.below") }
             VpnSettings().tabItem { Label(L.t("settings.sections.vpn"), systemImage: "network.badge.shield.half.filled") }
+            NotificationSettings().tabItem { Label(L.t("settings.sections.notifications"), systemImage: "bell") }
             SecuritySettings().tabItem { Label(L.t("settings.sections.security"), systemImage: "lock") }
         }
         .frame(width: 620, height: 560)
@@ -158,34 +159,79 @@ struct ListSettings: View {
     }
 }
 
-/// Palette dots, the system accent, and your own color (the macOS Colors window).
+/// Colour swatches as in Orkestro: round, 18 pt — the system colour (a rainbow), the palette and
+/// your own colour (dashed with + until chosen; a click opens the macOS Colors window). The
+/// chosen one has a grey ring with a small gap.
 struct ColorRow: View {
     let title: String
     @Binding var index: Int
     @Binding var custom: String
+    @State private var panel = ColorPanelLink()
 
     var body: some View {
         LabeledContent(title) {
-            HStack(spacing: 6) {
-                dot(.accentColor, selected: index == -1) { index = -1 }
-                    .help(L.t("settings.systemColor"))
-                ForEach(Palette.colors.indices, id: \.self) { i in
-                    dot(Palette.color(i, custom: ""), selected: index == i) { index = i }
+            HStack(spacing: 7) {
+                swatch(selected: index == -1) {
+                    Circle().fill(AngularGradient(colors: [.red, .orange, .yellow, .green, .blue, .purple, .red], center: .center))
                 }
-                ColorPicker("", selection: Binding(
-                    get: { Color(hex: custom) ?? .gray },
-                    set: { c in custom = c.hexString; index = -2 }), supportsOpacity: false)
-                    .labelsHidden()
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(index == -2 ? Color.primary : .clear, lineWidth: 2))
-                    .help(L.t("settings.customColor"))
+                .onTapGesture { index = -1 }
+                .help(L.t("settings.systemColor"))
+                ForEach(Palette.colors.indices, id: \.self) { i in
+                    swatch(selected: index == i) { Circle().fill(Palette.color(i, custom: "")) }
+                        .onTapGesture { index = i }
+                }
+                swatch(selected: index == -2) {
+                    if let c = Color(hex: custom), !custom.isEmpty {
+                        Circle().fill(c)
+                    } else {
+                        Circle().strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2]))
+                            .overlay(Image(systemName: "plus").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary))
+                    }
+                }
+                .onTapGesture {
+                    if !custom.isEmpty { index = -2 }
+                    panel.open(start: Color(hex: custom) ?? .blue) { hex in
+                        custom = hex
+                        index = -2
+                    }
+                }
+                .help(L.t("settings.customColor"))
             }
         }
     }
 
-    private func dot(_ c: Color, selected: Bool, action: @escaping () -> Void) -> some View {
-        Circle().fill(c).frame(width: 16, height: 16)
-            .overlay(Circle().stroke(Color.primary.opacity(selected ? 0.9 : 0), lineWidth: 2).padding(-3))
-            .onTapGesture(perform: action)
+    private func swatch<S: View>(selected: Bool, @ViewBuilder _ fill: () -> S) -> some View {
+        fill()
+            .frame(width: 18, height: 18)
+            .padding(2)
+            .overlay(Circle().stroke(Color.gray.opacity(selected ? 0.6 : 0), lineWidth: 2))
+            .contentShape(Circle())
+    }
+}
+
+/// The macOS Colors window for one swatch: its changes arrive while you drag, so they are
+/// written once they settle (250 ms).
+@MainActor
+final class ColorPanelLink: NSObject {
+    private var onPick: ((String) -> Void)?
+    private var pending: DispatchWorkItem?
+
+    func open(start: Color, onPick: @escaping (String) -> Void) {
+        self.onPick = onPick
+        let p = NSColorPanel.shared
+        p.showsAlpha = false
+        p.color = NSColor(start)
+        p.setTarget(self)
+        p.setAction(#selector(changed(_:)))
+        p.orderFront(nil)
+    }
+
+    @objc private func changed(_ sender: NSColorPanel) {
+        let hex = Color(nsColor: sender.color).hexString
+        pending?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.onPick?(hex) }
+        pending = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
     }
 }
 
@@ -427,6 +473,44 @@ struct VpnSettings: View {
             Hint(L.t("settings.vpnHint"))
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Cards, the "download finished" notice, the Dock bar and how much RDP downloads at once.
+struct NotificationSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let b = SettingsBindings(model: model)
+        Form {
+            Section {
+                Picker(L.t("notify.rdpCards"), selection: b.string("notifyRdpCards")) { sizes }
+                Hint(L.t("notify.rdpCardsHint"))
+                Picker(L.t("notify.autoDownload"), selection: b.int("rdpAutoDownloadMb")) {
+                    ForEach([1, 10, 50, 100], id: \.self) { mb in
+                        Text(L.t("notify.upTo", L.bytes(Int64(mb) * 1024 * 1024))).tag(mb)
+                    }
+                    Text(L.t("notify.alwaysAsk")).tag(0)
+                }
+                Hint(L.t("notify.autoDownloadHint"))
+            }
+            Section {
+                Picker(L.t("notify.fileCards"), selection: b.string("notifyFileCards")) { sizes }
+                Hint(L.t("notify.fileCardsHint"))
+            }
+            Section {
+                Toggle(L.t("notify.done"), isOn: b.bool("notifyDone"))
+                Hint(L.t("notify.doneHint"))
+                Toggle(L.t("notify.dock"), isOn: b.bool("notifyDock"))
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var sizes: some View {
+        Text(L.t("notify.size.any")).tag("any")
+        Text(L.t("notify.size.mb")).tag("mb")
+        Text(L.t("notify.size.off")).tag("off")
     }
 }
 
