@@ -32,8 +32,6 @@ else
   echo "::warning::actool could not compile AppIcon.icon; the flat .icns is used"
   cat build/icon/log.txt || true
 fi
-# Toolbar icons (Lucide, ISC licence — the licence file goes with them).
-cp -R Resources/Toolbar "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

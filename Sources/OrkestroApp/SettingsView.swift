@@ -269,7 +269,20 @@ struct RdpSettings: View {
                 Hint(L.t("settings.retinaHint"))
                 VStack(alignment: .leading) {
                     LabeledContent(L.t("settings.zoom"), value: "\(s.int("rdpZoom"))%")
-                    Slider(value: b.double("rdpZoom"), in: 50...200, step: 5)
+                    // Symmetric scale: 50 % at the left, 100 % in the middle, 200 % at the right
+                    // (each half doubles), rounded to 5 % — as in Orkestro.
+                    Slider(value: Binding(get: { log2(Double(s.int("rdpZoom")) / 50) / 2 },
+                                          set: { p in b.int("rdpZoom").wrappedValue = min(200, max(50, Int((50 * pow(2, p * 2) / 5).rounded()) * 5)) }),
+                           in: 0...1)
+                    HStack {
+                        Text(L.t("settings.zoomSmaller"))
+                        Spacer()
+                        Text("100%")
+                        Spacer()
+                        Text(L.t("settings.zoomLarger"))
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     Hint(L.t("settings.zoomHint"))
                 }
                 Picker(L.t("settings.resolution"), selection: b.string("rdpResolution")) {

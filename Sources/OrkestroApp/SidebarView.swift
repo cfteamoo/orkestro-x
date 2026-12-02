@@ -81,33 +81,37 @@ struct SidebarToolbar: ToolbarContent {
         }
     }
 
-    /// Orkestro's toolbar icons (Lucide, 1.6 px lines) as template images, 20 pt — drawn in the
-    /// toolbar's own grey. Falls back to the SF Symbol if the file is missing.
+    /// Filled Apple symbols (the owner's choice, like Royal TSX); the pencil, which Apple has
+    /// only as an outline, is drawn filled in the same manner. Template images: the toolbar
+    /// colours them.
     static func image(_ b: String) -> Image {
-        if let url = Bundle.main.url(forResource: lucide(b), withExtension: "pdf", subdirectory: "Toolbar"),
-           let img = NSImage(contentsOf: url) {
-            img.size = NSSize(width: 20, height: 20)
-            img.isTemplate = true
-            return Image(nsImage: img)
-        }
-        return Image(systemName: icon(b))
+        if b == "properties" { return Image(nsImage: filledPencil) }
+        return Image(systemName: icon(b)).symbolVariant(.fill)
     }
 
-    static func lucide(_ b: String) -> String {
-        switch b {
-        case "new-rdp": return "monitor"
-        case "new-ssh": return "square-terminal"
-        case "new-ftp": return "hard-drive"
-        case "new-folder": return "folder"
-        case "properties": return "pencil"
-        case "copy-user": return "user"
-        case "copy-pass": return "key-round"
-        case "delete": return "trash-2"
-        case "sort": return "arrow-down-a-z"
-        case "settings": return "settings"
-        default: return "folder-minus"
+    /// A filled pencil on a 20 pt canvas: body, ferrule and tip, as one template image.
+    static let filledPencil: NSImage = {
+        let img = NSImage(size: NSSize(width: 20, height: 20), flipped: true) { _ in
+            let t = NSAffineTransform()
+            t.translateX(by: 10, yBy: 10)
+            t.rotate(byDegrees: 45)
+            NSColor.black.setFill()
+            // Body with a rounded top, split from the tip by a thin gap.
+            let body = NSBezierPath(roundedRect: NSRect(x: -2.6, y: -9.5, width: 5.2, height: 13.5), xRadius: 1.4, yRadius: 1.4)
+            body.transform(using: t as AffineTransform)
+            body.fill()
+            let tip = NSBezierPath()
+            tip.move(to: NSPoint(x: -2.6, y: 5.2))
+            tip.line(to: NSPoint(x: 2.6, y: 5.2))
+            tip.line(to: NSPoint(x: 0, y: 9.6))
+            tip.close()
+            tip.transform(using: t as AffineTransform)
+            tip.fill()
+            return true
         }
-    }
+        img.isTemplate = true
+        return img
+    }()
 
     static func icon(_ b: String) -> String {
         switch b {

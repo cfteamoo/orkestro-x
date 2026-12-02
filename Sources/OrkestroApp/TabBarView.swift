@@ -63,6 +63,8 @@ struct TabBarView: View {
         }
         // The height of the compact window toolbar: the tabs line up with the window buttons.
         .frame(height: 38)
+        // The same frosted glass as the sidebar (the desktop shows through, blurred).
+        .background(BehindWindowGlass())
         .onChange(of: model.settings.bool("showHome")) { _, show in
             if !show && model.activeTabId == "home", let first = model.tabs.first(where: { $0.kind != .home }) {
                 model.select(tab: first.id)
@@ -148,7 +150,7 @@ struct TabChip: View {
         .padding(.horizontal, 9)
         .frame(height: 26)
         .frame(maxWidth: 200)
-        .background(shape.fill(active ? Color.accentColor.opacity(0.15) : Color.primary.opacity(hover ? 0.10 : 0.05)))
+        .background(shape.fill(active ? Color.accentColor.opacity(0.15) : Color(nsColor: .controlBackgroundColor).opacity(hover ? 0.7 : 0.45)))
         // Active: a 2 pt accent line along the bottom, inside the rounded shape.
         .overlay(alignment: .bottom) {
             if active { Rectangle().fill(Color.accentColor).frame(height: 2) }
@@ -206,6 +208,19 @@ struct TabMenu: View {
         Divider()
         Button(L.t("tabs.close")) { model.close(tab: tab.id) }
     }
+}
+
+/// Frosted glass that blurs what is behind the window, as the sidebar does.
+struct BehindWindowGlass: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .sidebar
+        v.blendingMode = .behindWindow
+        v.state = .followsWindowActiveState
+        return v
+    }
+
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
 }
 
 /// One connected VPN: green dot and name (a plain button — a menu label would drop the colour);

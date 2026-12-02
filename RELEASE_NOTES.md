@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 0.8
+
+- Toolbar icons are filled Apple symbols in the toolbar's dark colour (the pencil, which Apple has
+  only as an outline, is drawn filled); the row stays compact.
+- The tab row is the same frosted glass as the sidebar.
+- RDP picture scale slider: 50 % at the left, 100 % in the middle, 200 % at the right, with labels
+  under it, as in Orkestro.
+
 ## 0.7
 
 - Toolbar icons are Orkestro's own (Lucide, 1.6 px lines, 20 pt) in the toolbar's grey; the row
@@ -9,8 +17,6 @@
 - The VPN indicator next to the tabs shows its green dot again.
 - Home and the "Session ended" view of RDP and file tabs have a light grey background.
 - Hints in the properties run under the whole row, as in Settings.
-
-Toolbar icons: Lucide (ISC licence), see Resources/Toolbar/LICENSE-Lucide.txt.
 
 ## 0.6
 
