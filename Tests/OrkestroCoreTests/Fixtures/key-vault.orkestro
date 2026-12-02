@@ -1,0 +1,87 @@
+{
+  "app": "orkestro",
+  "schema": 2,
+  "kdf": null,
+  "sentinel": {
+    "ct": "Q7fNn72J9ZYxqygY5X2HY64=",
+    "iv": "2cjI8DuIdZqQXQBW",
+    "tag": "enJB0m6HY5WIHzuI83KrCg=="
+  },
+  "nodes": [
+    {
+      "id": "f1",
+      "kind": "folder",
+      "name": "Acme",
+      "parentId": null,
+      "order": 0,
+      "vpn": "Acme VPN",
+      "collapsed": true
+    },
+    {
+      "id": "r1",
+      "kind": "rdp",
+      "name": "DC01",
+      "parentId": "f1",
+      "order": 0,
+      "host": "10.0.0.5",
+      "port": 3389,
+      "username": "admin",
+      "domain": "ACME",
+      "password": {
+        "ct": "SvQRhTzbOXj/qg==",
+        "iv": "edTNhDhQdTmSinWv",
+        "tag": "6z0lE5w6yt5QSQYiLte3+Q=="
+      },
+      "gfx": "noh264",
+      "foreign": {
+        "Color": "red"
+      }
+    },
+    {
+      "id": "s1",
+      "kind": "ssh",
+      "name": "web",
+      "parentId": "f1",
+      "order": 1,
+      "host": "web.acme.test",
+      "port": 2222,
+      "username": "root",
+      "password": null,
+      "futureField": [
+        1,
+        true,
+        "x"
+      ]
+    },
+    {
+      "id": "p1",
+      "kind": "ftp",
+      "name": "files",
+      "parentId": null,
+      "order": 1,
+      "host": "ftp.test",
+      "port": 21,
+      "username": "u",
+      "password": {
+        "ct": "XUfB90B0xHU=",
+        "iv": "NKBq7kCqptUvB6qv",
+        "tag": "Fb3EGum04A+xxOityqWoTw=="
+      },
+      "encryption": "explicit"
+    }
+  ],
+  "settings": {
+    "language": "ru",
+    "theme": "dark",
+    "rdpMods": {
+      "cmd": "win"
+    },
+    "sort": "manual",
+    "someNewSetting": 42
+  },
+  "trust": {
+    "ct": "VGLWWMgPQok8WLdmbclHpuI4XJD32bmr7UWLdQzVYAi9dYwwbJ6TXyGyVkMBP9Hg9tRfqh6QUWzvfciBJh15YOw6SoFXpqTiYOO9oJzvcFxPQ9eO+7Gq8Ky/OUNJshFGx+yMSPzDuiRV/swSJpOOzlQ4RVZFrDVTQ82eEIN+Gn3AF7v5pOE49GoPaA==",
+    "iv": "7NTaO2JKDc9ytBuQ",
+    "tag": "1KXpb8ITD0tPFq0+HdtP8w=="
+  }
+}

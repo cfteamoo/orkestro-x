@@ -1,0 +1,450 @@
+import Foundation
+
+/// Where Orkestro X keeps its files, and where Orkestro keeps its own (for the first-launch copy).
+public struct VaultPaths: Sendable {
+    /// ~/Documents/Orkestro X/Connections.orkestro
+    public var vault: URL
+    /// ~/Documents/Orkestro X/Backups
+    public var backupDir: URL
+    /// ~/Library/Application Support/Orkestro X/vault.key — the key when no master password is set.
+    public var keyFile: URL
+    /// App version that last opened the vault.
+    public var versionFile: URL
+
+    public init(vault: URL, backupDir: URL, keyFile: URL, versionFile: URL) {
+        self.vault = vault
+        self.backupDir = backupDir
+        self.keyFile = keyFile
+        self.versionFile = versionFile
+    }
+
+    public init(documents: URL, support: URL) {
+        self.init(
+            vault: documents.appendingPathComponent("Connections.orkestro"),
+            backupDir: documents.appendingPathComponent("Backups"),
+            keyFile: support.appendingPathComponent("vault.key"),
+            versionFile: support.appendingPathComponent("last-version"))
+    }
+
+    /// Orkestro X's own folders.
+    public static func standard(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> VaultPaths {
+        VaultPaths(
+            documents: home.appendingPathComponent("Documents/Orkestro X"),
+            support: home.appendingPathComponent("Library/Application Support/Orkestro X"))
+    }
+
+    /// The Electron Orkestro's files (read only, for the copy on first launch).
+    public static func orkestro(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> VaultPaths {
+        VaultPaths(
+            documents: home.appendingPathComponent("Documents/Orkestro"),
+            support: home.appendingPathComponent("Library/Application Support/Orkestro"))
+    }
+}
+
+public enum VaultStatus: Equatable, Sendable { case locked, unlocked }
+
+public enum VaultError: Error, Equatable {
+    case wrongPassword
+    case noKey
+    case notOpen
+    case locked
+    case masterNotOn
+    case invalidBackup
+    case io(String)
+
+    public var message: String {
+        switch self {
+        case .wrongPassword: return L.t("vault.wrongMaster")
+        case .noKey: return L.t("vault.noKey")
+        case .notOpen: return L.t("vault.notOpen")
+        case .locked: return L.t("vault.locked")
+        case .masterNotOn: return L.t("vault.masterNotOn")
+        case .invalidBackup: return L.t("vault.damagedObject")
+        case .io(let s): return s
+        }
+    }
+}
+
+public struct BackupInfo: Equatable, Sendable {
+    public enum Kind: String, Sendable { case auto, manual, restore, update }
+    public var name: String
+    public var time: Date
+    public var size: Int64
+    public var kind: Kind
+    public var version: String?
+}
+
+/// Atomic write: a temp file next to the target, flushed to disk, then renamed over it.
+public func writeAtomic(_ data: Data, to url: URL, permissions: Int? = nil) throws {
+    let fm = FileManager.default
+    try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let tmp = url.deletingLastPathComponent()
+        .appendingPathComponent(".\(url.lastPathComponent).\(ProcessInfo.processInfo.processIdentifier).\(UUID().uuidString.prefix(8)).tmp")
+    guard fm.createFile(atPath: tmp.path, contents: nil, attributes: permissions.map { [.posixPermissions: $0] }) else {
+        throw VaultError.io(L.t("vault.writeFailed"))
+    }
+    do {
+        let h = try FileHandle(forWritingTo: tmp)
+        try h.write(contentsOf: data)
+        try h.synchronize()
+        try h.close()
+        if rename(tmp.path, url.path) != 0 { throw VaultError.io(String(cString: strerror(errno))) }
+    } catch {
+        try? fm.removeItem(at: tmp)
+        throw error
+    }
+}
+
+/// The connections file plus its key. Not thread-safe: use from one actor/queue.
+public final class VaultStore {
+    public let paths: VaultPaths
+    public private(set) var file: VaultFile?
+    private var key: Data?
+
+    /// Backups made before a new app version (and before a restore): the last 5 are kept.
+    public static let backupsKept = 5
+
+    public init(paths: VaultPaths) { self.paths = paths }
+
+    public var status: VaultStatus { key == nil ? .locked : .unlocked }
+    public var hasMasterPassword: Bool { file?.kdf != nil }
+    public var exists: Bool { FileManager.default.fileExists(atPath: paths.vault.path) }
+
+    public var nodes: [Node] { file?.nodes ?? [] }
+    public var settings: Settings { file?.settings ?? Settings() }
+
+    /// Open the vault; a missing file is created (no master password). Without a master password
+    /// it unlocks right away with the key file; with one it stays locked until unlock().
+    @discardableResult
+    public func open() throws -> VaultStatus {
+        if !exists {
+            try createNew()
+            return status
+        }
+        let data = try Data(contentsOf: paths.vault)
+        file = try VaultFile.parse(data)
+        key = nil
+        if file!.kdf == nil {
+            guard let k = readKeyFile(), VaultCrypto.checkKey(file!.sentinel, key: k) else { throw VaultError.noKey }
+            key = k
+        }
+        return status
+    }
+
+    public func unlock(password: String) throws {
+        guard let kdf = file?.kdf else { throw VaultError.masterNotOn }
+        let k = try VaultCrypto.deriveKey(password: password, params: kdf)
+        guard VaultCrypto.checkKey(file!.sentinel, key: k) else { throw VaultError.wrongPassword }
+        key = k
+    }
+
+    public func lock() { if file?.kdf != nil { key = nil } }
+
+    private func requireUnlocked() throws {
+        guard file != nil else { throw VaultError.notOpen }
+        guard key != nil else { throw VaultError.locked }
+    }
+
+    public func save(nodes: [Node], settings: Settings? = nil) throws {
+        try requireUnlocked()
+        file!.nodes = nodes
+        if let settings { file!.settings = settings }
+        try write()
+    }
+
+    public func save(settings: Settings) throws {
+        guard file != nil else { throw VaultError.notOpen }
+        file!.settings = settings
+        try write()
+    }
+
+    public func encrypt(_ plaintext: String) throws -> Secret {
+        try requireUnlocked()
+        return try VaultCrypto.encrypt(plaintext, key: key!)
+    }
+
+    public func decrypt(_ secret: Secret) throws -> String {
+        try requireUnlocked()
+        return try VaultCrypto.decrypt(secret, key: key!)
+    }
+
+    // MARK: Trust
+
+    public func trust() -> [TrustEntry] {
+        guard let t = file?.trust, let k = key, let text = try? VaultCrypto.decrypt(t, key: k),
+            let list = try? JSONValue.parse(text).arrayValue
+        else { return [] }
+        return list.compactMap(TrustEntry.init(json:))
+    }
+
+    public func save(trust entries: [TrustEntry]) throws {
+        try requireUnlocked()
+        file!.trust = entries.isEmpty
+            ? nil : try VaultCrypto.encrypt(JSONValue.array(entries.map(\.json)).serialized(pretty: false), key: key!)
+        try write()
+    }
+
+    // MARK: Master password
+
+    /// New key from the password, every secret re-encrypted, key file deleted.
+    public func enableMasterPassword(_ password: String) throws {
+        try requireUnlocked()
+        let kdf = VaultCrypto.KdfParams.new()
+        let newKey = try VaultCrypto.deriveKey(password: password, params: kdf)
+        try rekey(newKey)
+        file!.kdf = kdf
+        file!.settings.masterPassword = true
+        try write()
+        try? FileManager.default.removeItem(at: paths.keyFile)
+    }
+
+    /// Random key in the key file, every secret re-encrypted.
+    public func disableMasterPassword() throws {
+        try requireUnlocked()
+        let newKey = VaultCrypto.newKey()
+        try writeAtomic(Data(newKey.base64EncodedString().utf8), to: paths.keyFile, permissions: 0o600)
+        try rekey(newKey)
+        file!.kdf = nil
+        file!.settings.masterPassword = false
+        try write()
+    }
+
+    private func rekey(_ newKey: Data) throws {
+        let old = key!
+        func re(_ s: Secret) throws -> Secret { try VaultCrypto.encrypt(VaultCrypto.decrypt(s, key: old), key: newKey) }
+        file!.nodes = try file!.nodes.map { n in
+            var n = n
+            if let p = n.password { n.password = try re(p) }
+            if let s = Secret(json: n.raw["passphrase"]) { n.raw["passphrase"] = try re(s).json }
+            return n
+        }
+        if let t = file!.trust { file!.trust = try re(t) }
+        file!.sentinel = try VaultCrypto.makeSentinel(key: newKey)
+        key = newKey
+    }
+
+    // MARK: Files
+
+    private func createNew() throws {
+        let k = VaultCrypto.newKey()
+        try writeAtomic(Data(k.base64EncodedString().utf8), to: paths.keyFile, permissions: 0o600)
+        file = VaultFile(kdf: nil, sentinel: try VaultCrypto.makeSentinel(key: k), nodes: [], settings: Settings(), trust: nil)
+        key = k
+        try write()
+    }
+
+    private func readKeyFile() -> Data? {
+        guard let text = try? String(contentsOf: paths.keyFile, encoding: .utf8) else { return nil }
+        let k = Data(base64Encoded: text.trimmingCharacters(in: .whitespacesAndNewlines))
+        return k?.count == VaultCrypto.keyLength ? k : nil
+    }
+
+    private func write() throws {
+        guard let file else { throw VaultError.notOpen }
+        try writeAtomic(file.serialized(), to: paths.vault)
+    }
+
+    // MARK: Copy from Orkestro (first launch)
+
+    /// Whether the Electron Orkestro has a connections file to copy.
+    public static func orkestroVaultExists(_ source: VaultPaths) -> Bool {
+        FileManager.default.fileExists(atPath: source.vault.path)
+    }
+
+    /// Copy Orkestro's connections into Orkestro X: the file as is (secrets stay encrypted with
+    /// Orkestro's key) plus its key file. A master password stays the same password.
+    /// Only when Orkestro X has no connections yet; Orkestro's files are only read.
+    public func copyFromOrkestro(_ source: VaultPaths) throws {
+        let data = try Data(contentsOf: source.vault)
+        let parsed = try VaultFile.parse(data)
+        if parsed.kdf == nil {
+            guard let text = try? String(contentsOf: source.keyFile, encoding: .utf8),
+                let k = Data(base64Encoded: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+                VaultCrypto.checkKey(parsed.sentinel, key: k)
+            else { throw VaultError.noKey }
+            try writeAtomic(Data(k.base64EncodedString().utf8), to: paths.keyFile, permissions: 0o600)
+        }
+        if exists { _ = try backup(label: "before-copy") }
+        try writeAtomic(parsed.serialized(), to: paths.vault)
+        try open()
+    }
+
+    /// Bring connections from another (unlocked) store into this one: folders matched by name and
+    /// place, connections by name + address (updated), others added. Returns (added, updated).
+    @discardableResult
+    public func merge(from other: VaultStore) throws -> (added: Int, updated: Int) {
+        try requireUnlocked()
+        guard other.status == .unlocked else { throw VaultError.locked }
+        var nodes = file!.nodes
+        var added = 0, updated = 0
+        var idMap: [String: String] = [:]
+        // Parents before children.
+        let ordered = Tree.flattenAll(other.nodes)
+        for src in ordered {
+            let parent = src.parentId.flatMap { idMap[$0] }
+            if src.parentId != nil && parent == nil { continue }
+            var n = src
+            n.parentId = parent
+            if let p = src.password { n.password = try encrypt(try other.decrypt(p)) }
+            if let s = Secret(json: src.raw["passphrase"]) { n.raw["passphrase"] = try encrypt(try other.decrypt(s)).json }
+            if src.isFolder {
+                if let existing = nodes.first(where: { $0.isFolder && $0.parentId == parent && $0.name == src.name }) {
+                    idMap[src.id] = existing.id
+                    continue
+                }
+                n.id = Node.newId()
+                n.order = Tree.nextOrder(nodes, parentId: parent)
+                idMap[src.id] = n.id
+                nodes.append(n)
+                added += 1
+            } else if let i = nodes.firstIndex(where: {
+                !$0.isFolder && $0.kind == src.kind && $0.parentId == parent && $0.name == src.name && $0.host == src.host
+            }) {
+                n.id = nodes[i].id
+                n.order = nodes[i].order
+                nodes[i] = n
+                updated += 1
+            } else {
+                n.id = Node.newId()
+                n.order = Tree.nextOrder(nodes, parentId: parent)
+                nodes.append(n)
+                added += 1
+            }
+        }
+        try save(nodes: nodes)
+        return (added, updated)
+    }
+
+    // MARK: Backups
+
+    static let backupPattern = try! NSRegularExpression(
+        pattern: #"^Connections-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)-(.+)\.orkestro$"#)
+
+    static func stamp(_ date: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        f.timeZone = TimeZone(identifier: "UTC")
+        return f.string(from: date).replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: ".", with: "-")
+    }
+
+    static func stampDate(_ stamp: String) -> Date? {
+        // 2026-11-29T12-00-00-000Z → 2026-11-29T12:00:00.000Z
+        let c = Array(stamp)
+        guard c.count == 24 else { return nil }
+        var s = stamp
+        let idx = { (i: Int) in s.index(s.startIndex, offsetBy: i) }
+        s.replaceSubrange(idx(13)...idx(13), with: ":")
+        s.replaceSubrange(idx(16)...idx(16), with: ":")
+        s.replaceSubrange(idx(19)...idx(19), with: ".")
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: s)
+    }
+
+    /// Copy the file into the backup folder. label: auto | manual | restore | before-<version>.
+    @discardableResult
+    public func backup(label: String, keep: Int = 7) throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: paths.backupDir, withIntermediateDirectories: true)
+        let safe = label.replacingOccurrences(of: #"[^A-Za-z0-9.\-]"#, with: "_", options: .regularExpression)
+        let dest = paths.backupDir.appendingPathComponent("Connections-\(Self.stamp(Date()))-\(safe).orkestro")
+        try writeAtomic(try Data(contentsOf: paths.vault), to: dest)
+        try prune(keep: keep)
+        return dest
+    }
+
+    /// Backups, newest first.
+    public func listBackups() -> [BackupInfo] {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: paths.backupDir.path) else { return [] }
+        var out: [BackupInfo] = []
+        for name in names {
+            let range = NSRange(name.startIndex..., in: name)
+            guard let m = Self.backupPattern.firstMatch(in: name, range: range),
+                let r1 = Range(m.range(at: 1), in: name), let r2 = Range(m.range(at: 2), in: name),
+                let time = Self.stampDate(String(name[r1]))
+            else { continue }
+            let label = String(name[r2])
+            let size = (try? fm.attributesOfItem(atPath: paths.backupDir.appendingPathComponent(name).path)[.size] as? NSNumber)?
+                .int64Value ?? 0
+            var kind = BackupInfo.Kind.manual
+            var version: String?
+            switch label {
+            case "auto": kind = .auto
+            case "manual": kind = .manual
+            case "restore": kind = .restore
+            default:
+                if label.hasPrefix("before-") { kind = .update; version = String(label.dropFirst(7)) }
+            }
+            out.append(BackupInfo(name: name, time: time, size: size, kind: kind, version: version))
+        }
+        return out.sorted { $0.time > $1.time }
+    }
+
+    /// Automatic backup when due: daily / weekly since the newest auto or manual backup, or on
+    /// every launch. Returns the backup, or nil when none was due.
+    @discardableResult
+    public func autoBackupIfDue(frequency: String, keep: Int, now: Date = Date()) throws -> URL? {
+        guard exists else { return nil }
+        if frequency != "launch", let last = listBackups().first(where: { $0.kind == .auto || $0.kind == .manual }) {
+            let day: TimeInterval = 24 * 60 * 60
+            let interval = frequency == "weekly" ? 7 * day : day
+            if now.timeIntervalSince(last.time) < interval { return nil }
+        }
+        return try backup(label: "auto", keep: keep)
+    }
+
+    /// Back up the file before the first launch of a new app version.
+    @discardableResult
+    public func backupIfNewVersion(_ version: String) throws -> URL? {
+        let last = (try? String(contentsOf: paths.versionFile, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var copy: URL?
+        if let last, last != version, exists { copy = try backup(label: "before-\(version)") }
+        try writeAtomic(Data(version.utf8), to: paths.versionFile)
+        return copy
+    }
+
+    /// Restore a backup: the current file is backed up first, then replaced and reopened.
+    @discardableResult
+    public func restoreBackup(_ name: String) throws -> VaultStatus {
+        let range = NSRange(name.startIndex..., in: name)
+        guard Self.backupPattern.firstMatch(in: name, range: range) != nil, !name.contains("/") else {
+            throw VaultError.invalidBackup
+        }
+        let src = paths.backupDir.appendingPathComponent(name)
+        let data = try Data(contentsOf: src)
+        _ = try VaultFile.parse(data)
+        if exists { try backup(label: "restore") }
+        try writeAtomic(data, to: paths.vault)
+        return try open()
+    }
+
+    private func prune(keep: Int) throws {
+        let all = listBackups()
+        let regular = all.filter { $0.kind == .auto || $0.kind == .manual }
+        let special = all.filter { $0.kind == .update || $0.kind == .restore }
+        let drop = Array(regular.dropFirst(max(keep, 1))) + Array(special.dropFirst(Self.backupsKept))
+        for b in drop { try? FileManager.default.removeItem(at: paths.backupDir.appendingPathComponent(b.name)) }
+    }
+}
+
+extension Tree {
+    /// Every node, parents before their children (for copying a tree).
+    public static func flattenAll(_ nodes: [Node]) -> [Node] {
+        var byParent: [String?: [Node]] = [:]
+        let ids = Set(nodes.map(\.id))
+        for n in nodes { byParent[(n.parentId.flatMap { ids.contains($0) ? $0 : nil }), default: []].append(n) }
+        var out: [Node] = []
+        var seen = Set<String>()
+        func walk(_ p: String?) {
+            for n in sort(byParent[p] ?? [], manual: true) where !seen.contains(n.id) {
+                seen.insert(n.id)
+                out.append(n)
+                walk(n.id)
+            }
+        }
+        walk(nil)
+        return out
+    }
+}

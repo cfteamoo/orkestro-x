@@ -1,0 +1,92 @@
+{
+  "app": "orkestro",
+  "schema": 2,
+  "kdf": {
+    "memoryCost": 19456,
+    "timeCost": 2,
+    "parallelism": 1,
+    "salt": "UNYvg0hW8fUn9/6s1dFePQ=="
+  },
+  "sentinel": {
+    "ct": "/3BWKz1LMjIiEmegygULuzw=",
+    "iv": "nsArEfzsst+5DpG/",
+    "tag": "owNNAdA/5zZgoywCzOuhDg=="
+  },
+  "nodes": [
+    {
+      "id": "f1",
+      "kind": "folder",
+      "name": "Acme",
+      "parentId": null,
+      "order": 0,
+      "vpn": "Acme VPN",
+      "collapsed": true
+    },
+    {
+      "id": "r1",
+      "kind": "rdp",
+      "name": "DC01",
+      "parentId": "f1",
+      "order": 0,
+      "host": "10.0.0.5",
+      "port": 3389,
+      "username": "admin",
+      "domain": "ACME",
+      "password": {
+        "ct": "rh43GBcOsM0Khw==",
+        "iv": "876ONOo5ZCjykUdx",
+        "tag": "ON8TcaPfeX2gLzgpch2npA=="
+      },
+      "gfx": "noh264",
+      "foreign": {
+        "Color": "red"
+      }
+    },
+    {
+      "id": "s1",
+      "kind": "ssh",
+      "name": "web",
+      "parentId": "f1",
+      "order": 1,
+      "host": "web.acme.test",
+      "port": 2222,
+      "username": "root",
+      "password": null,
+      "futureField": [
+        1,
+        true,
+        "x"
+      ]
+    },
+    {
+      "id": "p1",
+      "kind": "ftp",
+      "name": "files",
+      "parentId": null,
+      "order": 1,
+      "host": "ftp.test",
+      "port": 21,
+      "username": "u",
+      "password": {
+        "ct": "IIeLHaOU/lM=",
+        "iv": "vJs1qHuKq7FxuyjC",
+        "tag": "aLs/jGMso7aQ6yoyfWwACQ=="
+      },
+      "encryption": "explicit"
+    }
+  ],
+  "settings": {
+    "language": "ru",
+    "theme": "dark",
+    "rdpMods": {
+      "cmd": "win"
+    },
+    "sort": "manual",
+    "someNewSetting": 42
+  },
+  "trust": {
+    "ct": "hBXpUePH6tu3QEWwbHZPqA5tMPTxW+aXeQCzVUUlBwEb82KEnzhi5EQMzp9UquLJ4xiAUNkkSd1eQlK4+hyT0B7NfZiGd+8Juay56oPDzgLiCYu1tlfJhtGGHTA+aSd9Z3FHNFjzp6qZ2mPycXqr6OTm6VaE1tJn6y3y+M5YtjeG7qkqo011slyXoA==",
+    "iv": "67dT+hcz8WljoqD2",
+    "tag": "/1tnrPJDC4V4AJVMkcI/OA=="
+  }
+}

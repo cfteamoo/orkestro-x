@@ -1,0 +1,266 @@
+import Foundation
+import XCTest
+
+@testable import OrkestroCore
+
+func fixture(_ name: String) -> URL {
+    Bundle.module.resourceURL!.appendingPathComponent("Fixtures/\(name)")
+}
+
+func tempDir() -> URL {
+    let u = FileManager.default.temporaryDirectory.appendingPathComponent("orkx-\(UUID().uuidString)")
+    try! FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+    return u
+}
+
+final class JSONTests: XCTestCase {
+    func testRoundTripKeepsTypes() throws {
+        let text = #"{"a":true,"b":1,"c":1.5,"d":"x\n\"y\" ü 😀","e":null,"f":[false,0,{"g":[]}],"h":{}}"#
+        let v = try JSONValue.parse(text)
+        XCTAssertEqual(v["a"], .bool(true))
+        XCTAssertEqual(v["b"], .number(1))
+        XCTAssertEqual(v["b"]?.intValue, 1)
+        XCTAssertEqual(v["c"]?.intValue, nil)
+        XCTAssertEqual(v["d"]?.stringValue, "x\n\"y\" ü 😀")
+        XCTAssertEqual(v["e"], .null)
+        XCTAssertEqual(try JSONValue.parse(v.serialized()), v)
+        XCTAssertEqual(try JSONValue.parse(v.serialized(pretty: false)), v)
+    }
+
+    func testEscapesAndSurrogates() throws {
+        XCTAssertEqual(try JSONValue.parse(#""ü😀\/""#), .string("ü😀/"))
+        XCTAssertThrowsError(try JSONValue.parse("{\"a\":}"))
+        XCTAssertThrowsError(try JSONValue.parse("[1,]"))
+        XCTAssertThrowsError(try JSONValue.parse("01x"))
+        XCTAssertEqual(try JSONValue.parse("-1.5e3"), .number(-1500))
+    }
+}
+
+final class CryptoTests: XCTestCase {
+    func testEncryptDecrypt() throws {
+        let key = VaultCrypto.newKey()
+        let s = try VaultCrypto.encrypt("пароль 🔑", key: key)
+        XCTAssertEqual(try VaultCrypto.decrypt(s, key: key), "пароль 🔑")
+        XCTAssertThrowsError(try VaultCrypto.decrypt(s, key: VaultCrypto.newKey()))
+        XCTAssertTrue(VaultCrypto.checkKey(try VaultCrypto.makeSentinel(key: key), key: key))
+    }
+
+    /// The master-password key matches what Orkestro (@node-rs/argon2) derived.
+    func testArgon2MatchesOrkestro() throws {
+        let file = try VaultFile.parse(Data(contentsOf: fixture("master-vault.orkestro")))
+        let expected = try String(contentsOf: fixture("master-vault.expected-key"), encoding: .utf8)
+        let key = try VaultCrypto.deriveKey(password: "test-master ключ", params: file.kdf!)
+        XCTAssertEqual(key.base64EncodedString(), expected.trimmingCharacters(in: .whitespacesAndNewlines))
+        XCTAssertTrue(VaultCrypto.checkKey(file.sentinel, key: key))
+    }
+}
+
+final class VaultFileTests: XCTestCase {
+    func testParsesOrkestroFileAndKeepsUnknownFields() throws {
+        let file = try VaultFile.parse(Data(contentsOf: fixture("key-vault.orkestro")))
+        XCTAssertNil(file.kdf)
+        XCTAssertEqual(file.nodes.count, 4)
+        let rdp = file.nodes.first { $0.id == "r1" }!
+        XCTAssertEqual(rdp.kind, .rdp)
+        XCTAssertEqual(rdp.host, "10.0.0.5")
+        XCTAssertEqual(rdp.domain, "ACME")
+        XCTAssertEqual(rdp.option("gfx"), "noh264")
+        XCTAssertEqual(rdp.raw["foreign"]?["Color"], .string("red"))
+        let ssh = file.nodes.first { $0.id == "s1" }!
+        XCTAssertEqual(ssh.port, 2222)
+        XCTAssertNil(ssh.password)
+        XCTAssertEqual(ssh.raw["futureField"], .array([1, true, "x"]))
+        // Settings: saved over defaults, nested maps merged.
+        XCTAssertEqual(file.settings.language, .ru)
+        XCTAssertEqual(file.settings.mod(.cmd), .win)
+        XCTAssertEqual(file.settings.mod(.ctrl), .ctrl)
+        XCTAssertTrue(file.settings.sortManual)
+        XCTAssertEqual(file.settings.int("someNewSetting"), 42)
+        XCTAssertEqual(file.settings.int("backupKeep"), 7)
+        // Written back and read again: nothing lost.
+        let again = try VaultFile.parse(file.serialized())
+        XCTAssertEqual(again, file)
+    }
+
+    func testRejectsOtherFiles() {
+        XCTAssertThrowsError(try VaultFile.parse(Data("nope".utf8))) { XCTAssertEqual($0 as? VaultFormatError, .damagedJson) }
+        XCTAssertThrowsError(try VaultFile.parse(Data(#"{"app":"x","schema":1}"#.utf8))) {
+            XCTAssertEqual($0 as? VaultFormatError, .notOrkestro)
+        }
+        XCTAssertThrowsError(try VaultFile.parse(Data(#"{"app":"orkestro","schema":9,"sentinel":{"ct":"","iv":"","tag":""}}"#.utf8))) {
+            XCTAssertEqual($0 as? VaultFormatError, .newerSchema(9))
+        }
+    }
+
+    func testMigrations() throws {
+        let text = """
+            {"app":"orkestro","schema":1,"sentinel":{"ct":"a","iv":"b","tag":"c"},
+             "settings":{"rdpScale":150,"rdpHighDpi":true,"density":"regular","sshCmdKey":"ctrl",
+                         "toolbar":["new-rdp"],"toolbarVersion":1},
+             "nodes":[{"id":"1","kind":"rdp","name":"a","parentId":null,"order":0,"scale":200,"highDpi":"on"},
+                      {"id":"2","kind":"ssh","name":"b","parentId":null,"order":1,"cmdKey":"on"}]}
+            """
+        let f = try VaultFile.parse(Data(text.utf8))
+        XCTAssertEqual(f.settings.int("rdpZoom"), 75)
+        XCTAssertEqual(f.settings.int("listRowHeight"), 28)
+        XCTAssertNil(f.settings.raw["sshCmdKey"])
+        XCTAssertEqual(f.settings.toolbar, ["new-rdp", "properties", "copy-user", "copy-pass", "collapse"])
+        XCTAssertEqual(f.nodes[0].raw["zoom"]?.intValue, 100)
+        XCTAssertNil(f.nodes[0].raw["scale"])
+        XCTAssertNil(f.nodes[1].raw["cmdKey"])
+    }
+}
+
+final class TreeTests: XCTestCase {
+    func node(_ id: String, _ kind: NodeKind, _ name: String, _ parent: String?, _ order: Int) -> Node {
+        Node(id: id, kind: kind, name: name, parentId: parent, order: order)
+    }
+
+    func testSortAndMove() {
+        var nodes = [
+            node("a", .ssh, "srv10", nil, 0), node("b", .ssh, "srv2", nil, 1), node("f", .folder, "Zeta", nil, 2),
+            node("c", .rdp, "inner", "f", 0)
+        ]
+        XCTAssertEqual(Tree.children(nodes, of: nil, manual: false).map(\.id), ["f", "b", "a"])
+        XCTAssertEqual(Tree.children(nodes, of: nil, manual: true).map(\.id), ["a", "b", "f"])
+        nodes = Tree.move(nodes, id: "a", to: "f", before: "c")
+        XCTAssertEqual(Tree.children(nodes, of: "f", manual: true).map(\.id), ["a", "c"])
+        // A folder can't go into itself.
+        XCTAssertEqual(Tree.move(nodes, id: "f", to: "f", before: nil), nodes)
+        XCTAssertEqual(Tree.remove(nodes, id: "f").map(\.id), ["b"])
+    }
+
+    func testFlattenAndExpand() {
+        var f = node("f", .folder, "F", nil, 0)
+        f.collapsed = true
+        let nodes = [f, node("x", .ssh, "x", "f", 0), node("y", .ssh, "y", nil, 1)]
+        XCTAssertEqual(Tree.flatten(nodes, manual: true).map(\.node.id), ["f", "y"])
+        let opened = Tree.expand(nodes, to: "x")!
+        XCTAssertEqual(Tree.flatten(opened, manual: true).map { "\($0.node.id)\($0.depth)" }, ["f0", "x1", "y0"])
+        XCTAssertNil(Tree.expand(opened, to: "x"))
+    }
+
+    func testVpnInheritance() {
+        var f = node("f", .folder, "F", nil, 0)
+        f.vpn = "Corp"
+        var own = node("b", .ssh, "b", "f", 1)
+        own.vpnMode = .custom
+        own.vpn = "Other"
+        var none = node("c", .ssh, "c", "f", 2)
+        none.vpnMode = .none
+        let nodes = [f, node("a", .ssh, "a", "f", 0), own, none]
+        XCTAssertEqual(Tree.vpn(for: nodes[1], in: nodes), "Corp")
+        XCTAssertEqual(Tree.vpn(for: own, in: nodes), "Other")
+        XCTAssertNil(Tree.vpn(for: none, in: nodes))
+        XCTAssertEqual(Tree.companyVpns(nodes), ["Corp", "Other"])
+    }
+}
+
+final class VaultStoreTests: XCTestCase {
+    func testNewVaultAndPasswords() throws {
+        let dir = tempDir()
+        let store = VaultStore(paths: VaultPaths(documents: dir.appendingPathComponent("docs"), support: dir.appendingPathComponent("sup")))
+        XCTAssertEqual(try store.open(), .unlocked)
+        var n = Node(kind: .ssh, name: "s", parentId: nil, order: 0)
+        n.password = try store.encrypt("secret")
+        try store.save(nodes: [n])
+
+        let again = VaultStore(paths: store.paths)
+        XCTAssertEqual(try again.open(), .unlocked)
+        XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "secret")
+
+        try again.enableMasterPassword("m1")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.paths.keyFile.path))
+        let locked = VaultStore(paths: store.paths)
+        XCTAssertEqual(try locked.open(), .locked)
+        XCTAssertThrowsError(try locked.unlock(password: "bad")) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
+        try locked.unlock(password: "m1")
+        XCTAssertEqual(try locked.decrypt(locked.nodes[0].password!), "secret")
+        try locked.disableMasterPassword()
+        let open = VaultStore(paths: store.paths)
+        XCTAssertEqual(try open.open(), .unlocked)
+        XCTAssertEqual(try open.decrypt(open.nodes[0].password!), "secret")
+    }
+
+    func testCopyFromOrkestro() throws {
+        let dir = tempDir()
+        let src = VaultPaths(documents: dir.appendingPathComponent("ork"), support: dir.appendingPathComponent("orksup"))
+        try FileManager.default.createDirectory(at: src.vault.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: src.keyFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: fixture("key-vault.orkestro"), to: src.vault)
+        try FileManager.default.copyItem(at: fixture("key-vault.key"), to: src.keyFile)
+        let before = try Data(contentsOf: src.vault)
+
+        let store = VaultStore(paths: VaultPaths(documents: dir.appendingPathComponent("x"), support: dir.appendingPathComponent("xsup")))
+        XCTAssertTrue(VaultStore.orkestroVaultExists(src))
+        try store.copyFromOrkestro(src)
+        XCTAssertEqual(store.status, .unlocked)
+        XCTAssertEqual(try store.decrypt(store.nodes.first { $0.id == "r1" }!.password!), "P@ss wörd")
+        XCTAssertEqual(store.trust().first?.fingerprint, "SHA256:abc")
+        // Orkestro's file is untouched.
+        XCTAssertEqual(try Data(contentsOf: src.vault), before)
+    }
+
+    func testMergeAddsAndUpdates() throws {
+        let dir = tempDir()
+        let a = VaultStore(paths: VaultPaths(documents: dir.appendingPathComponent("a"), support: dir.appendingPathComponent("as")))
+        let b = VaultStore(paths: VaultPaths(documents: dir.appendingPathComponent("b"), support: dir.appendingPathComponent("bs")))
+        try a.open()
+        try b.open()
+        let f = Node(id: "F", kind: .folder, name: "Acme", parentId: nil, order: 0)
+        var s = Node(id: "S", kind: .ssh, name: "web", parentId: "F", order: 0)
+        s.host = "h"
+        s.password = try b.encrypt("pw")
+        try b.save(nodes: [f, s])
+        XCTAssertEqual(try a.merge(from: b).added, 2)
+        s.port = 2200
+        try b.save(nodes: [f, s])
+        let r = try a.merge(from: b)
+        XCTAssertEqual(r.added, 0)
+        XCTAssertEqual(r.updated, 1)
+        XCTAssertEqual(a.nodes.count, 2)
+        let merged = a.nodes.first { $0.kind == .ssh }!
+        XCTAssertEqual(merged.port, 2200)
+        XCTAssertEqual(try a.decrypt(merged.password!), "pw")
+    }
+
+    func testBackups() throws {
+        let dir = tempDir()
+        let store = VaultStore(paths: VaultPaths(documents: dir.appendingPathComponent("d"), support: dir.appendingPathComponent("s")))
+        try store.open()
+        XCTAssertNotNil(try store.autoBackupIfDue(frequency: "daily", keep: 2))
+        XCTAssertNil(try store.autoBackupIfDue(frequency: "daily", keep: 2))
+        XCTAssertNotNil(try store.autoBackupIfDue(frequency: "daily", keep: 2, now: Date().addingTimeInterval(2 * 86400)))
+        try store.backup(label: "manual", keep: 2)
+        XCTAssertEqual(store.listBackups().filter { $0.kind == .auto || $0.kind == .manual }.count, 2)
+        XCTAssertNil(try store.backupIfNewVersion("0.1"))
+        XCTAssertNotNil(try store.backupIfNewVersion("0.2"))
+        XCTAssertEqual(store.listBackups().first { $0.kind == .update }?.version, "0.2")
+        let name = store.listBackups().last!.name
+        XCTAssertEqual(try store.restoreBackup(name), .unlocked)
+        XCTAssertThrowsError(try store.restoreBackup("../x"))
+    }
+
+    func testStamp() {
+        let d = Date(timeIntervalSince1970: 1_764_000_000.123)
+        let s = VaultStore.stamp(d)
+        XCTAssertEqual(s.count, 24)
+        XCTAssertEqual(VaultStore.stampDate(s)!.timeIntervalSince1970, d.timeIntervalSince1970, accuracy: 0.002)
+    }
+}
+
+final class L10nTests: XCTestCase {
+    func testTablesHaveSameKeys() {
+        XCTAssertEqual(Set(L.en.keys), Set(L.ru.keys))
+    }
+
+    func testTemplatesAndPlural() {
+        L.lang = .ru
+        defer { L.lang = .en }
+        XCTAssertEqual(L.plural(1, "сервер", "сервера", "серверов"), "сервер")
+        XCTAssertEqual(L.plural(3, "сервер", "сервера", "серверов"), "сервера")
+        XCTAssertEqual(L.plural(11, "сервер", "сервера", "серверов"), "серверов")
+        XCTAssertEqual(L.bytes(1536), "1,5 КБ")
+        XCTAssertTrue(L.t("vault.newerSchema", 9).contains("9"))
+    }
+}

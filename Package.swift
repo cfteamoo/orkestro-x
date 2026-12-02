@@ -1,0 +1,61 @@
+// swift-tools-version:6.2
+// Orkestro X — native macOS connection manager (RDP / SSH / SFTP / FTP).
+//
+// OrkestroCore has no AppKit and builds on Linux, so its tests run on GitHub's Linux runners.
+// OrkestroApp is the macOS app itself (AppKit + SwiftUI).
+
+import PackageDescription
+
+let package = Package(
+    name: "OrkestroX",
+    platforms: [.macOS(.v26)],
+    products: [
+        .executable(name: "OrkestroX", targets: ["OrkestroApp"])
+    ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-crypto.git", "3.12.3" ..< "4.0.0"),
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", from: "1.5.0")
+    ],
+    targets: [
+        // Argon2 reference implementation (CC0 / Apache-2.0), used for the master password.
+        .target(
+            name: "CArgon2",
+            path: "Sources/CArgon2",
+            exclude: ["LICENSE"],
+            cSettings: [.define("ARGON2_NO_THREADS")]
+        ),
+        // libssh2 from Homebrew (macOS) or libssh2-1-dev (Linux tests).
+        .systemLibrary(
+            name: "CLibSSH2",
+            path: "Sources/CLibSSH2",
+            pkgConfig: "libssh2",
+            providers: [.brew(["libssh2"]), .apt(["libssh2-1-dev"])]
+        ),
+        .target(
+            name: "OrkestroCore",
+            dependencies: [
+                "CArgon2",
+                "CLibSSH2",
+                .product(name: "Crypto", package: "swift-crypto")
+            ],
+            path: "Sources/OrkestroCore",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .executableTarget(
+            name: "OrkestroApp",
+            dependencies: [
+                "OrkestroCore",
+                .product(name: "SwiftTerm", package: "SwiftTerm", condition: .when(platforms: [.macOS]))
+            ],
+            path: "Sources/OrkestroApp",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "OrkestroCoreTests",
+            dependencies: ["OrkestroCore"],
+            path: "Tests/OrkestroCoreTests",
+            resources: [.copy("Fixtures")],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        )
+    ]
+)

@@ -1,0 +1,140 @@
+import Foundation
+
+/// App settings: Orkestro's settings object (same keys, same defaults) with typed accessors.
+/// Unknown keys are kept and written back.
+public struct Settings: Equatable, Sendable {
+    public var raw: [String: JSONValue]
+
+    /// Orkestro 1.23 DEFAULT_SETTINGS, key for key. New settings default to how things worked before.
+    public static let defaults: [String: JSONValue] = [
+        "language": "en",
+        "theme": "system",
+        "iconColor": -1,
+        "iconCustomColor": "",
+        "iconWeight": "regular",
+        "sort": "az",
+        "density": "compact",
+        "contrast": "high",
+        "listFontSize": 13,
+        "listFontWeight": "regular",
+        "listLetterSpacing": "normal",
+        "listRowHeight": 24,
+        "listTextRendering": "macos",
+        "listIconSize": 18,
+        "iconColorMode": "single",
+        "typeColors": ["folder": 0, "rdp": 4, "ssh": 6, "ftp": 1],
+        "typeCustomColors": ["folder": "", "rdp": "", "ssh": "", "ftp": ""],
+        "toolbarSize": "small",
+        "toolbarLabels": false,
+        "toolbar": ["new-rdp", "new-ssh", "new-folder", "properties", "copy-user", "copy-pass", "settings", "collapse"],
+        "toolbarVersion": 3,
+        "sidebarWidth": 280,
+        "showHome": true,
+        "filesDownloadMode": "downloads",
+        "filesDownloadDir": "",
+        "filesConflict": "replace",
+        "filesDoubleClick": "auto",
+        "filesEditor": "",
+        "filesShowHidden": false,
+        "filesParallel": 1,
+        "ftpDefaultProtocol": "explicit",
+        "terminalTheme": "app",
+        "sshFontSize": 13,
+        "sshScrollback": 10000,
+        "sshOptionMeta": false,
+        "sshHostKeyCheck": false,
+        "ftpsCertCheck": false,
+        "rdpGfx": "auto",
+        "rdpPerf": ["font": true, "comp": true, "themes": true, "wallpaper": true, "menuanim": true, "fulldrag": true],
+        "rdpMods": ["shift": "shift", "ctrl": "ctrl", "alt": "alt", "cmd": "ctrl"],
+        "rdpHighDpi": false,
+        "rdpZoom": 100,
+        "rdpResolution": "window",
+        "rdpColorDepth": 32,
+        "rdpClipboard": true,
+        "rdpSound": "local",
+        "rdpNla": true,
+        "rdpCertCheck": false,
+        "rdpInput": "keys",
+        "scrollSpeed": "normal",
+        "vpnDisconnectAfterLast": true,
+        "vpnDisconnectOnQuit": true,
+        "vpnShowInTabBar": true,
+        "vpnSwitchOthers": true,
+        "vpnAskSwitch": true,
+        "checkUpdates": true,
+        "backupEnabled": true,
+        "backupFrequency": "daily",
+        "backupKeep": 7,
+        "masterPassword": false
+    ]
+
+    /// Toolbar buttons added in each toolbar version (appended once to older toolbars).
+    public static let toolbarAdded: [Int: [String]] = [2: ["properties", "copy-user", "copy-pass"], 3: ["collapse"]]
+    public static let toolbarVersion = 3
+    public static let allToolbarButtons = [
+        "new-rdp", "new-ssh", "new-ftp", "new-folder", "properties", "copy-user", "copy-pass", "delete", "sort",
+        "settings", "collapse"
+    ]
+
+    public init(raw: [String: JSONValue] = Settings.defaults) { self.raw = raw }
+
+    /// Saved settings over the defaults; nested maps are merged key by key.
+    public static func merged(_ saved: [String: JSONValue]) -> Settings {
+        var out = defaults
+        for (k, v) in saved { out[k] = v }
+        for key in ["rdpPerf", "rdpMods", "typeColors", "typeCustomColors"] {
+            var m = defaults[key]?.objectValue ?? [:]
+            for (k, v) in saved[key]?.objectValue ?? [:] { m[k] = v }
+            out[key] = .object(m)
+        }
+        return Settings(raw: out)
+    }
+
+    public subscript(key: String) -> JSONValue? {
+        get { raw[key] ?? Settings.defaults[key] }
+        set { raw[key] = newValue }
+    }
+
+    public func string(_ key: String) -> String { self[key]?.stringValue ?? Settings.defaults[key]?.stringValue ?? "" }
+    public func int(_ key: String) -> Int { self[key]?.intValue ?? Settings.defaults[key]?.intValue ?? 0 }
+    public func bool(_ key: String) -> Bool { self[key]?.boolValue ?? Settings.defaults[key]?.boolValue ?? false }
+    public mutating func set(_ key: String, _ v: String) { raw[key] = .string(v) }
+    public mutating func set(_ key: String, _ v: Int) { raw[key] = .number(Double(v)) }
+    public mutating func set(_ key: String, _ v: Bool) { raw[key] = .bool(v) }
+
+    public func enumValue<E: RawRepresentable>(_ key: String, _ fallback: E) -> E where E.RawValue == String {
+        E(rawValue: string(key)) ?? fallback
+    }
+
+    // MARK: Frequently used
+
+    public var language: Lang {
+        get { Lang(rawValue: string("language")) ?? .en }
+        set { set("language", newValue.rawValue) }
+    }
+    public var sortManual: Bool { string("sort") == "manual" }
+    public var masterPassword: Bool {
+        get { bool("masterPassword") }
+        set { set("masterPassword", newValue) }
+    }
+    public var toolbar: [String] {
+        get { (self["toolbar"]?.arrayValue ?? []).compactMap { $0.stringValue } }
+        set { raw["toolbar"] = .array(newValue.map { .string($0) }) }
+    }
+
+    public func perf(_ k: PerfKey) -> Bool { self["rdpPerf"]?[k.rawValue]?.boolValue ?? true }
+    public func mod(_ k: ModKey) -> ModTarget {
+        ModTarget(rawValue: self["rdpMods"]?[k.rawValue]?.stringValue ?? "") ?? (k == .cmd ? .ctrl : ModTarget(rawValue: k.rawValue)!)
+    }
+    public func typeColor(_ k: NodeKind) -> Int { self["typeColors"]?[k.rawValue]?.intValue ?? 0 }
+    public func typeCustomColor(_ k: NodeKind) -> String { self["typeCustomColors"]?[k.rawValue]?.stringValue ?? "" }
+
+    public mutating func setNested(_ key: String, _ sub: String, _ value: JSONValue) {
+        var m = self[key]?.objectValue ?? [:]
+        m[sub] = value
+        raw[key] = .object(m)
+    }
+
+    public var json: JSONValue { .object(raw) }
+}

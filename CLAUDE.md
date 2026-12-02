@@ -1,0 +1,34 @@
+# Orkestro X project rules
+
+Orkestro X is the native macOS (Swift, AppKit + SwiftUI) version of Orkestro
+(`cfteamoo/orkestro`, Electron). Both apps live side by side; Orkestro keeps working.
+The spec is Orkestro's behaviour: `docs/FEATURES.md` lists every feature that 1.0 must have.
+
+- Talk to the owner in **Russian**. Everything on GitHub — commit messages, release notes,
+  README, docs, code comments and test names — is in **English**.
+- The UI has two languages: **English (default)** and Russian. Every UI string lives in
+  `Sources/OrkestroCore/L10n/Strings+en.swift` and `Strings+ru.swift` under the same key
+  (`tools/addstrings.py key 'English' 'Русский'` adds to both). No UI text hard-coded in views.
+- Without the owner's explicit "делай" — no code, commits, pushes or builds. A list of planned work
+  is not a go-ahead. If a message looks like a go-ahead but has no "делай", ask first.
+- Never enter passwords or credentials.
+- Claude has no Mac. `OrkestroCore` (no AppKit) builds and is tested on Linux (`swift test`, also in
+  the Tests workflow). The app target builds only on macOS (Release workflow). Anything that depends
+  on macOS window behaviour (drag areas, focus, menus, keys, system windows) is marked
+  "not checked on a Mac" until the owner confirms it.
+- Versions: 0.1, 0.2 … (after 0.9 comes 0.10) are pre-releases while the app catches up with
+  Orkestro; **1.0** = everything in `docs/FEATURES.md` works and the owner has checked it; then
+  1.1, 1.2 … The version is in `VERSION` (`0.N.0` → release `v0.N`). Each .dmg build bumps it by 0.1.
+  A release is a push to `main` with a new version; the workflow creates the tag. A build that
+  fails doesn't use a number. If an older Release run is still waiting for a Mac, cancel it before
+  pushing a new version.
+- Update `RELEASE_NOTES.md` before a release (its first section becomes the release text).
+- Minimum macOS: 26. Apple Silicon only.
+- Data: `~/Documents/Orkestro X/Connections.orkestro` (Orkestro's format, schema 2) and the key in
+  `~/Library/Application Support/Orkestro X/vault.key`. Orkestro's own files are only read (copy on
+  first launch). Bundle id `com.cfteamoo.orkestro.native` — never change it.
+- RDP uses Orkestro's helper (`native/rdp-helper`, C on FreeRDP 3, the owner's own code) as a
+  separate process with the same protocol.
+- New settings default to how things look "out of the box". Our own code only: nothing copied
+  from Conduit.
+- Small change: run only the affected tests. Large change: the whole suite before a build.

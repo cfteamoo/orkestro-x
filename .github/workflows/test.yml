@@ -1,0 +1,22 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    # OrkestroCore has no AppKit: it builds and its tests run on Linux (free, no queue).
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    steps:
+      - uses: actions/checkout@v6
+      - name: System libraries
+        run: apt-get update -qq && apt-get install -y -qq libssh2-1-dev pkg-config openssh-server >/dev/null
+      - name: Build core
+        run: swift build --target OrkestroCore
+      - name: Tests
+        run: swift test --parallel
