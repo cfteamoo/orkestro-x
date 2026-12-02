@@ -361,34 +361,42 @@ final class FilesSession {
     func runPrompt() {
         guard var p = prompt, let engine, let dir = path else { return }
         let v = p.value.trimmingCharacters(in: .whitespaces)
+        // Checked here, before anything goes to the server.
+        var mode: UInt?
+        if p.kind == .chmod {
+            mode = RemoteFiles.parseOctal(v)
+            if mode == nil {
+                p.error = L.t("fileTab.permsInvalid")
+                prompt = p
+                return
+            }
+        } else if !RemoteFiles.validName(v) {
+            p.error = L.t("fileTab.invalidName")
+            prompt = p
+            return
+        }
+        let kind = p.kind
+        let target = p.entry.map(full)
+        let asked = p
+        let newMode = mode
         Task {
             do {
-                switch p.kind {
+                switch kind {
                 case .chmod:
-                    guard let mode = RemoteFiles.parseOctal(v) else {
-                        p.error = L.t("fileTab.permsInvalid")
-                        prompt = p
-                        return
-                    }
-                    try await engine.chmod(full(p.entry!), mode: mode)
-                case .mkdir, .rename:
-                    guard RemoteFiles.validName(v) else {
-                        p.error = L.t("fileTab.invalidName")
-                        prompt = p
-                        return
-                    }
-                    if p.kind == .mkdir {
-                        try await engine.mkdir(RemotePath.join(dir, v))
-                    } else {
-                        try await engine.rename(full(p.entry!), to: RemotePath.join(dir, v))
-                    }
+                    if let target, let newMode { try await engine.chmod(target, mode: newMode) }
+                case .mkdir:
+                    try await engine.mkdir(RemotePath.join(dir, v))
+                    selection = [v]
+                case .rename:
+                    if let target { try await engine.rename(target, to: RemotePath.join(dir, v)) }
                     selection = [v]
                 }
                 prompt = nil
                 await load(dir, keepSelection: true)
             } catch {
-                p.error = L.t("fileTab.error", error.filesMessage)
-                prompt = p
+                var shown = asked
+                shown.error = L.t("fileTab.error", error.filesMessage)
+                prompt = shown
             }
         }
     }
