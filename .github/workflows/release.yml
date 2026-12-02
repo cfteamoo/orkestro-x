@@ -1,0 +1,86 @@
+# Builds Orkestro X on macOS for every push to main (only the newest push waits for a machine).
+# Publishes a release only when VERSION is new and RELEASE_NOTES.md has a section for it;
+# otherwise the build is a compile check and the .dmg is kept as a workflow artifact.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      publish: ${{ steps.v.outputs.publish }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="$(tr -d '[:space:]' < VERSION)"
+          SHORT="${V%.0}"
+          TAG="v$SHORT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          case "$SHORT" in 0.*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG exists: build only"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif grep -q "^## $SHORT\b" RELEASE_NOTES.md 2>/dev/null; then
+            echo "New version $TAG with release notes: build and publish"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No release notes for $SHORT yet: build only (compile check)"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Xcode 26
+        run: |
+          X="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          echo "Using $X"
+          sudo xcode-select -s "$X"
+          swift --version
+
+      - name: Libraries
+        run: brew install libssh2
+
+      - name: Build app and .dmg
+        run: |
+          export PKG_CONFIG_PATH="$(brew --prefix libssh2)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          bash scripts/build-app.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orkestro-x-dmg
+          path: dist/*.dmg
+          retention-days: 7
+
+      - name: Publish release
+        if: needs.check.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          awk '/^## /{n++} n==1' RELEASE_NOTES.md > notes.md
+          PRE=""
+          [ "${{ needs.check.outputs.prerelease }}" = "true" ] && PRE="--prerelease"
+          gh release create "$TAG" dist/*.dmg $PRE \
+            --target "$GITHUB_SHA" \
+            --title "Orkestro X ${TAG#v}" \
+            --notes-file notes.md

@@ -1,0 +1,42 @@
+# Keeps the release build in GitHub's queue while macOS machines are short.
+# GitHub drops a queued macOS job after ~15 minutes when no machine is free ("The job was not
+# acquired by Runner…"). This starts the newest Release run's build again when that happened —
+# right after the run ends, and every 15 minutes as a safety net (a rerun started with this
+# workflow's token may not raise the completion event again). Runs on Linux, which is free for a
+# public repository. A build cancelled by hand, a failed step or a run that is not the newest on
+# main is left alone.
+name: Retry release build
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency: retry-release
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun a build that never got a machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          run=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | select(.status == "completed") | .id')
+          if [ -z "$run" ]; then echo "The newest Release run is still going (or none): nothing to do"; exit 0; fi
+          build=$(gh api "repos/$REPO/actions/runs/$run/jobs" --jq '.jobs[] | select(.name == "build") | "\(.id) \(.conclusion) \(.steps | length)"')
+          echo "Release run $run, build job: ${build:-none}"
+          read -r job conclusion steps <<< "$build"
+          if [ "$conclusion" != "cancelled" ] || [ "$steps" != "0" ]; then echo "Not a build without a machine: nothing to do"; exit 0; fi
+          if ! gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q "not acquired"; then
+            echo "Cancelled for another reason (by hand?): not retrying"; exit 0
+          fi
+          echo "No macOS machine was free: starting the build again"
+          gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs"

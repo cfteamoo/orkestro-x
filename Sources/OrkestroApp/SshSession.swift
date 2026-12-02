@@ -1,0 +1,207 @@
+#if os(macOS)
+import AppKit
+import OrkestroCore
+import SwiftTerm
+import SwiftUI
+
+/// An SSH terminal session: libssh2 shell ↔ SwiftTerm view.
+@MainActor
+final class SshSession: NSObject, TerminalViewDelegate {
+    let state: SessionState
+    let terminal: TerminalView
+    private var conn: SshConnection?
+    private var shell: SshShell?
+    private(set) var cols = 80
+    private(set) var rows = 24
+    /// Text after a disconnect: shown in a bar, the screen stays.
+    var endedBar = false
+
+    init(state: SessionState) {
+        self.state = state
+        terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 500), font: nil)
+        super.init()
+        terminal.terminalDelegate = self
+        applySettings()
+    }
+
+    func applySettings() {
+        let s = AppModel.shared.settings
+        terminal.font = NSFont.monospacedSystemFont(ofSize: CGFloat(s.int("sshFontSize")), weight: .regular)
+        terminal.optionAsMetaKey = s.bool("sshOptionMeta")
+        terminal.getTerminal().options.scrollback = s.int("sshScrollback")
+        let theme = state.node.option("termTheme") ?? s.string("terminalTheme")
+        let dark: Bool
+        switch theme {
+        case "dark": dark = true
+        case "light": dark = false
+        default:
+            let appTheme = s.string("theme")
+            dark = appTheme == "dark" || (appTheme == "system" && NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+        }
+        terminal.nativeBackgroundColor = dark ? NSColor(white: 0.11, alpha: 1) : .white
+        terminal.nativeForegroundColor = dark ? NSColor(white: 0.9, alpha: 1) : NSColor(white: 0.1, alpha: 1)
+        terminal.caretColor = .systemBlue
+    }
+
+    func connect(_ creds: Credentials, quickFail: Bool) async throws {
+        close()
+        let n = state.node
+        let c = SshConnection(label: "ssh-\(state.id.prefix(8))")
+        conn = c
+        let timeout: TimeInterval = quickFail ? 8 : 15
+        let key: HostKey? = try await onQueue(c) {
+            try c.connect(host: n.host, port: n.port, timeout: timeout, password: creds.password)
+            return c.hostKey
+        }
+        if let key {
+            let entry = TrustEntry(kind: .ssh, host: n.host, port: n.port, fingerprint: key.fingerprint, keyType: key.type,
+                                   savedAt: ISO8601DateFormatter().string(from: Date()))
+            let on = n.onOff("hostKeyCheck") ?? AppModel.shared.settings.bool("sshHostKeyCheck")
+            guard await Sessions.shared.checkTrust(entry, enabled: on) else { throw SshError.hostKeyRejected }
+        }
+        let (cols, rows) = (self.cols, self.rows)
+        let sh = SshShell(conn: c)
+        try await onQueue(c) {
+            try c.authenticate(user: creds.user, password: creds.password)
+            try sh.open(cols: cols, rows: rows)
+        }
+        shell = sh
+        let tid = state.id
+        sh.onData = { [weak self] data in
+            let bytes = [UInt8](data)
+            DispatchQueue.main.async { self?.terminal.feed(byteArray: bytes[...]) }
+        }
+        sh.onClose = { reason in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    Sessions.shared.ended(tid, error: reason.flatMap { $0.isEmpty ? nil : $0 })
+                }
+            }
+        }
+        if endedBar { terminal.feed(text: "\r\n" + L.t("session.reconnectedLine") + "\r\n") }
+        endedBar = false
+        c.queue.async { sh.run() }
+        Log.shared.info("ssh \(n.host):\(n.port) session \(tid.prefix(8)) connected")
+    }
+
+    private func onQueue<T: Sendable>(_ c: SshConnection, _ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { cont in
+            c.queue.async {
+                do { cont.resume(returning: try work()) } catch let e as SshError {
+                    cont.resume(throwing: ConnectError(message: e.message, noAnswer: e.noAnswer))
+                } catch { cont.resume(throwing: error) }
+            }
+        }
+    }
+
+    func close() {
+        shell?.stop()
+        if let c = conn { c.queue.async { c.closeNow() } }
+        shell = nil
+        conn = nil
+    }
+
+    // MARK: TerminalViewDelegate
+
+    nonisolated func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+        MainActor.assumeIsolated {
+            cols = newCols
+            rows = newRows
+            shell?.resize(cols: newCols, rows: newRows)
+        }
+    }
+
+    nonisolated func setTerminalTitle(source: TerminalView, title: String) {}
+    nonisolated func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {
+        MainActor.assumeIsolated { cwd = directory }
+    }
+
+    nonisolated func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        MainActor.assumeIsolated { shell?.write(Data(data)) }
+    }
+
+    nonisolated func scrolled(source: TerminalView, position: Double) {}
+
+    nonisolated func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+        if let u = URL(string: link), ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
+            DispatchQueue.main.async { NSWorkspace.shared.open(u) }
+        }
+    }
+
+    nonisolated func bell(source: TerminalView) { NSSound.beep() }
+
+    nonisolated func clipboardCopy(source: TerminalView, content: Data) {
+        let s = String(decoding: content, as: UTF8.self)
+        DispatchQueue.main.async {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(s, forType: .string)
+        }
+    }
+
+    nonisolated func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
+    nonisolated func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+
+    /// The shell's current folder when it reports it (OSC 7), for "Open SFTP" here.
+    var cwd: String?
+}
+
+/// The terminal tab: the terminal view, or the connecting / ended screen over it.
+struct TerminalTab: View {
+    @Environment(AppModel.self) private var model
+    let tabId: String
+
+    var body: some View {
+        let st = Sessions.shared.state(tabId)
+        ZStack(alignment: .bottom) {
+            if let s = Sessions.shared.ssh[tabId] {
+                TerminalHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
+                    .padding(6)
+                    .background(Color(nsColor: s.terminal.nativeBackgroundColor))
+            }
+            if let st {
+                if st.status == .connecting || (st.status == .error && Sessions.shared.ssh[tabId] == nil) {
+                    ConnectingOverlay(state: st)
+                } else if st.status == .closed || st.status == .error {
+                    EndedBar(state: st)
+                }
+            }
+        }
+        .onChange(of: model.settings) { Sessions.shared.ssh[tabId]?.applySettings() }
+    }
+}
+
+struct TerminalHost: NSViewRepresentable {
+    let session: SshSession
+    let focusRequest: Int
+
+    func makeNSView(context: Context) -> TerminalView { session.terminal }
+
+    func updateNSView(_ v: TerminalView, context: Context) {
+        guard focusRequest >= 0 else { return }
+        DispatchQueue.main.async {
+            if v.window?.attachedSheet == nil { v.window?.makeFirstResponder(v) }
+        }
+    }
+}
+
+/// After a disconnect: the screen stays, a bar offers Reconnect.
+struct EndedBar: View {
+    let state: SessionState
+
+    var body: some View {
+        HStack {
+            Image(systemName: state.status == .error ? "exclamationmark.triangle" : "bolt.horizontal.circle")
+            Text(state.error ?? L.t("session.ended")).lineLimit(2)
+            Spacer()
+            Button(L.t("session.reconnect")) {
+                Sessions.shared.ssh[state.id]?.endedBar = true
+                Sessions.shared.reconnect(state.id)
+            }
+            .keyboardShortcut(.defaultAction)
+            Button(L.t("session.close")) { AppModel.shared.close(tab: state.id) }
+        }
+        .padding(10)
+        .background(.regularMaterial)
+    }
+}
+#endif

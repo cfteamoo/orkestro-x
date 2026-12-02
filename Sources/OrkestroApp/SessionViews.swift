@@ -1,0 +1,145 @@
+#if os(macOS)
+import AppKit
+import OrkestroCore
+import SwiftUI
+
+/// Connecting screen shared by RDP, SSH and files: VPN step, server step, then the error.
+struct ConnectingOverlay: View {
+    let state: SessionState
+    @State private var showDetails = false
+
+    var body: some View {
+        let vpnStep = VpnController.shared.steps[state.id]
+        VStack(spacing: 14) {
+            Text(L.t("session.connectingTo", state.node.name)).font(.title3.weight(.semibold))
+            VStack(alignment: .leading, spacing: 8) {
+                if let v = vpnStep {
+                    step(L.t("session.vpnStep", v.name), done: v.done, active: !v.done && state.status == .connecting)
+                }
+                if state.serverStep || state.status == .error {
+                    let host = state.node.host.isEmpty ? L.t("session.theServer") : state.node.host
+                    step(state.retrying ? L.t("session.serverRetry", host) : L.t("session.serverStep", host),
+                         done: state.status == .ready, active: state.status == .connecting)
+                }
+            }
+            if state.status == .error {
+                Text(state.error ?? L.t("session.failed"))
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+                    .textSelection(.enabled)
+                HStack {
+                    Button(L.t("session.reconnect")) { Sessions.shared.reconnect(state.id) }
+                        .keyboardShortcut(.defaultAction)
+                    Button(L.t("session.close")) { AppModel.shared.close(tab: state.id) }
+                }
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .padding(30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func step(_ text: String, done: Bool, active: Bool) -> some View {
+        HStack(spacing: 8) {
+            Group {
+                if done {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                } else if active {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+                }
+            }
+            .frame(width: 16)
+            Text(text)
+        }
+    }
+}
+
+/// Username / password / domain asked once for a tab; not saved.
+struct CredentialSheet: View {
+    @Environment(AppModel.self) private var model
+    let ask: CredentialAsk
+    @State private var user = ""
+    @State private var password = ""
+    @State private var domain = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(ask.name).font(.headline)
+            Form {
+                TextField(L.t("prompt.username"), text: $user)
+                SecureField(L.t("prompt.password"), text: $password)
+                if ask.kind == .rdp { TextField(L.t("prompt.domain"), text: $domain) }
+            }
+            Text(L.t("prompt.note")).font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button(L.t("common.cancel")) { finish(nil) }.keyboardShortcut(.cancelAction)
+                Button(L.t("prompt.connect")) { finish((user, password, domain)) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(user.isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+        .onAppear {
+            user = ask.username
+            domain = ask.domain
+        }
+    }
+
+    private func finish(_ v: (String, String, String)?) {
+        model.credentialAsk = nil
+        ask.continuation.resume(returning: v.map { (user: $0.0, password: $0.1, domain: $0.2) })
+    }
+}
+
+/// A new or changed server certificate / key.
+struct TrustSheet: View {
+    @Environment(AppModel.self) private var model
+    let ask: TrustAsk
+
+    var body: some View {
+        let e = ask.entry
+        let tls = e.kind == .tls
+        VStack(alignment: .leading, spacing: 10) {
+            Label(ask.changed ? L.t(tls ? "trust.changedCert" : "trust.changedKey") : L.t(tls ? "trust.newCert" : "trust.newKey"),
+                  systemImage: ask.changed ? "exclamationmark.triangle.fill" : "questionmark.circle")
+                .font(.headline)
+                .foregroundStyle(ask.changed ? .orange : .primary)
+            Text(ask.changed ? (tls ? L.t("trust.certRenewed") : L.t("trust.keyChanged")) : (tls ? L.t("trust.untrusted") : L.t("trust.firstKey")))
+                .font(.callout).foregroundStyle(.secondary)
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
+                GridRow { Text(L.t("trust.address")).foregroundStyle(.secondary); Text("\(e.host):\(e.port)") }
+                if let t = e.keyType { GridRow { Text(L.t("trust.keyType")).foregroundStyle(.secondary); Text(t) } }
+                if let s = e.subject { GridRow { Text(L.t("trust.issuedTo")).foregroundStyle(.secondary); Text(s) } }
+                if let i = e.issuer { GridRow { Text(L.t("trust.issuedBy")).foregroundStyle(.secondary); Text(i) } }
+                if let v = e.validTo { GridRow { Text(L.t("trust.validUntil")).foregroundStyle(.secondary); Text(v) } }
+                if let p = ask.previous { GridRow { Text(L.t("trust.was")).foregroundStyle(.secondary); Text(p).font(.system(.caption, design: .monospaced)) } }
+                GridRow {
+                    Text(ask.changed ? L.t("trust.now") : L.t("trust.fingerprint")).foregroundStyle(.secondary)
+                    Text(e.fingerprint).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                }
+            }
+            HStack {
+                Button(L.t("common.cancel")) { finish(.reject) }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(L.t("trust.connect")) { finish(.once) }
+                Button(ask.changed ? L.t("trust.connectRemember") : L.t("trust.remember")) { finish(.remember) }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+    }
+
+    private func finish(_ a: TrustAnswer) {
+        model.trustAsk = nil
+        ask.continuation.resume(returning: a)
+    }
+}
+#endif

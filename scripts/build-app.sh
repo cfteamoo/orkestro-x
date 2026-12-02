@@ -1,0 +1,59 @@
+#!/bin/bash
+# Build "Orkestro X.app" and the .dmg (macOS, Apple Silicon). Used by the Release workflow.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+VERSION="$(tr -d '[:space:]' < VERSION)"
+SHORT="${VERSION%.0}"
+APP="build/Orkestro X.app"
+
+swift build -c release --arch arm64 --product OrkestroX
+BIN="$(swift build -c release --arch arm64 --show-bin-path)"
+
+rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN/OrkestroX" "$APP/Contents/MacOS/Orkestro X"
+# SwiftPM resource bundles (if a dependency has any).
+for b in "$BIN"/*.bundle; do [ -e "$b" ] && cp -R "$b" "$APP/Contents/Resources/"; done
+
+iconutil -c icns Resources/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.cfteamoo.orkestro.native</string>
+  <key>CFBundleName</key><string>Orkestro X</string>
+  <key>CFBundleDisplayName</key><string>Orkestro X</string>
+  <key>CFBundleExecutable</key><string>Orkestro X</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>${SHORT}</string>
+  <key>CFBundleVersion</key><string>${VERSION}</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Orkestro X connects to servers on your local network.</string>
+  <key>NSHumanReadableCopyright</key><string>© cfteamoo</string>
+</dict>
+</plist>
+PLIST
+
+# Empty .lproj folders: macOS then offers the app's menus in both languages.
+mkdir -p "$APP/Contents/Resources/en.lproj" "$APP/Contents/Resources/ru.lproj"
+
+python3 scripts/bundle-libs.py "$APP"
+[ -d native/rdp-helper/dist ] && cp -R native/rdp-helper/dist "$APP/Contents/Helpers"
+
+codesign --force --deep -s - "$APP"
+codesign --verify --deep "$APP"
+
+mkdir -p dist
+DMG="dist/Orkestro-X-${SHORT}-arm64.dmg"
+rm -f "$DMG"
+STAGE="$(mktemp -d)"
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -volname "Orkestro X ${SHORT}" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+echo "built $DMG"

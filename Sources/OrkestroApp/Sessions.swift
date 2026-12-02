@@ -52,11 +52,12 @@ enum TrustAnswer { case reject, once, remember }
 
 /// All open sessions, by tab id. Each kind (SSH, files, RDP) has its own connection object.
 @MainActor
+@Observable
 final class Sessions {
     static let shared = Sessions()
 
     private(set) var states: [String: SessionState] = [:]
-    private var tasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     var ssh: [String: SshSession] = [:]
     var files: [String: FilesSession] = [:]
     var rdp: [String: RdpSession] = [:]
@@ -247,7 +248,7 @@ final class Sessions {
         }
     }
 
-    private var acceptedOnce = Set<String>()
+    @ObservationIgnored private var acceptedOnce = Set<String>()
 }
 
 struct Credentials {

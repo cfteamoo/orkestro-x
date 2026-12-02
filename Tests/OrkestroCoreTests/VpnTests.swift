@@ -65,8 +65,10 @@ final class VpnEngineTests: XCTestCase {
         XCTAssertEqual(r, VpnReady(error: nil, fresh: true))
         let r2 = await e.ensure("A", session: "s2", host: "h", settings: VpnSettings(), company: ["A"])
         XCTAssertEqual(r2.fresh, false)
-        XCTAssertEqual(await e.release("s1", settings: VpnSettings()), [])
-        XCTAssertEqual(await e.release("s2", settings: VpnSettings()), ["A"])
+        let first = await e.release("s1", settings: VpnSettings())
+        XCTAssertEqual(first, [])
+        let second = await e.release("s2", settings: VpnSettings())
+        XCTAssertEqual(second, ["A"])
         XCTAssertEqual(ops.stopped, ["A"])
     }
 
@@ -97,7 +99,8 @@ final class VpnEngineTests: XCTestCase {
         let ops = FakeOps(["A": .connected])
         let e = await engine(ops)
         _ = await e.ensure("A", session: "s1", host: "h", settings: VpnSettings(), company: ["A"])
-        XCTAssertEqual(await e.ownedNames, ["A"])
+        let owned = await e.ownedNames
+        XCTAssertEqual(owned, ["A"])
         await e.quit(settings: VpnSettings())
         XCTAssertEqual(ops.stopped, ["A"])
     }
