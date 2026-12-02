@@ -331,6 +331,18 @@ final class AppModel {
 
     // MARK: View
 
+    /// Edit → Find: in a terminal tab its own find bar; elsewhere the search over the tree.
+    func find() {
+        if activeTab?.kind == .ssh, let s = Sessions.shared.ssh[activeTabId] {
+            let item = NSMenuItem()
+            item.tag = NSTextFinder.Action.showFindInterface.rawValue
+            s.terminal.performTextFinderAction(item)
+            return
+        }
+        focusSearch += 1
+    }
+
+
     /// ⌘= / ⌘− / ⌘0: terminal text size (0 = back to 13).
     func terminalFont(_ step: Int) {
         updateSettings { s in

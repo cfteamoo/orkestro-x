@@ -38,7 +38,7 @@ struct AppCommands: Commands {
         }
         CommandGroup(after: .pasteboard) {
             Divider()
-            Button(L.t("menu.find")) { model.focusSearch += 1 }
+            Button(L.t("menu.find")) { model.find() }
                 .keyboardShortcut("f", modifiers: .command)
             Button(L.t("menu.rename")) { if let id = model.selectedId { model.renamingId = id } }
                 .disabled(model.selectedId == nil)
