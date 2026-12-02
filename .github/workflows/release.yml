@@ -46,19 +46,37 @@ jobs:
 
   build:
     needs: check
-    runs-on: macos-15
+    # The owner's Mac (self-hosted runner "orkestro-mac"): GitHub's macOS machines are scarce.
+    runs-on: [self-hosted, macOS, ARM64]
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
       - uses: actions/checkout@v6
+        with:
+          clean: true
 
+      # Xcode 26 without sudo: the selected one if it is 26, else the newest Xcode 26 in
+      # /Applications through DEVELOPER_DIR (this job only).
       - name: Xcode 26
         run: |
-          X="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
-          echo "Using $X"
-          sudo xcode-select -s "$X"
+          if ! xcodebuild -version 2>/dev/null | head -1 | grep -q '^Xcode 26'; then
+            X="$(ls -d /Applications/Xcode*26*.app /Applications/Xcode.app 2>/dev/null | while read -r a; do
+              v="$(defaults read "$a/Contents/Info" CFBundleShortVersionString 2>/dev/null)"
+              case "$v" in 26*) echo "$a";; esac
+            done | tail -1)"
+            [ -n "$X" ] || { echo "::error::Xcode 26 not found in /Applications"; exit 1; }
+            echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+            export DEVELOPER_DIR="$X/Contents/Developer"
+          fi
+          xcodebuild -version
           swift --version
 
+      # Installed once on the Mac; only what is missing gets installed (no Homebrew update).
       - name: Libraries
-        run: brew install libssh2 freerdp
+        run: |
+          for f in libssh2 freerdp pkg-config; do brew list --versions "$f" >/dev/null || brew install "$f"; done
+          brew list --versions libssh2 freerdp
 
       # The RDP helper is Orkestro's (native/rdp-helper), built against Homebrew's FreeRDP 3.
       # A FreeRDP version other than native/rdp-helper/FREERDP_VERSION is only a warning here.
