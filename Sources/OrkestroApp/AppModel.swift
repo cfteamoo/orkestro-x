@@ -55,6 +55,9 @@ final class AppModel {
     var focusSearch = 0
     var aboutVisible = false
     var toasts: [Toast] = []
+    var credentialAsk: CredentialAsk?
+    var trustAsk: TrustAsk?
+    var importFlow: ImportFlow?
     var backupError: String?
 
     private var clipboardClear: Task<Void, Never>?

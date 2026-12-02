@@ -123,6 +123,7 @@ extension L {
         "errors.otherSession": "The session was taken over by another connection",
         "errors.refused": "The server refused the connection — nothing listens on this port",
         "errors.reset": "The connection was dropped",
+        "errors.ssh": "SSH: {0}",
         "errors.timeout": "The server does not respond — check the address, port and VPN",
         "errors.tls": "A secure connection (TLS) could not be set up",
         "errors.unreachable": "The server is unreachable — check the network and VPN",

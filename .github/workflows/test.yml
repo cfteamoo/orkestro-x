@@ -20,5 +20,14 @@ jobs:
         run: sh tools/check-strings.sh
       - name: Build core
         run: swift build --target OrkestroCore
+      - name: Test SSH server
+        run: |
+          useradd -m orktest
+          echo 'orktest:Test pass 1' | chpasswd
+          mkdir -p /run/sshd
+          ssh-keygen -A >/dev/null
+          /usr/sbin/sshd -p 2222 -o PasswordAuthentication=yes -o KbdInteractiveAuthentication=yes -o UsePAM=no
       - name: Tests
+        env:
+          ORKX_SSH_PORT: "2222"
         run: swift test --parallel
