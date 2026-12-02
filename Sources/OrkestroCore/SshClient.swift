@@ -41,6 +41,7 @@ public enum SshError: Error, Equatable {
 
 /// TCP connect with a timeout; returns a blocking socket.
 public func tcpConnect(host: String, port: Int, timeout: TimeInterval) throws -> Int32 {
+    ProcessSignals.ignoreBrokenPipe()
     var hints = addrinfo()
     hints.ai_family = AF_UNSPEC
     hints.ai_socktype = sockStream

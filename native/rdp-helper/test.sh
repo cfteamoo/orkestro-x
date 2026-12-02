@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Native tests for the RDP helper (no RDP server needed): clipboard text, images and files.
+set -euo pipefail
+cd "$(dirname "$0")"
+PKGS="freerdp-client3 freerdp3 winpr3"
+mkdir -p build
+${CC:-clang} -O1 -g -Wall -Wno-deprecated-declarations -o build/test_clipfiles test_clipfiles.c clipfiles.c \
+  $(pkg-config --cflags --libs $PKGS)
+./build/test_clipfiles
+${CC:-clang} -O1 -g -Wall -o build/test_inbuf test_inbuf.c inbuf.c
+./build/test_inbuf
+${CC:-clang} -O1 -g -Wall -Wno-deprecated-declarations -o build/test_clip test_clip.c clipfiles.c inbuf.c \
+  $(pkg-config --cflags --libs $PKGS)
+./build/test_clip

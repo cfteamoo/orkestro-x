@@ -58,7 +58,21 @@ jobs:
           swift --version
 
       - name: Libraries
-        run: brew install libssh2
+        run: brew install libssh2 freerdp
+
+      # The RDP helper is Orkestro's (native/rdp-helper), built against Homebrew's FreeRDP 3.
+      # A FreeRDP version other than native/rdp-helper/FREERDP_VERSION is only a warning here.
+      - name: RDP helper
+        run: |
+          EXPECTED="$(tr -d '[:space:]' < native/rdp-helper/FREERDP_VERSION)"
+          ACTUAL="$(brew list --versions freerdp | awk '{print $2}')"
+          echo "FreeRDP: expected $EXPECTED, Homebrew has $ACTUAL"
+          [ "$ACTUAL" = "$EXPECTED" ] || echo "::warning::FreeRDP in Homebrew is $ACTUAL, not $EXPECTED: check its release notes and update native/rdp-helper/FREERDP_VERSION."
+          export PKG_CONFIG_PATH="$(brew --prefix freerdp)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          bash native/rdp-helper/build.sh
+          bash native/rdp-helper/test.sh
+          python3 native/rdp-helper/bundle.py native/rdp-helper/build/ork-rdp-helper native/rdp-helper/dist
+          du -sh native/rdp-helper/dist
 
       - name: Build app and .dmg
         run: |

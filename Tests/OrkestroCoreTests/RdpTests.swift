@@ -1,0 +1,164 @@
+import Foundation
+import XCTest
+
+@testable import OrkestroCore
+
+final class RdpProtocolTests: XCTestCase {
+    func testReaderAcrossChunks() {
+        var r = RdpFrameReader()
+        let tile = RdpProtocol.message(2, RdpProtocol.be16(3) + RdpProtocol.be16(4) + RdpProtocol.be16(1) + RdpProtocol.be16(2)
+            + [1, 2, 3, 255, 5, 6, 7, 255])
+        let all = RdpProtocol.message(1, RdpProtocol.be16(1920) + RdpProtocol.be16(1080)) + tile + RdpProtocol.message(14, [])
+        // One byte at a time.
+        var events: [RdpEvent] = []
+        for b in all {
+            r.push(Data([b]))
+            while let m = r.next() { events.append(RdpProtocol.event(type: m.type, payload: m.payload)) }
+        }
+        XCTAssertEqual(events, [
+            .size(width: 1920, height: 1080),
+            .tile(x: 3, y: 4, width: 1, height: 2, rgba: Data([1, 2, 3, 255, 5, 6, 7, 255])),
+            .frameEnd
+        ])
+        XCTAssertEqual(r.buffered, 0)
+    }
+
+    func testHelperMessages() {
+        func ev(_ t: UInt8, _ p: [UInt8]) -> RdpEvent { RdpProtocol.event(type: t, payload: Data(p)) }
+        XCTAssertEqual(ev(9, Array("connected".utf8)), .log("connected"))
+        XCTAssertEqual(ev(4, Array("текст".utf8)), .clipboard("текст"))
+        XCTAssertEqual(ev(6, RdpProtocol.be32(7)), .cursorSet(id: 7))
+        XCTAssertEqual(ev(7, []), .cursorHide)
+        XCTAssertEqual(ev(5, RdpProtocol.be32(9) + RdpProtocol.be16(1) + RdpProtocol.be16(1) + RdpProtocol.be16(0) + RdpProtocol.be16(0) + [0, 0, 0, 255]),
+                       .cursorNew(id: 9, width: 1, height: 1, hotX: 0, hotY: 0, rgba: Data([0, 0, 0, 255])))
+        XCTAssertEqual(ev(11, [1] + RdpProtocol.be32(2) + RdpProtocol.be32(5) + [0, 0, 0, 0] + RdpProtocol.be32(100) + [0, 0, 0, 0] + RdpProtocol.be32(400)),
+                       .fileProgress(upload: true, index: 2, count: 5, done: 100, total: 400))
+        XCTAssertEqual(ev(17, Array("srv.test\n3389\n0\n-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----".utf8)),
+                       .certificate(host: "srv.test", port: 3389, pem: "-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----"))
+        XCTAssertEqual(ev(16, [1]), .imageRequest(dib: true))
+        XCTAssertEqual(ev(2, [0, 1]), .unknown(type: 2)) // too short
+    }
+
+    func testInputMessages() {
+        XCTAssertEqual([UInt8](RdpProtocol.mouse(flags: RdpInput.ptrMove, x: 300, y: 2)), [1, 0, 0, 0, 6, 0x08, 0x00, 0x01, 0x2C, 0, 2])
+        XCTAssertEqual([UInt8](RdpProtocol.wheel(delta: -120, horizontal: false)), [5, 0, 0, 0, 3, 0xFF, 0x88, 0])
+        XCTAssertEqual([UInt8](RdpProtocol.resize(width: 2560, height: 1440, desktopScale: 200, deviceScale: 180)),
+                       [3, 0, 0, 0, 8, 0x0A, 0x00, 0x05, 0xA0, 0, 200, 0, 180])
+        XCTAssertEqual([UInt8](RdpProtocol.syncLocks(capsLock: true)), [10, 0, 0, 0, 4, 0, 0, 0, 6])
+        XCTAssertEqual([UInt8](RdpProtocol.certAnswer(false)), [14, 0, 0, 0, 1, 0])
+        XCTAssertEqual(RdpInput.ctrlAltDel().count, 6)
+        XCTAssertNil(RdpProtocol.clipboard(String(repeating: "x", count: RdpProtocol.maxClipboardBytes + 1)))
+    }
+}
+
+final class RdpSettingsTests: XCTestCase {
+    func testDisplayAndOptions() {
+        var settings = Settings()
+        settings.set("rdpHighDpi", true)
+        var n = Node(kind: .rdp, name: "srv", parentId: nil, order: 0)
+        n.setOnOff("nla", false)
+        n.raw["colorDepth"] = 16
+        n.raw["perf"] = .object(["wallpaper": "off"])
+        let d = RdpDisplay(node: n, settings: settings)
+        XCTAssertTrue(d.hidpi)
+        XCTAssertFalse(d.nla)
+        XCTAssertEqual(d.colorDepth, 16)
+        XCTAssertEqual(d.zoom, 100)
+        let perf = RdpSettings.perf(n, settings: settings)
+        XCTAssertEqual(perf[.wallpaper], false)
+        XCTAssertEqual(perf[.font], true)
+        let g = RdpSettings.geometry(width: 1001, height: 700, backingScale: 2, display: d)
+        XCTAssertEqual([g.width, g.height, g.desktopScale, g.deviceScale], [2002, 1400, 200, 180])
+        XCTAssertFalse(g.fixed)
+        let opts = RdpSettings.helperOptions(gfx: "auto", perf: perf, geometry: g, display: d, retry: true)
+        XCTAssertEqual(opts, "gfx=auto;font=1;comp=1;themes=1;wallpaper=0;menuanim=1;fulldrag=1;dsf=200;devsf=180;bpp=16;clip=1;snd=local;nla=0;retry=1")
+    }
+
+    func testGeometry() {
+        var d = RdpDisplay(node: nil, settings: Settings())
+        // Normal: one remote pixel per point, even width.
+        var g = RdpSettings.geometry(width: 1001.5, height: 700.2, backingScale: 2, display: d)
+        XCTAssertEqual([g.width, g.height, g.desktopScale], [1002, 701, 100])
+        // Picture scale 150 % without High DPI: Windows scale 150, same pixels per point ×1.
+        d.zoom = 150
+        g = RdpSettings.geometry(width: 1000, height: 700, backingScale: 2, display: d)
+        XCTAssertEqual([g.width, g.height, g.desktopScale], [1000, 700, 150])
+        // Below 100 %: more pixels instead.
+        d.zoom = 50
+        g = RdpSettings.geometry(width: 1000, height: 700, backingScale: 1, display: d)
+        XCTAssertEqual([g.width, g.height, g.desktopScale], [2000, 1400, 100])
+        d.resolution = "1920x1080"
+        g = RdpSettings.geometry(width: 10, height: 10, backingScale: 2, display: d)
+        XCTAssertEqual([g.width, g.height], [1920, 1080])
+        XCTAssertTrue(g.fixed)
+    }
+
+    func testGfxInheritanceModsInput() {
+        var folder = Node(id: "F", kind: .folder, name: "Co", parentId: nil, order: 0)
+        folder.setOption("gfx", "classic")
+        var n = Node(kind: .rdp, name: "srv", parentId: "F", order: 0)
+        XCTAssertEqual(RdpSettings.gfx([folder, n], id: n.id, settings: Settings()), "classic")
+        n.setOption("gfx", "noh264")
+        XCTAssertEqual(RdpSettings.gfx([folder, n], id: n.id, settings: Settings()), "noh264")
+        XCTAssertEqual(RdpSettings.mods(n, settings: Settings())[.cmd], .ctrl)
+        n.raw["mods"] = .object(["cmd": "win"])
+        XCTAssertEqual(RdpSettings.mods(n, settings: Settings())[.cmd], .win)
+        XCTAssertEqual(RdpSettings.input(n, settings: Settings()), .keys)
+        n.setOption("input", "chars")
+        XCTAssertEqual(RdpSettings.input(n, settings: Settings()), .chars)
+    }
+
+    func testKeysAndWheel() {
+        XCTAssertEqual(RdpKeys.scan(0x00, iso: false), .init(0x1E)) // A
+        XCTAssertEqual(RdpKeys.scan(0x7E, iso: false), .init(0x48, ext: true)) // ↑
+        XCTAssertEqual(RdpKeys.scan(0x32, iso: false), .init(0x29)) // ` on ANSI
+        // ISO: the key left of 1 sends ` ; the key between Shift and Z sends the 102nd key.
+        XCTAssertEqual(RdpKeys.scan(0x0A, iso: true), .init(0x29))
+        XCTAssertEqual(RdpKeys.scan(0x32, iso: true), .init(0x56))
+        XCTAssertNil(RdpKeys.scan(0x38, iso: false)) // Shift goes through modifier()
+        XCTAssertEqual(RdpKeys.modifier(0x36)?.key, .cmd)
+        XCTAssertEqual(RdpKeys.modifier(0x36)?.right, true)
+        XCTAssertEqual(RdpKeys.modifierScan(.win, right: false), .init(0x5B, ext: true))
+        XCTAssertNil(RdpKeys.modifierScan(.none, right: false))
+
+        var w = WheelAccumulator(pointsPerNotch: 30)
+        XCTAssertEqual(w.feed(10, discrete: false), 0)
+        XCTAssertEqual(w.feed(25, discrete: false), 1)
+        XCTAssertEqual(w.feed(-5, discrete: false), 0) // direction change starts over
+        XCTAssertEqual(w.feed(-70, discrete: false), -2)
+        XCTAssertEqual(w.feed(-0.5, discrete: true), -1)
+    }
+}
+
+final class RdpHelperProcessTests: XCTestCase {
+    /// A stand-in helper that echoes what it gets: our messages come back as helper messages.
+    func testEchoHelper() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("orkx-rdp-\(UUID().uuidString.prefix(6))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let script = dir.appendingPathComponent("helper.sh")
+        try "#!/bin/sh\nprintf 'pw=%s\\n' \"$ORK_RDP_PW\" >&2\nexec cat\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+        let p = RdpHelperProcess()
+        let got = Locked<[RdpEvent]>([])
+        let exited = expectation(description: "exit")
+        let echoed = expectation(description: "echo")
+        p.onEvent = { e in
+            got.mutate { $0.append(e) }
+            if got.value.count == 2 { echoed.fulfill() }
+        }
+        p.onExit = { status, log in
+            XCTAssertEqual(status, 0)
+            XCTAssertEqual(log, ["pw=secret"])
+            exited.fulfill()
+        }
+        try p.start(.init(executable: script, host: "h", port: 3389, user: "u", domain: "", password: "secret",
+                          width: 800, height: 600, options: "gfx=auto"))
+        p.send(RdpProtocol.message(4, Array("привет".utf8)))
+        p.send(RdpProtocol.message(9, Array("connected".utf8)))
+        wait(for: [echoed], timeout: 5)
+        XCTAssertEqual(got.value, [.clipboard("привет"), .log("connected")])
+        p.stop()
+        wait(for: [exited], timeout: 5)
+    }
+}
