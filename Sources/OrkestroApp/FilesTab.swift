@@ -59,7 +59,7 @@ struct FilesBrowser: View {
                 TransfersPanel(session: session)
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Color(nsColor: .textBackgroundColor), ignoresSafeAreaEdges: [])
         .sheet(item: $session.prompt) { _ in PromptSheet(session: session) }
         .sheet(item: $session.clash) { c in ClashSheet(session: session, clash: c) }
         .onChange(of: focusRequest) { if active { takeFocus() } }

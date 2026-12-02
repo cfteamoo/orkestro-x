@@ -227,17 +227,22 @@ struct TreeRow: View {
     @ViewBuilder
     private func icon(live: Bool, active: Bool, size: CGFloat) -> some View {
         let font = Font.system(size: size * 0.8, weight: iconWeight)
+        // Outline only, in one colour (macOS would tint the screen of the monitor icon).
         if live && !node.isFolder {
             ZStack {
                 Image(systemName: symbol(for: node.kind)).symbolVariant(.fill)
                     .foregroundStyle((active ? Color.white : Color.green).opacity(0.25))
                 Image(systemName: symbol(for: node.kind))
+                    .symbolVariant(.none)
+                    .symbolRenderingMode(.monochrome)
                     .foregroundStyle(active ? Color.white : Color.green)
             }
             .font(font)
             .frame(width: size, height: size)
         } else {
             Image(systemName: symbol(for: node.kind))
+                .symbolVariant(.none)
+                .symbolRenderingMode(.monochrome)
                 .font(font)
                 .foregroundStyle(active ? Color.white : iconColor)
                 .frame(width: size, height: size)

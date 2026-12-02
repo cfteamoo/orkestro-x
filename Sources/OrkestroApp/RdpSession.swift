@@ -276,7 +276,7 @@ struct RdpTab: View {
         ZStack(alignment: .top) {
             if let s {
                 RdpHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
-                    .background(Color(nsColor: .windowBackgroundColor))
+                    .background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: [])
             }
             if let st {
                 if st.status == .connecting || (st.status == .error && s?.remoteSize == .zero) {

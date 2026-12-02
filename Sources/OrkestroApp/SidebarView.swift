@@ -44,85 +44,39 @@ struct SidebarView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        // In the system sidebar (MainView): its material, no background or dividing line of our own.
-        // The toolbar sits in the title bar row next to the window buttons.
-        VStack(spacing: 0) {
-            SidebarToolbar()
-                .frame(minHeight: 38)
-                .padding(.leading, 70) // room for the window buttons
-                .padding(.trailing, 8)
-                .background(WindowDragArea())
-            TreeView()
-        }
-        .ignoresSafeArea(.container, edges: .top)
+        // The system sidebar (MainView) with the toolbar buttons in the window's own toolbar, above
+        // the sidebar (as in Royal TSX): drawn by macOS, the window buttons centred beside them.
+        TreeView()
+            .toolbar { SidebarToolbar(model: model) }
+            .background(ToolbarDisplayMode(labels: model.settings.bool("toolbarLabels")))
     }
 }
 
-/// Toolbar above the tree: the buttons chosen in Settings, in their order; extra ones go to "More".
-struct SidebarToolbar: View {
-    @Environment(AppModel.self) private var model
+/// Toolbar buttons chosen in Settings, in their order. macOS puts the ones that don't fit into »;
+/// the size is the system's (the size setting doesn't apply here). Not checked on a Mac.
+struct SidebarToolbar: ToolbarContent {
+    let model: AppModel
 
-    var body: some View {
-        let buttons = model.settings.toolbar.filter { Settings.allToolbarButtons.contains($0) }
-        // Sizes as in Orkestro: icon 16/18/20, button 28×26 / 32×30 / 36×34; labels add room.
-        let size = model.settings.string("toolbarSize")
-        let iconSize: CGFloat = size == "large" ? 20 : size == "medium" ? 18 : 16
-        let labels = model.settings.bool("toolbarLabels")
-        ViewThatFits(in: .horizontal) {
-            row(buttons, iconSize: iconSize, labels: labels)
-            row(Array(buttons.prefix(max(buttons.count - 2, 0))), iconSize: iconSize, labels: labels, more: Array(buttons.suffix(2)))
-            row(Array(buttons.prefix(max(buttons.count - 4, 0))), iconSize: iconSize, labels: labels, more: Array(buttons.suffix(4)))
-            row([], iconSize: iconSize, labels: labels, more: buttons)
-        }
-    }
-
-    /// The buttons on one glass capsule with dark icons (as in Royal TSX), at the right end.
-    private func row(_ shown: [String], iconSize: CGFloat, labels: Bool, more: [String] = []) -> some View {
-        HStack(spacing: 0) {
-            Spacer(minLength: 0)
-            HStack(spacing: 0) {
-                ForEach(shown, id: \.self) { b in
-                    Button { run(b) } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: Self.icon(b))
-                                .symbolVariant(.fill)
-                                .font(.system(size: iconSize, weight: .medium))
-                            if labels { Text(L.t("toolbarShort.\(b)")).font(.system(size: 10)).lineLimit(1) }
-                        }
-                        .frame(width: iconSize + 14 + (labels ? 24 : 0), height: iconSize + 12 + (labels ? 14 : 0))
-                        .contentShape(Rectangle())
+    var body: some ToolbarContent {
+        let buttons = model.settings.toolbar.filter { OrkestroCore.Settings.allToolbarButtons.contains($0) }
+        ToolbarItemGroup(placement: .automatic) {
+            ForEach(buttons, id: \.self) { b in
+                if b == "sort" {
+                    // Lit while the manual order is on.
+                    Toggle(isOn: Binding(get: { model.settings.sortManual },
+                                         set: { on in model.updateSettings { $0.set("sort", on ? "manual" : "az") } })) {
+                        Label(L.t("toolbarShort.\(b)"), systemImage: Self.icon(b))
                     }
-                    .buttonStyle(.borderless)
-                    // The sort button is lit while the manual order is on.
-                    .foregroundStyle(b == "sort" && model.settings.sortManual ? Color.accentColor : Color.primary)
-                    .opacity(enabled(b) ? 1 : 0.3)
+                    .toggleStyle(.button)
+                    .help(L.t("toolbar.\(b)"))
+                } else {
+                    Button { run(b) } label: {
+                        Label(L.t("toolbarShort.\(b)"), systemImage: Self.icon(b)).symbolVariant(.fill)
+                    }
                     .help(L.t("toolbar.\(b)"))
                     .disabled(!enabled(b))
                 }
-                if !more.isEmpty {
-                    Menu {
-                        ForEach(more, id: \.self) { b in
-                            Button(L.t("toolbar.\(b)")) { run(b) }.disabled(!enabled(b))
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: iconSize, weight: .medium))
-                            .foregroundStyle(Color.primary)
-                            .frame(width: iconSize + 14, height: iconSize + 12)
-                            .contentShape(Rectangle())
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help(L.t("toolbar.more"))
-                }
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
-            // A light plate under the buttons, on Liquid Glass.
-            .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.55)))
-            .glassEffect(.regular, in: .capsule)
-            .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
         }
     }
 
@@ -167,6 +121,18 @@ struct SidebarToolbar: View {
         case "collapse": model.collapseAll()
         default: break
         }
+    }
+}
+
+/// Icons only, or icons with labels under them (the toolbar's display mode).
+struct ToolbarDisplayMode: NSViewRepresentable {
+    let labels: Bool
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ v: NSView, context: Context) {
+        let mode: NSToolbar.DisplayMode = labels ? .iconAndLabel : .iconOnly
+        DispatchQueue.main.async { v.window?.toolbar?.displayMode = mode }
     }
 }
 

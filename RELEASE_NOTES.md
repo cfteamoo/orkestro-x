@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 0.5
+
+- The sidebar buttons are in the window's own toolbar, drawn by macOS (sharp, the window buttons
+  centred beside them); buttons that don't fit go into ». Their size is the system's, so the
+  toolbar size setting is gone; labels under the icons still work. The tab row has the toolbar's
+  height, in line with the window buttons.
+- Connection and folder properties: white window with light grey cards.
+- Tree icons are outlines in one colour (the monitor of RDP connections is no longer tinted).
+- The black terminal (and the RDP and file tabs) no longer shows through the sidebar.
+
 ## 0.4
 
 - Files copied on one Windows server can be pasted on another: once they reach the Mac

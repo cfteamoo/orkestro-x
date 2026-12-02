@@ -61,7 +61,8 @@ struct TabBarView: View {
                 VpnIndicator()
             }
         }
-        .frame(height: 38)
+        // The height of the window's toolbar: the tabs line up with the window buttons.
+        .frame(height: 52)
         .onChange(of: model.settings.bool("showHome")) { _, show in
             if !show && model.activeTabId == "home", let first = model.tabs.first(where: { $0.kind != .home }) {
                 model.select(tab: first.id)

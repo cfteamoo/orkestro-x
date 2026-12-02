@@ -146,10 +146,9 @@ struct ListSettings: View {
                     Text(L.t("settings.renderings.thin")).tag("thin")
                 }
             }
+            // The buttons are in the system toolbar, whose size is macOS's own: no size setting
+            // (the value stays in the file for Orkestro).
             Section(L.t("settings.sections.toolbar")) {
-                Picker(L.t("settings.toolbarSize"), selection: b.string("toolbarSize")) {
-                    ForEach(["small", "medium", "large"], id: \.self) { Text(L.t("settings.toolbarSizes.\($0)")).tag($0) }
-                }
                 Toggle(L.t("settings.toolbarLabels"), isOn: b.bool("toolbarLabels"))
                 ToolbarEditor()
                 Hint(L.t("settings.toolbarHint"))

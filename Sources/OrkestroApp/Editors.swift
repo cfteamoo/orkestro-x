@@ -3,14 +3,14 @@ import AppKit
 import OrkestroCore
 import SwiftUI
 
-// Connection and folder properties, laid out as Orkestro's dialogs (ui.tsx Card / Row): a grey
-// window, white cards; in each row the label (and its hint) on the left and a 310 pt column of
+// Connection and folder properties, laid out as Orkestro's dialogs (ui.tsx Card / Row): a white
+// window, light grey cards (the owner's choice); in each row the label (and its hint) on the left and a 310 pt column of
 // controls on the right; copy and show buttons inside the fields; thin lines between rows.
 
-/// Orkestro's dialog colours, light and dark.
+/// Dialog colours, light and dark: white window, grey cards, white fields.
 enum DialogColors {
-    static let group = dynamic(light: 0xF5F5F7, dark: 0x1E1E1E)
-    static let card = dynamic(light: 0xFFFFFF, dark: 0x2C2C2E)
+    static let group = dynamic(light: 0xFFFFFF, dark: 0x1E1E1E)
+    static let card = dynamic(light: 0xF2F2F4, dark: 0x2C2C2E)
     static let field = dynamic(light: 0xFFFFFF, dark: 0x3A3A3C)
     static let fieldBorder = Color.primary.opacity(0.15)
     static let cardBorder = Color.primary.opacity(0.08)

@@ -162,7 +162,7 @@ struct TerminalTab: View {
             if let s = Sessions.shared.ssh[tabId] {
                 TerminalHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
                     .padding(6)
-                    .background(Color(nsColor: s.terminal.nativeBackgroundColor))
+                    .background(Color(nsColor: s.terminal.nativeBackgroundColor), ignoresSafeAreaEdges: [])
             }
             if let st {
                 if st.status == .connecting || (st.status == .error && Sessions.shared.ssh[tabId] == nil) {
