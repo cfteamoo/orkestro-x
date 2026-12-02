@@ -106,8 +106,18 @@ jobs:
           path: dist/*.dmg
           retention-days: 7
 
+  # Publishing runs on GitHub's Linux machine (the Mac only builds; it has no gh).
+  publish:
+    needs: [check, build]
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: orkestro-x-dmg
+          path: dist
       - name: Publish release
-        if: needs.check.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.check.outputs.tag }}
