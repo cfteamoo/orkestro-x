@@ -49,7 +49,7 @@ final class TransferProgress {
             if !downloading && !downloadedNames.isEmpty {
                 let names = downloadedNames
                 downloadedNames = []
-                Self.notifyDownloaded(names.count == 1 ? names[0] : L.t("files.filesCount", names.count))
+                Self.notifyDownloaded(names.count == 1 ? names[0] : L.filesCount(names.count))
             }
             return
         }
@@ -198,7 +198,7 @@ struct TransferCardView: View {
         }
         .padding(10)
         .frame(width: 300)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+        .background(DialogColors.notice, in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.primary.opacity(0.08)))
         .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
     }

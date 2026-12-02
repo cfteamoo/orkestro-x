@@ -161,7 +161,7 @@ struct NotificationStack: View {
                     .font(.system(size: 12, weight: .medium))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+                    .background(DialogColors.notice, in: RoundedRectangle(cornerRadius: 9))
                     .overlay(RoundedRectangle(cornerRadius: 9).stroke(t.tone == .error ? Color.red.opacity(0.6) : Color.primary.opacity(0.08)))
                     .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
                     .transition(.move(edge: .trailing).combined(with: .opacity))

@@ -262,5 +262,12 @@ final class L10nTests: XCTestCase {
         XCTAssertEqual(L.plural(11, "сервер", "сервера", "серверов"), "серверов")
         XCTAssertEqual(L.bytes(1536), "1,5 КБ")
         XCTAssertTrue(L.t("vault.newerSchema", 9).contains("9"))
+        XCTAssertEqual(L.filesCount(1), "1 файл")
+        XCTAssertEqual(L.filesCount(2), "2 файла")
+        XCTAssertEqual(L.filesCount(5), "5 файлов")
+        XCTAssertEqual(L.filesCount(21), "21 файл")
+        L.lang = .en
+        XCTAssertEqual(L.filesCount(1), "1 file")
+        XCTAssertEqual(L.filesCount(2), "2 files")
     }
 }

@@ -25,6 +25,11 @@ public enum L {
         return many
     }
 
+    /// "1 file", "2 files" / «1 файл», «2 файла», «5 файлов».
+    public static func filesCount(_ n: Int) -> String {
+        t(plural(n, "files.count.one", "files.count.few", "files.count.many"), n)
+    }
+
     /// File size: 512 B, 1.5 KB, 3.2 MB… (Russian uses a comma).
     public static func bytes(_ n: Int64) -> String {
         if n < 1024 { return "\(n) \(t("bytes.b"))" }

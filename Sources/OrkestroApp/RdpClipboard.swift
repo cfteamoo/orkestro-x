@@ -113,7 +113,7 @@ final class RdpClipboard {
         let pb = NSPasteboard.general
         localImage = nil
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            localLabel = urls.count == 1 ? urls[0].lastPathComponent : L.t("files.filesCount", urls.count)
+            localLabel = urls.count == 1 ? urls[0].lastPathComponent : L.filesCount(urls.count)
             for s in targets { s.send(RdpProtocol.filesLocal(urls.map(\.path))) }
             return
         }
@@ -233,7 +233,7 @@ final class RdpClipboard {
                 bytes += f.size
             }
         }
-        let label = roots.count == 1 ? roots[0] : L.t("files.filesCount", count)
+        let label = roots.count == 1 ? roots[0] : L.filesCount(count)
         let quiet = Self.quiet(bytes)
         offers[s.state.id] = (label, roots, bytes, quiet, nil)
         if Self.autoLimit > 0 && bytes <= Self.autoLimit {
@@ -307,7 +307,7 @@ final class RdpClipboard {
         if let list = pendingList.removeValue(forKey: id) { downloadedSet[id] = (list, NSPasteboard.general.changeCount) }
         let others = live.filter { $0 !== s }
         if !others.isEmpty {
-            localLabel = urls.count == 1 ? urls[0].lastPathComponent : L.t("files.filesCount", urls.count)
+            localLabel = urls.count == 1 ? urls[0].lastPathComponent : L.filesCount(urls.count)
             for t in others { t.send(RdpProtocol.filesLocal(urls.map(\.path))) }
         }
         if o?.quiet == true {
@@ -436,7 +436,7 @@ struct ClipCards: View {
             }
             .padding(10)
             .frame(width: 300)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+            .background(DialogColors.notice, in: RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9).stroke(c.kind == .error ? Color.red.opacity(0.6) : Color.primary.opacity(0.08)))
             .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
         }

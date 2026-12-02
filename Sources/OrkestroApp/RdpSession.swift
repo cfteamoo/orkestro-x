@@ -300,6 +300,12 @@ struct RdpHost: NSViewRepresentable {
 
     func makeNSView(context: Context) -> RdpCanvasView { session.canvas }
 
+    /// Exactly the room it gets (see TerminalHost).
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: RdpCanvasView, context: Context) -> CGSize? {
+        guard let w = proposal.width, let h = proposal.height else { return nil }
+        return CGSize(width: w, height: h)
+    }
+
     func updateNSView(_ v: RdpCanvasView, context: Context) {
         guard focusRequest >= 0 else { return }
         DispatchQueue.main.async {

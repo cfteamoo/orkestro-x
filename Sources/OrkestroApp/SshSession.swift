@@ -179,6 +179,13 @@ struct TerminalTab: View {
 
 struct TerminalHost: NSViewRepresentable {
     let session: SshSession
+
+    /// Exactly the room it gets: the terminal kept its old height under the "ended" bar, and
+    /// macOS sent clicks on the tabs (over which it then reached) to it.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: TerminalView, context: Context) -> CGSize? {
+        guard let w = proposal.width, let h = proposal.height else { return nil }
+        return CGSize(width: w, height: h)
+    }
     let focusRequest: Int
 
     func makeNSView(context: Context) -> TerminalView { session.terminal }

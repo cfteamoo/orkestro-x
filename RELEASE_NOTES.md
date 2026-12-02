@@ -1,5 +1,16 @@
 # Orkestro X release notes
 
+## 0.13
+
+- The tabs are centred in their row, in line with the window buttons (compact and regular).
+- After an SSH session ends, the tabs can be clicked again: the terminal kept its old height
+  under the "ended" bar and took the clicks meant for the tabs. The terminal and the RDP picture
+  now take exactly the room they get.
+- Cards and messages at the lower right are almost opaque, as in Orkestro, and read well over a
+  black terminal or a Windows desktop.
+- File counts in Russian have the right endings ("2 файла", "5 файлов").
+- A softer tab outline.
+
 ## 0.12
 
 - The tabs stay at the top of the window when a session ends after its VPN drops: the ended tab

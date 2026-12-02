@@ -15,8 +15,11 @@ enum DialogColors {
     static let fieldBorder = Color.primary.opacity(0.15)
     static let cardBorder = Color.primary.opacity(0.08)
     static let separator = Color.primary.opacity(0.1)
-    /// The outline of a tab.
-    static let tabBorder = dynamic(light: 0xA1A1A6, dark: 0x6E6E73)
+    /// The outline of a tab (soft: the owner's variant 6).
+    static let tabBorder = dynamic(light: 0xD1D1D6, dark: 0x3A3A3C)
+    /// Cards and messages at the lower right: almost opaque, as in Orkestro, so they read the
+    /// same over a black terminal, a Windows desktop or Home.
+    static let notice = dynamic(light: 0xFFFFFF, dark: 0x2C2C2E).opacity(0.96)
     /// The grey of Home and of an ended session (the tone of the Settings window).
     static let page = dynamic(light: 0xF2F2F4, dark: 0x252527)
 

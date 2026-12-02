@@ -49,6 +49,9 @@ struct TabBarView: View {
                     }
                 }
                 .padding(.horizontal, 6)
+                // As high as the strip: a scroll view puts its content at the top, so the tabs
+                // sat above the window buttons; this centres them.
+                .frame(height: model.toolbarHeight)
                 .coordinateSpace(name: "tabs")
                 .onPreferenceChange(TabFramesKey.self) { frames = $0 }
             }
