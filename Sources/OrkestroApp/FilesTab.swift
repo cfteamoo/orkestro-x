@@ -19,7 +19,7 @@ struct FilesTab: View {
                 if st.status == .connecting || (st.status == .error && !shown) {
                     ConnectingOverlay(state: st)
                 } else if st.status == .closed || st.status == .error {
-                    EndedBar(state: st)
+                    EndedCenter(state: st)
                 }
             }
         }

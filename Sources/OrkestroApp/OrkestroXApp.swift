@@ -15,7 +15,7 @@ struct OrkestroXApp: App {
                 .frame(minWidth: 760, minHeight: 480)
         }
         .windowStyle(.hiddenTitleBar)
-        .windowToolbarStyle(.unified(showsTitle: false))
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .defaultSize(width: 1200, height: 760)
         .commands { AppCommands(model: model) }
 

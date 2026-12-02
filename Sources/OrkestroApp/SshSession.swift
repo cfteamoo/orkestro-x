@@ -190,7 +190,36 @@ struct TerminalHost: NSViewRepresentable {
     }
 }
 
-/// After a disconnect: the screen stays, a bar at the top offers Reconnect.
+/// An RDP or file tab after a disconnect: centred over the tab, as in Orkestro — the title, the
+/// error if there is one, Reconnect and Close.
+struct EndedCenter: View {
+    let state: SessionState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(state.status == .error ? L.t("session.failed") : L.t("session.ended"))
+                .font(.system(size: 17, weight: .semibold))
+            if let e = state.error, !e.isEmpty {
+                Text(e).font(.system(size: 13)).foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Button(L.t("session.reconnect")) { Sessions.shared.reconnect(state.id) }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                Button(L.t("session.close")) { AppModel.shared.close(tab: state.id) }
+            }
+            .controlSize(.large)
+        }
+        .frame(maxWidth: 440, alignment: .leading)
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: [])
+    }
+}
+
+/// An SSH tab after a disconnect: the terminal text stays, a bar at the top offers Reconnect.
 struct EndedBar: View {
     let state: SessionState
 

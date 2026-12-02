@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 0.6
+
+- Compact window toolbar: the top row is 38 pt again, tabs in line with the window buttons.
+- Toolbar icons are thin outlines in one style (Collapse All is a folder with a minus).
+- An open connection's icon is drawn as in Orkestro: green outline, light green inside the screen.
+  An ended or failed session no longer shows its connection as open in the tree.
+- Properties: every pop-up is as wide as the fields; hints are shown whole, as in Settings.
+- RDP and file tabs show "Session ended" in the middle of the tab, with Reconnect and Close (SSH
+  keeps its bar at the top).
+
 ## 0.5
 
 - The sidebar buttons are in the window's own toolbar, drawn by macOS (sharp, the window buttons

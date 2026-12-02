@@ -60,7 +60,7 @@ struct EditorCard<Content: View>: View {
     }
 }
 
-/// One row: the label and its hint on the left, the controls in a fixed column on the right
+/// One row: the label and its (wrapped) hint on the left, the controls in a fixed column on the right
 /// (`end`: at the column's right end — buttons, switches, the port).
 struct EditorRow<Field: View>: View {
     let label: String
@@ -74,8 +74,9 @@ struct EditorRow<Field: View>: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
                 if let hint {
+                    // Whole, wrapped — as in Settings.
                     Text(hint).font(.system(size: 11)).foregroundStyle(hintColor)
-                        .lineLimit(1).truncationMode(.tail).help(hint)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -150,10 +151,46 @@ struct IconButton: View {
     }
 }
 
-/// A pop-up over the whole controls column.
-private extension View {
-    func columnPicker() -> some View {
-        labelsHidden().frame(maxWidth: .infinity, alignment: .leading)
+/// A pop-up drawn like the fields (Orkestro's Select): the whole controls column wide, white box,
+/// the chosen item and ⌃⌄ on the right — every pop-up in a dialog has the same width.
+struct MacSelect<Value: Hashable>: View {
+    /// (value, label) pairs.
+    let options: [(Value, String)]
+    @Binding var value: Value
+    @State private var hover = false
+
+    var body: some View {
+        Menu {
+            ForEach(options.indices, id: \.self) { i in
+                Button {
+                    value = options[i].0
+                } label: {
+                    if options[i].0 == value { Label(options[i].1, systemImage: "checkmark") } else { Text(options[i].1) }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(options.first { $0.0 == value }?.1 ?? "")
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .foregroundStyle(Color.primary)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 7)
+            .frame(height: 24)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 6).fill(DialogColors.field))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(hover ? Color.primary.opacity(0.25) : DialogColors.fieldBorder, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .frame(width: controlWidth)
+        .onHover { hover = $0 }
     }
 }
 
@@ -163,12 +200,10 @@ struct OverridePicker: View {
     @Binding var value: Bool?
 
     var body: some View {
-        Picker("", selection: $value) {
-            Text(L.t("common.default", global ? L.t("common.on") : L.t("common.off"))).tag(Bool?.none)
-            Text(L.t("common.on")).tag(Bool?.some(true))
-            Text(L.t("common.off")).tag(Bool?.some(false))
-        }
-        .columnPicker()
+        MacSelect(options: [(Bool?.none, L.t("common.default", global ? L.t("common.on") : L.t("common.off"))),
+                            (Bool?.some(true), L.t("common.on")),
+                            (Bool?.some(false), L.t("common.off"))],
+                  value: $value)
     }
 }
 
@@ -179,11 +214,8 @@ struct OptionPicker: View {
     @Binding var value: String?
 
     var body: some View {
-        Picker("", selection: $value) {
-            Text(L.t("common.default", globalLabel)).tag(String?.none)
-            ForEach(options, id: \.value) { o in Text(o.label).tag(String?.some(o.value)) }
-        }
-        .columnPicker()
+        let items: [(String?, String)] = [(nil, L.t("common.default", globalLabel))] + options.map { (Optional($0.value), $0.label) }
+        MacSelect(options: items, value: $value)
     }
 }
 
@@ -340,14 +372,12 @@ struct ConnectionEditor: View {
             }
             if node.kind == .ftp {
                 EditorRow(label: L.t("conn.encryption"), hint: node.encryption == .none ? L.t("conn.plainWarn") : nil, hintColor: .orange) {
-                    Picker("", selection: Binding(get: { node.encryption }, set: { e in
-                        // The standard port follows the protocol when it was the standard one.
-                        if Int(portText) == node.encryption.defaultPort { portText = String(e.defaultPort) }
-                        node.encryption = e
-                    })) {
-                        ForEach(FtpEncryption.allCases, id: \.self) { e in Text(L.t("conn.encryptions.\(e.rawValue)")).tag(e) }
-                    }
-                    .columnPicker()
+                    MacSelect(options: FtpEncryption.allCases.map { ($0, L.t("conn.encryptions.\($0.rawValue)")) },
+                              value: Binding(get: { node.encryption }, set: { e in
+                                  // The standard port follows the protocol when it was the standard one.
+                                  if Int(portText) == node.encryption.defaultPort { portText = String(e.defaultPort) }
+                                  node.encryption = e
+                              }))
                 }
                 EditorRow(label: L.t("conn.startDir")) {
                     MacField(placeholder: L.t("conn.startDirPlaceholder"), text: $node.startDir)
@@ -453,12 +483,10 @@ struct VpnForm: View {
         let folderVpn = folderVpnName
         EditorCard(hint: L.t("conn.vpnHint")) {
             EditorRow(label: "VPN") {
-                Picker("", selection: Binding(get: { node.vpnMode }, set: { node.vpnMode = $0 })) {
-                    Text(L.t("conn.vpnFolder", folderVpn ?? "—")).tag(VpnMode.folder)
-                    Text(L.t("conn.vpnNone")).tag(VpnMode.none)
-                    Text(L.t("conn.vpnCustom")).tag(VpnMode.custom)
-                }
-                .columnPicker()
+                MacSelect(options: [(VpnMode.folder, L.t("conn.vpnFolder", folderVpn ?? "—")),
+                                    (VpnMode.none, L.t("conn.vpnNone")),
+                                    (VpnMode.custom, L.t("conn.vpnCustom"))],
+                          value: Binding(get: { node.vpnMode }, set: { node.vpnMode = $0 }))
             }
             if node.vpnMode == .custom {
                 VpnServiceRow(value: Binding(get: { node.vpn }, set: { node.vpn = $0 }))
@@ -485,14 +513,16 @@ struct VpnServiceRow: View {
     var body: some View {
         let names = vpn.services.map(\.name)
         EditorRow(label: L.t("conn.vpnService"), hint: names.isEmpty ? L.t("conn.noVpns") : nil) {
-            Picker("", selection: $value) {
-                Text(emptyLabel).tag(String?.none)
-                if let v = value, !names.contains(v) { Text(L.t("conn.notFound", v)).tag(String?.some(v)) }
-                ForEach(names, id: \.self) { n in Text(n).tag(String?.some(n)) }
-            }
-            .columnPicker()
+            MacSelect(options: items(names), value: $value)
         }
         .onAppear { vpn.loadServices() }
+    }
+
+    private func items(_ names: [String]) -> [(String?, String)] {
+        var out: [(String?, String)] = [(nil, emptyLabel)]
+        if let v = value, !names.contains(v) { out.append((v, L.t("conn.notFound", v))) }
+        out += names.map { (Optional($0), $0) }
+        return out
     }
 }
 

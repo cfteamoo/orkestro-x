@@ -229,16 +229,7 @@ struct TreeRow: View {
         let font = Font.system(size: size * 0.8, weight: iconWeight)
         // Outline only, in one colour (macOS would tint the screen of the monitor icon).
         if live && !node.isFolder {
-            ZStack {
-                Image(systemName: symbol(for: node.kind)).symbolVariant(.fill)
-                    .foregroundStyle((active ? Color.white : Color.green).opacity(0.25))
-                Image(systemName: symbol(for: node.kind))
-                    .symbolVariant(.none)
-                    .symbolRenderingMode(.monochrome)
-                    .foregroundStyle(active ? Color.white : Color.green)
-            }
-            .font(font)
-            .frame(width: size, height: size)
+            LiveIcon(kind: node.kind, color: active ? .white : LiveIcon.stroke, size: size)
         } else {
             Image(systemName: symbol(for: node.kind))
                 .symbolVariant(.none)
@@ -278,6 +269,47 @@ struct TreeRow: View {
         case "tighter": return -0.4
         default: return 0
         }
+    }
+}
+
+/// An open connection's icon, drawn as Orkestro's: a green outline with a light green tint inside
+/// the screen (RDP), the terminal window (SSH) or the drive (FTP).
+struct LiveIcon: View {
+    static let stroke = Color(red: 0x28 / 255, green: 0xB1 / 255, blue: 0x4C / 255)
+    static let tint = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255).opacity(0.18)
+    let kind: NodeKind
+    let color: Color
+    let size: CGFloat
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let k = sz.width / 24
+            func r(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect { CGRect(x: x * k, y: y * k, width: w * k, height: h * k) }
+            func p(_ pts: [(CGFloat, CGFloat)]) -> Path {
+                var path = Path()
+                path.move(to: CGPoint(x: pts[0].0 * k, y: pts[0].1 * k))
+                for q in pts.dropFirst() { path.addLine(to: CGPoint(x: q.0 * k, y: q.1 * k)) }
+                return path
+            }
+            let style = StrokeStyle(lineWidth: 1.75 * k, lineCap: .round, lineJoin: .round)
+            let shape: Path
+            var lines: [Path] = []
+            switch kind {
+            case .rdp:
+                shape = Path(roundedRect: r(2, 3, 20, 14), cornerRadius: 2 * k)
+                lines = [p([(8, 21), (16, 21)]), p([(12, 17), (12, 21)])]
+            case .ssh:
+                shape = Path(roundedRect: r(3, 3, 18, 18), cornerRadius: 2 * k)
+                lines = [p([(7, 11), (9, 9), (7, 7)]), p([(11, 13), (15, 13)])]
+            default:
+                shape = Path(roundedRect: r(2, 12, 20, 8), cornerRadius: 2 * k)
+                lines = [p([(5.5, 12), (8, 5), (16, 5), (18.5, 12)]), p([(6, 16), (6.01, 16)]), p([(10, 16), (10.01, 16)])]
+            }
+            ctx.fill(shape, with: .color(color == .white ? Color.white.opacity(0.25) : Self.tint))
+            ctx.stroke(shape, with: .color(color), style: style)
+            for l in lines { ctx.stroke(l, with: .color(color), style: style) }
+        }
+        .frame(width: size, height: size)
     }
 }
 

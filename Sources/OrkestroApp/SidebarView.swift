@@ -59,6 +59,7 @@ struct SidebarToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         let buttons = model.settings.toolbar.filter { OrkestroCore.Settings.allToolbarButtons.contains($0) }
+        // Thin outlines in one style, the toolbar's own grey.
         ToolbarItemGroup(placement: .automatic) {
             ForEach(buttons, id: \.self) { b in
                 if b == "sort" {
@@ -71,7 +72,7 @@ struct SidebarToolbar: ToolbarContent {
                     .help(L.t("toolbar.\(b)"))
                 } else {
                     Button { run(b) } label: {
-                        Label(L.t("toolbarShort.\(b)"), systemImage: Self.icon(b)).symbolVariant(.fill)
+                        Label(L.t("toolbarShort.\(b)"), systemImage: Self.icon(b))
                     }
                     .help(L.t("toolbar.\(b)"))
                     .disabled(!enabled(b))
@@ -87,12 +88,12 @@ struct SidebarToolbar: ToolbarContent {
         case "new-ftp": return "externaldrive.connected.to.line.below"
         case "new-folder": return "folder.badge.plus"
         case "properties": return "pencil"
-        case "copy-user": return "person.crop.circle"
+        case "copy-user": return "person"
         case "copy-pass": return "key"
         case "delete": return "trash"
         case "sort": return "arrow.up.arrow.down"
         case "settings": return "gearshape"
-        case "collapse": return "rectangle.compress.vertical"
+        case "collapse": return "folder.badge.minus"
         default: return "questionmark"
         }
     }

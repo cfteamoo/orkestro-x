@@ -487,7 +487,14 @@ final class AppModel {
         focusRequest += 1
     }
 
-    var openNodeIds: Set<String> { Set(tabs.compactMap(\.nodeId)) }
+    /// Open or opening connections (an ended or failed session no longer counts, as in Orkestro).
+    var openNodeIds: Set<String> {
+        Set(tabs.compactMap { t in
+            guard let id = t.nodeId else { return nil }
+            let st = Sessions.shared.status(t.id)
+            return st == .closed || st == .error ? nil : id
+        })
+    }
 
     /// Open sessions that would be closed by quitting.
     var openSessionCount: Int { tabs.filter { $0.kind != .home }.count }
