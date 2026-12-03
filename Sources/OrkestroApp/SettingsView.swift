@@ -11,8 +11,8 @@ struct SettingsView: View {
         TabView {
             GeneralSettings().tabItem { Label(L.t("settings.sections.general"), systemImage: "gearshape") }
             ListSettings().tabItem { Label(L.t("settings.sections.appearance"), systemImage: "paintpalette") }
-            TerminalSettings().tabItem { Label(L.t("settings.sections.terminal"), systemImage: "apple.terminal") }
             RdpSettings().tabItem { Label(L.t("settings.sections.rdp"), systemImage: "display") }
+            TerminalSettings().tabItem { Label(L.t("settings.sections.terminal"), systemImage: "apple.terminal") }
             FilesSettings().tabItem { Label(L.t("settings.sections.files"), systemImage: "externaldrive.connected.to.line.below") }
             VpnSettings().tabItem { Label(L.t("settings.sections.vpn"), systemImage: "network.badge.shield.half.filled") }
             NotificationSettings().tabItem { Label(L.t("settings.sections.notifications"), systemImage: "bell") }
@@ -147,18 +147,8 @@ struct ListSettings: View {
                     Text(L.t("settings.renderings.thin")).tag("thin")
                 }
             }
-            // The buttons are in the system toolbar: compact or regular, kept in Orkestro's
-            // toolbarSize ("small" = compact; Orkestro's medium / large = regular).
+            // The buttons are in the system toolbar, always compact and without labels.
             Section(L.t("settings.sections.toolbar")) {
-                Picker(L.t("settings.toolbarStyle"), selection: Binding(
-                    get: { model.compactToolbar },
-                    set: { compact in model.updateSettings { $0.set("toolbarSize", compact ? "small" : "medium") } })) {
-                    Text(L.t("settings.toolbarStyles.compact")).tag(true)
-                    Text(L.t("settings.toolbarStyles.regular")).tag(false)
-                }
-                .pickerStyle(.segmented)
-                Hint(L.t("settings.toolbarStyleHint"))
-                Toggle(L.t("settings.toolbarLabels"), isOn: b.bool("toolbarLabels"))
                 ToolbarEditor()
                 Hint(L.t("settings.toolbarHint"))
             }

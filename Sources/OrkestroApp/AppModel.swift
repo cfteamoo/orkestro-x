@@ -502,7 +502,8 @@ final class AppModel {
     }
 
     /// Settings → Toolbar: compact (Orkestro's "small" size, the default) or regular window toolbar.
-    var compactToolbar: Bool { settings.string("toolbarSize") == "small" }
+    /// Always compact now (the owner removed the switch); a stored "medium" is ignored.
+    var compactToolbar: Bool { true }
 
     /// Open or opening connections (an ended or failed session no longer counts, as in Orkestro).
     var openNodeIds: Set<String> {

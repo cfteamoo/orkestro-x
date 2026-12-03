@@ -365,18 +365,26 @@ struct TabBackdrop: View {
         let active = model.activeTabId
         Canvas { ctx, size in
             let left = g.originX - ownX
-            ctx.clip(to: Path(CGRect(x: left, y: 0, width: g.tabsWidth, height: size.height)))
-            for (id, f) in g.frames {
+            // From the column's own left edge: the first tab's background covers the margin
+            // macOS keeps before a toolbar item.
+            ctx.clip(to: Path(CGRect(x: 0, y: 0, width: left + g.tabsWidth, height: size.height)))
+            let order = g.frames.sorted { $0.value.minX < $1.value.minX }
+            for (i, (id, f)) in order.enumerated() {
                 let dx = g.dragId == id ? g.dragDX : 0
-                let r = CGRect(x: left + f.minX + dx, y: 0, width: f.width, height: size.height)
+                var r = CGRect(x: left + f.minX + dx, y: 0, width: f.width, height: size.height)
+                if i == 0, dx == 0, r.minX > 0, r.minX <= 40 { r = CGRect(x: 0, y: 0, width: r.maxX, height: r.height) }
                 if id == active {
                     ctx.fill(Path(r), with: .color(Color.accentColor.opacity(0.15)))
                     ctx.fill(Path(CGRect(x: r.minX, y: r.maxY - 2, width: r.width, height: 2)), with: .color(Color.accentColor))
                 } else if id == g.hoverId {
                     ctx.fill(Path(r), with: .color(Color.primary.opacity(0.06)))
                 }
-                ctx.fill(Path(CGRect(x: r.maxX - 0.5, y: 8, width: 0.5, height: max(0, size.height - 16))),
-                         with: .color(DialogColors.tabBorder))
+                // A hairline after the tab, over the whole height; none on either side of the
+                // active tab.
+                let nextActive = i + 1 < order.count && order[i + 1].key == active
+                if id != active && !nextActive {
+                    ctx.fill(Path(CGRect(x: r.maxX - 0.5, y: 0, width: 0.5, height: size.height)), with: .color(DialogColors.tabBorder))
+                }
             }
         }
         .frame(height: height)

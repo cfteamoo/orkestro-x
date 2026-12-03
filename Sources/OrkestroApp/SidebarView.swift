@@ -48,7 +48,7 @@ struct SidebarView: View {
         // the sidebar (as in Royal TSX): drawn by macOS, the window buttons centred beside them.
         TreeView()
             .toolbar { SidebarToolbar(model: model) }
-            .background(ToolbarDisplayMode(labels: model.settings.bool("toolbarLabels"), compact: model.compactToolbar))
+            .background(ToolbarDisplayMode(labels: false, compact: model.compactToolbar))
     }
 }
 
@@ -61,7 +61,8 @@ struct SidebarToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         let buttons = model.settings.toolbar.filter { OrkestroCore.Settings.allToolbarButtons.contains($0) }
-        let labels = model.settings.bool("toolbarLabels")
+        // Always without labels (the owner removed the switch); a stored "on" is ignored.
+        let labels = false
         let size: CGFloat = model.compactToolbar ? 17 : 20
         ToolbarItemGroup(placement: .automatic) {
             ForEach(buttons, id: \.self) { b in

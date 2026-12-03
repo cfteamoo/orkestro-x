@@ -30,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
             AppModel.shared.start()
+            // Ready before the first property sheet opens.
+            VpnController.shared.loadServices()
             AppDelegate.hideSystemHelp()
         }
     }

@@ -23,20 +23,21 @@ struct MainView: View {
             }
         }
         .background(WindowAccessor())
-        .preferredColorScheme(colorScheme)
+        // The theme for the whole app (Settings, property sheets and menus too), not only
+        // this window.
+        .onChange(of: model.settings.string("theme"), initial: true) { _, theme in
+            switch theme {
+            case "light": NSApp.appearance = NSAppearance(named: .aqua)
+            case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+            default: NSApp.appearance = nil
+            }
+        }
         .onAppear {
             let open = openSettingsWindow
             model.openSettingsAction = { open() }
         }
     }
 
-    private var colorScheme: ColorScheme? {
-        switch model.settings.string("theme") {
-        case "light": return .light
-        case "dark": return .dark
-        default: return nil
-        }
-    }
 }
 
 /// The window once the connections are open: the system sidebar (as Finder on macOS 26), tab bar,
@@ -113,7 +114,7 @@ struct ReadyView: View {
     private var stripReserve: CGFloat {
         if model.sidebarVisible { return 28 }
         let n = CGFloat(model.settings.toolbar.filter { OrkestroCore.Settings.allToolbarButtons.contains($0) }.count)
-        let each: CGFloat = model.settings.bool("toolbarLabels") ? 78 : 44
+        let each: CGFloat = 44
         return (model.fullScreen ? 28 : 100) + n * each + 16
     }
 

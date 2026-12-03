@@ -1,5 +1,17 @@
 # Orkestro X release notes
 
+## 0.21
+
+- Tabs: the hairlines between tabs run over the whole height; none on either side of the active
+  tab; the first tab's background reaches the sidebar's edge (no gap before it).
+- Settings → Appearance → Toolbar: the "Toolbar style" and "Labels under icons" switches are
+  gone. The toolbar is always compact and without labels.
+- Settings: RDP comes before SSH.
+- The dark (or light) theme chosen in Settings applies to the whole app: the Settings window,
+  property sheets and menus, not only the main window.
+- Properties: the VPN field no longer flashes "not found" when the sheet opens. The VPN list is
+  loaded at launch and kept.
+
 ## 0.20
 
 - Tabs are as tall as the toolbar row: the active tab's tint, its underline (now right on the

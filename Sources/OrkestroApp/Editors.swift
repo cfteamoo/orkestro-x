@@ -520,7 +520,7 @@ struct VpnServiceRow: View {
 
     var body: some View {
         let names = vpn.services.map(\.name)
-        EditorRow(label: L.t("conn.vpnService"), hint: names.isEmpty ? L.t("conn.noVpns") : nil) {
+        EditorRow(label: L.t("conn.vpnService"), hint: names.isEmpty && vpn.servicesLoaded ? L.t("conn.noVpns") : nil) {
             MacSelect(options: items(names), value: $value)
         }
         .onAppear { vpn.loadServices() }
@@ -528,7 +528,9 @@ struct VpnServiceRow: View {
 
     private func items(_ names: [String]) -> [(String?, String)] {
         var out: [(String?, String)] = [(nil, emptyLabel)]
-        if let v = value, !names.contains(v) { out.append((v, L.t("conn.notFound", v.vpnShown))) }
+        // Until the list has come once, the stored name is shown as it is (the field flashed
+        // "not found" for a moment when the sheet opened).
+        if let v = value, !names.contains(v) { out.append((v, vpn.servicesLoaded ? L.t("conn.notFound", v.vpnShown) : v.vpnShown)) }
         out += names.map { (Optional($0), $0.vpnShown) }
         return out
     }

@@ -83,6 +83,8 @@ final class VpnController {
 
     private(set) var connected: [String] = []
     private(set) var services: [VpnService] = []
+    /// The list has come from macOS at least once (before that a stored name is not "not found").
+    private(set) var servicesLoaded = false
     /// Progress per session tab.
     var steps: [String: VpnStep] = [:]
 
@@ -155,7 +157,12 @@ final class VpnController {
     }
 
     func loadServices() {
-        Task { if let list = try? await engine.ops.list() { services = list } }
+        Task {
+            if let list = try? await engine.ops.list() {
+                if services != list { services = list }
+                servicesLoaded = true
+            }
+        }
     }
 
     func disconnect(_ name: String) {
