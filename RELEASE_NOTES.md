@@ -1,5 +1,12 @@
 # Orkestro X release notes
 
+## 0.18
+
+- Tabs keep their own width (by name) and go one after another up to the VPN indicator: they no
+  longer squeeze into the left half of the strip. A stack offered the tabs and the free space
+  equal shares, and tabs that could shorten their names settled for half.
+- The tab strip's width is set outright (the strip minus the VPN indicator).
+
 ## 0.17
 
 - The tabs take the whole strip up to the VPN indicator; the empty space after the last tab

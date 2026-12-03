@@ -33,10 +33,12 @@ struct TabBarView: View {
 
     /// A toolbar item's height (the tabs are 26).
     static let height: CGFloat = 28
-    /// The visible width of the scrolled tabs.
-    @State private var stripWidth: CGFloat = 0
+    /// The VPN indicator's own width; the tabs get exactly the rest of the strip.
+    @State private var vpnWidth: CGFloat = 0
     /// Behind the strip: right clicks on tabs are found against it.
     @State private var anchor = MenuAnchor.Box()
+
+    private var tabsWidth: CGFloat { max(40, width - vpnWidth - 4) }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -59,6 +61,9 @@ struct TabBarView: View {
                         }
                     }
                     .padding(.horizontal, 2)
+                    // Tabs never shrink: a stack offers its flexible children equal shares, and
+                    // tabs that could truncate took just half the strip and squeezed into it.
+                    .fixedSize(horizontal: true, vertical: false)
                     .frame(height: Self.height)
                     .coordinateSpace(name: "tabs")
                     .onPreferenceChange(TabFramesKey.self) { frames = $0 }
@@ -68,19 +73,19 @@ struct TabBarView: View {
                         .frame(minWidth: 20, maxWidth: .infinity)
                 }
                 // At least as wide as the visible strip, so the free space reaches the indicator.
-                .frame(minWidth: stripWidth, alignment: .leading)
+                .frame(minWidth: tabsWidth, alignment: .leading)
                 .frame(height: Self.height)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             .scrollIndicators(.never)
-            // The only flexible child: the tabs get the whole strip up to the VPN indicator (with
-            // a second flexible view the two split the strip and the tabs ended in the middle).
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: Self.height)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
+            // An explicit width (the strip minus the indicator): nothing left to negotiate.
+            .frame(width: tabsWidth, height: Self.height, alignment: .leading)
             // Inside the same toolbar item: as an item of its own, its changing width made
             // macOS re-lay the toolbar and now and then hide it in ».
-            VpnIndicator()
+            // The wrapper is always there, so its width goes back to 0 with the indicator.
+            HStack(spacing: 0) { VpnIndicator() }
+                .fixedSize()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { vpnWidth = $0 }
         }
         .frame(width: width, height: Self.height)
         .coordinateSpace(name: "strip")
