@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 0.23
+
+- RDP with Metal: sharp again. The picture is drawn in the screen's own pixels, each remote
+  pixel as a clean block (0.22 left the last scaling step to the system, which smooths), and it
+  sits on the screen's pixel grid.
+- Settings → RDP → Rendering: Metal (default) or Standard, the previous way. A temporary switch
+  for comparing the two; it applies to open sessions too.
+
 ## 0.22
 
 - RDP: the remote desktop is drawn with Metal. Only the changed part of the picture goes to the

@@ -309,6 +309,13 @@ struct RdpSettings: View {
         let s = model.settings
         Form {
             Section(L.t("settings.display")) {
+                // Temporary: for comparing Metal with the previous image layer.
+                Picker(L.t("settings.rdpRenderer"), selection: b.string("rdpRenderer")) {
+                    Text(L.t("settings.rdpRenderers.metal")).tag("metal")
+                    Text(L.t("settings.rdpRenderers.cg")).tag("cg")
+                }
+                .pickerStyle(.segmented)
+                Hint(L.t("settings.rdpRendererHint"))
                 Toggle(L.t("settings.highDpi"), isOn: b.bool("rdpHighDpi"))
                 Hint(L.t("settings.retinaHint"))
                 VStack(alignment: .leading) {

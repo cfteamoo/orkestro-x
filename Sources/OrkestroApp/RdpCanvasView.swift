@@ -14,8 +14,10 @@ final class RdpCanvasView: NSView {
 
     private var framebuffer: CGContext?
     private let picture = CALayer()
-    /// Metal drawing; nil = the image layer (`defaults write … rdpRenderer cg` forces it).
-    private let metal: RdpMetalRenderer? = UserDefaults.standard.string(forKey: "rdpRenderer") == "cg" ? nil : RdpMetalRenderer()
+    /// Metal drawing; nil = the image layer (Settings → RDP → Rendering, or
+    /// `defaults write … rdpRenderer cg`, or Metal could not be set up).
+    private var metal: RdpMetalRenderer?
+    private var metalFailed = false
     /// At most one Metal draw per display refresh, and only when something changed.
     private var link: CADisplayLink?
     private var needsFrame = false
@@ -32,11 +34,44 @@ final class RdpCanvasView: NSView {
         layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         picture.contentsGravity = .resize
         picture.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "frame": NSNull()]
-        layer?.addSublayer(metal?.layer ?? picture)
+        layer?.addSublayer(picture)
+        applyRenderer()
         updateTracking()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// Follow the Rendering setting: swap the Metal layer and the image layer, also while a
+    /// session is open.
+    private func applyRenderer() {
+        let want = !metalFailed && AppModel.shared.settings.string("rdpRenderer") != "cg"
+            && UserDefaults.standard.string(forKey: "rdpRenderer") != "cg"
+        if want, metal == nil {
+            guard let m = RdpMetalRenderer() else { metalFailed = true; return }
+            metal = m
+            if let fb = framebuffer { m.resize(width: fb.width, height: fb.height) }
+            picture.removeFromSuperlayer()
+            picture.contents = nil
+            layer?.addSublayer(m.layer)
+            startLink()
+        } else if !want, let m = metal {
+            m.layer.removeFromSuperlayer()
+            metal = nil
+            link?.invalidate()
+            link = nil
+            layer?.addSublayer(picture)
+            present()
+        }
+    }
+
+    private func startLink() {
+        link?.invalidate()
+        link = nil
+        guard metal != nil, window != nil else { return }
+        link = displayLink(target: self, selector: #selector(tick))
+        link?.add(to: .main, forMode: .common)
+        requestFrame()
+    }
 
     func resizeFramebuffer(width: Int, height: Int) {
         guard width > 0, height > 0 else { return }
@@ -80,6 +115,7 @@ final class RdpCanvasView: NSView {
     /// 1:1 when the remote size matches the view (±2 points), from the top-left corner;
     /// otherwise fitted and centered.
     func layoutPicture() {
+        applyRenderer()
         guard let fb = framebuffer, bounds.width > 0 else { return }
         let w = Double(fb.width), h = Double(fb.height)
         let cssW = w / ratio, cssH = h / ratio
@@ -95,13 +131,17 @@ final class RdpCanvasView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if let metal {
-            metal.layer.frame = pictureRect
+            // On the screen's pixel grid: a picture off it by a fraction of a point is blurred.
+            let px = { (v: CGFloat) in (v * scale).rounded() / scale }
+            let r = CGRect(x: px(pictureRect.minX), y: px(pictureRect.minY), width: px(pictureRect.width), height: px(pictureRect.height))
+            metal.layer.frame = r
             metal.layer.contentsScale = scale
-            // Exact: one frame pixel per drawable pixel. Otherwise the layer's own pixels, and
-            // the GPU scales the frame to them.
-            metal.layer.drawableSize = pixelExact
-                ? CGSize(width: w, height: h)
-                : CGSize(width: max(1, (pictureRect.width * scale).rounded()), height: max(1, (pictureRect.height * scale).rounded()))
+            // Always drawn in the screen's own pixels, so nothing is left for the system to
+            // scale (it smooths, and server text without font smoothing went soft). In the exact
+            // mode each remote pixel becomes a clean block, as the image layer did it.
+            metal.layer.drawableSize = CGSize(width: max(1, (r.width * scale).rounded()), height: max(1, (r.height * scale).rounded()))
+            metal.layer.magnificationFilter = pixelExact ? .nearest : .linear
+            metal.layer.minificationFilter = pixelExact ? .nearest : .linear
         } else {
             picture.frame = pictureRect
             picture.magnificationFilter = pixelExact ? .nearest : .linear
@@ -154,11 +194,7 @@ final class RdpCanvasView: NSView {
         link = nil
         if let w = window {
             NotificationCenter.default.addObserver(self, selector: #selector(windowResigned), name: NSWindow.didResignKeyNotification, object: w)
-            if metal != nil {
-                link = displayLink(target: self, selector: #selector(tick))
-                link?.add(to: .main, forMode: .common)
-                requestFrame()
-            }
+            startLink()
         }
         session?.viewChanged()
     }

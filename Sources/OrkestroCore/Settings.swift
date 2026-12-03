@@ -24,6 +24,7 @@ public struct Settings: Equatable, Sendable {
         "iconColorMode": "single",
         "typeColors": ["folder": 0, "rdp": 4, "ssh": 6, "ftp": 1],
         "typeCustomColors": ["folder": "", "rdp": "", "ssh": "", "ftp": ""],
+        "rdpRenderer": "metal",
         "toolbarSize": "small",
         "toolbarLabels": false,
         "toolbar": ["new-rdp", "new-ssh", "new-folder", "properties", "copy-user", "copy-pass", "settings", "collapse"],
