@@ -77,7 +77,7 @@ struct ReadyView: View {
                     // column's width minus a margin, and minus the window buttons while the
                     // sidebar is hidden (too wide, macOS would hide it in »).
                     ToolbarItem(placement: .navigation) {
-                        TabBarView(width: max(160, detailWidth - (model.sidebarVisible || model.fullScreen ? 56 : 140)))
+                        TabBarView(width: max(160, detailWidth - (model.sidebarVisible || model.fullScreen ? 28 : 112)))
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }

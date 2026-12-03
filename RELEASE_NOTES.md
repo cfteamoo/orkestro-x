@@ -1,5 +1,14 @@
 # Orkestro X release notes
 
+## 0.16
+
+- Right-clicking (or Control-clicking) a tab shows its menu: the click is caught for the whole
+  app before the window toolbar, which took it for its own menu, can.
+- The tabs take the strip first and the free space comes after them (they split it in half and
+  the tabs ended in the middle).
+- The VPN indicator sits closer to the right edge.
+- The toolbar icons stand evenly: the same gaps between them and at both ends of the capsule.
+
 ## 0.15
 
 - Right-clicking a tab shows its menu again (in the window toolbar, the toolbar took the right

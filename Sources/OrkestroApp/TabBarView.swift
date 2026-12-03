@@ -33,6 +33,11 @@ struct TabBarView: View {
 
     /// A toolbar item's height (the tabs are 26).
     static let height: CGFloat = 28
+    /// The tabs' own width: the strip gives them that much first, the free space gets the rest
+    /// (both flexible, they split the strip in half and the tabs ended in the middle).
+    @State private var contentWidth: CGFloat = 0
+    /// Behind the strip: right clicks on tabs are found against it.
+    @State private var anchor = MenuAnchor.Box()
 
     var body: some View {
         HStack(spacing: 4) {
@@ -44,7 +49,9 @@ struct TabBarView: View {
                             .offset(x: dragId == tab.id ? dragDX : 0)
                             .zIndex(dragId == tab.id ? 1 : 0)
                             .background(GeometryReader { g in
-                                Color.clear.preference(key: TabFramesKey.self, value: [tab.id: g.frame(in: .named("tabs"))])
+                                Color.clear
+                                    .preference(key: TabFramesKey.self, value: [tab.id: g.frame(in: .named("tabs"))])
+                                    .preference(key: StripFramesKey.self, value: [tab.id: g.frame(in: .named("strip"))])
                             })
                     }
                     if dragId != nil && target == nil {
@@ -55,9 +62,12 @@ struct TabBarView: View {
                 .frame(height: Self.height)
                 .coordinateSpace(name: "tabs")
                 .onPreferenceChange(TabFramesKey.self) { frames = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
             }
             .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             .scrollIndicators(.never)
+            .frame(maxWidth: max(contentWidth, 1))
+            .layoutPriority(1)
             .frame(height: Self.height)
             // Free space moves the window.
             WindowDragArea()
@@ -67,6 +77,10 @@ struct TabBarView: View {
             VpnIndicator()
         }
         .frame(width: width, height: Self.height)
+        .coordinateSpace(name: "strip")
+        .background(MenuAnchor(box: anchor))
+        .onPreferenceChange(StripFramesKey.self) { f in TabMenuMonitor.shared.frames = f }
+        .onAppear { TabMenuMonitor.shared.install(anchor: anchor) }
         .onChange(of: model.settings.bool("showHome")) { _, show in
             if !show && model.activeTabId == "home", let first = model.tabs.first(where: { $0.kind != .home }) {
                 model.select(tab: first.id)
@@ -173,9 +187,7 @@ struct TabChip: View {
                     .onChanged { onDrag($0) }
                     .onEnded { _ in onDragEnd() },
                  including: tab.kind == .home ? .subviews : .all)
-        // Right-click: an AppKit menu (in the window toolbar, SwiftUI's context menu never shows —
-        // the toolbar takes the right click for its own menu).
-        .overlay { if tab.kind != .home { RightClickMenu { TabMenuBuilder.menu(for: tab) } } }
+        // Right-click: TabMenuMonitor (the window toolbar takes right clicks on its items).
         .help(tab.kind == .home ? L.t("tabs.home") : tab.title)
     }
 
@@ -189,40 +201,45 @@ struct TabChip: View {
     }
 }
 
-/// An invisible view that catches only right clicks (and Control-clicks) and shows a menu; other
-/// clicks go through to the view under it.
-struct RightClickMenu: NSViewRepresentable {
-    let build: () -> NSMenu
+/// Tab frames in the strip's own coordinates, for right clicks.
+struct StripFramesKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
 
-    final class Catcher: NSView {
-        var build: (() -> NSMenu)?
+/// Right clicks (and Control-clicks) on tabs, caught for the whole app before the window sees
+/// them: the window toolbar, where the tabs live, takes right clicks on its items for its own
+/// menu, so neither SwiftUI's context menu nor a view of ours over the tab ever got them. A click
+/// that falls on a tab shows that tab's menu; any other click goes on untouched.
+@MainActor
+final class TabMenuMonitor {
+    static let shared = TabMenuMonitor()
+    var frames: [String: CGRect] = [:]
+    private var anchor: MenuAnchor.Box?
+    private var monitor: Any?
 
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            guard let e = NSApp.currentEvent else { return nil }
-            let right = e.type == .rightMouseDown || e.type == .rightMouseUp
-                || (e.type == .leftMouseDown && e.modifierFlags.contains(.control))
-            return right ? super.hitTest(point) : nil
-        }
-
-        override func rightMouseDown(with event: NSEvent) { show(event) }
-
-        override func mouseDown(with event: NSEvent) {
-            if event.modifierFlags.contains(.control) { show(event) } else { super.mouseDown(with: event) }
-        }
-
-        private func show(_ event: NSEvent) {
-            guard let menu = build?() else { return }
-            NSMenu.popUpContextMenu(menu, with: event, for: self)
+    func install(anchor: MenuAnchor.Box) {
+        self.anchor = anchor
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { event in
+            MainActor.assumeIsolated { TabMenuMonitor.shared.handle(event) }
         }
     }
 
-    func makeNSView(context: Context) -> Catcher {
-        let v = Catcher()
-        v.build = build
-        return v
+    private func handle(_ event: NSEvent) -> NSEvent? {
+        let right = event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+        guard right, let v = anchor?.view, let w = v.window, event.window === w else { return event }
+        let p = v.convert(event.locationInWindow, from: nil)
+        guard v.bounds.contains(p) else { return event }
+        // The frames are top-down (SwiftUI); the anchor view may count from the bottom.
+        let point = CGPoint(x: p.x, y: v.isFlipped ? p.y : v.bounds.height - p.y)
+        guard let id = frames.first(where: { $0.value.contains(point) })?.key,
+              let tab = AppModel.shared.tabs.first(where: { $0.id == id }), tab.kind != .home else { return event }
+        NSMenu.popUpContextMenu(TabMenuBuilder.menu(for: tab), with: event, for: v)
+        return nil
     }
-
-    func updateNSView(_ v: Catcher, context: Context) { v.build = build }
 }
 
 /// The tab's menu (right click; doesn't switch to the tab), in Orkestro's order.

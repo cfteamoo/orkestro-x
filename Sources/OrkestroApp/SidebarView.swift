@@ -187,7 +187,10 @@ struct ToolbarIconStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .frame(width: size + 15, height: 28)
+                // As wide as the icon plus the same margin on each side: even gaps between icons
+                // and at both ends of the capsule (equal cells left wide icons crowded).
+                .padding(.horizontal, 7)
+                .frame(height: 28)
                 .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(configuration.isPressed ? 0.14 : hover ? 0.06 : 0)))
                 .contentShape(Rectangle())
                 .opacity(enabled ? 1 : 0.3)
