@@ -1,5 +1,16 @@
 # Orkestro X release notes
 
+## 0.34
+
+- FTPS: a transfer right after an upload no longer fails on servers that want the TLS session
+  reused (vsftpd's default). When the server refuses the data connection before any data ("522 …
+  session reuse required"), the transfer is tried once more on a new connection. This was also
+  the test that failed now and then (`testFtpsImplicit`); a new test repeats upload → upload →
+  download 30 times over implicit and explicit TLS.
+- Build: artifact actions updated (no more Node.js 20 warning); the RDP helper's expected FreeRDP
+  is 3.34.1, the version it is built with (a bug-fix and security release; no API change that
+  touches the helper).
+
 ## 0.33
 
 - Text contrast, two steps: high is pure black (white in the dark theme), normal is the dark grey

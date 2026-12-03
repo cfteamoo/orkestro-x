@@ -515,6 +515,17 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
          CURLE_WEIRD_SERVER_REPLY].contains(rc)
     }
 
+    /// The server refused the data connection before any data: with TLS, vsftpd and others want it
+    /// to resume the control connection's session ("522 … session reuse required"). After an
+    /// upload, the session curl keeps for that can be out of date (the new one the server issued
+    /// was never read), and the next transfer on the same connection is refused: measured with
+    /// libcurl 8.5, a download after a small upload about 1 time in 4, a second upload nearly
+    /// always. A fresh connection has a fresh session, so one more try there is safe: the server
+    /// took or gave nothing.
+    static func dataRefused(_ rc: CURLcode, _ c: CurlConn, moved: Bool) -> Bool {
+        c.responseCode == 522 || (rc == CURLE_PARTIAL_FILE && !moved)
+    }
+
     private func transfer(_ url: String, path: String, fd: Int32, upload: Bool, size: Int64, cancel: CancelFlag,
                           onBytes: @escaping @Sendable (Int64) -> Void) throws {
         var attempt = 0
@@ -543,6 +554,8 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
             }
             giveBack(c, healthy: false)
             if attempt == 1 && !moved && Self.connectionBroke(code) { continue }
+            // The handle is not given back, so the next try is on a new connection.
+            if attempt == 1 && Self.dataRefused(code, c, moved: moved) { continue }
             throw Self.mapOp(code, c, path: path)
         }
     }

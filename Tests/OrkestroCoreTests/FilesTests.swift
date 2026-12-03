@@ -455,6 +455,36 @@ final class LiveFilesTests: XCTestCase {
         try await roundTrip(b, label: "ftps")
     }
 
+    /// A transfer right after an upload on the same connection: servers that want the TLS session
+    /// reused refused it (522) when curl's kept session was out of date, and the transfer failed
+    /// ("transfer closed with … bytes remaining"). Each round failed often enough for 30 rounds
+    /// to catch it every time.
+    func testFtpsTransfersAfterUpload() async throws {
+        guard let ftps = env["ORKX_FTPS_PORT"].flatMap(Int.init), let ftp = env["ORKX_FTP_PORT"].flatMap(Int.init) else {
+            throw XCTSkip("no test ftps")
+        }
+        let implicit = try await FtpBackend.connect(.init(host: "127.0.0.1", port: ftps, user: user, password: password, encryption: .implicit), trust: nil)
+        let explicit = try await FtpBackend.connect(.init(host: "127.0.0.1", port: ftp, user: user, password: password, encryption: .explicit)) { _ in true }
+        let content = Data("hello after upload".utf8)
+        let local = tempDir("reuse")
+        let small = local.appendingPathComponent("small.txt")
+        try content.write(to: small)
+        for (label, b) in [("ftps", implicit), ("ftpes", explicit)] {
+            let dir = RemotePath.join(try b.home(), "orkx-reuse-\(label)-\(UUID().uuidString.prefix(6))")
+            try b.mkdir(dir)
+            for i in 0..<30 {
+                let remote = RemotePath.join(dir, "f\(i).txt")
+                try b.upload(small, to: remote, cancel: CancelFlag(), onBytes: { _ in })
+                try b.upload(small, to: remote, cancel: CancelFlag(), onBytes: { _ in })
+                let back = local.appendingPathComponent("\(label)-\(i).txt")
+                try b.download(remote, to: back, cancel: CancelFlag(), onBytes: { _ in })
+                XCTAssertEqual(try Data(contentsOf: back), content, "\(label) round \(i)")
+                try b.remove(remote, isDir: false)
+            }
+            try b.remove(dir, isDir: true)
+        }
+    }
+
     func testFtpErrors() async throws {
         guard let port = env["ORKX_FTP_PORT"].flatMap(Int.init) else { throw XCTSkip("no test ftp") }
         do {
