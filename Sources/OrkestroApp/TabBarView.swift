@@ -93,9 +93,6 @@ struct TabBarView: View {
         .frame(width: width, height: Self.height)
         .coordinateSpace(name: "strip")
         .background(MenuAnchor(box: anchor))
-        .background(ToolbarRowProbe { r, rowTop, rowBottom, columnX in
-            model.stripMeasured(top: rowTop - r.maxY, bottom: r.minY - rowBottom, stripMinX: r.minX, columnMinX: columnX)
-        })
         .onPreferenceChange(StripFramesKey.self) { f in TabMenuMonitor.shared.frames = f }
         .onAppear { TabMenuMonitor.shared.install(anchor: anchor) }
     }

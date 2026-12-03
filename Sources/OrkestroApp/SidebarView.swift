@@ -47,7 +47,6 @@ struct SidebarView: View {
         // The system sidebar (MainView) with the toolbar buttons in the window's own toolbar, above
         // the sidebar (as in Royal TSX): drawn by macOS, the window buttons centred beside them.
         TreeView()
-            .toolbar { SidebarToolbar(model: model) }
             .background(ToolbarDisplayMode(labels: false, compact: model.compactToolbar))
     }
 }
@@ -57,31 +56,17 @@ struct SidebarView: View {
 /// Mac). Inside it SwiftUI measures the icons and shows as many as fit; the rest are in our own
 /// » at the end. macOS gets one element that always fits, so its own » (which took the tabs
 /// with it) is not needed. With the sidebar hidden, all icons. Not checked on a Mac.
-struct SidebarToolbar: ToolbarContent {
+struct SidebarToolbar: View {
     let model: AppModel
+    /// The room for the row (WindowStrip: up to the sidebar's edge); nil = all icons.
+    var width: CGFloat?
 
-    /// Room left free at the sidebar's edge (macOS keeps some space before the column's end).
-    static let edgeMargin: CGFloat = 20
-
-    var body: some ToolbarContent {
+    var body: some View {
         let buttons = model.settings.toolbar.filter { OrkestroCore.Settings.allToolbarButtons.contains($0) }
-        let size: CGFloat = model.compactToolbar ? 17 : 20
-        ToolbarItem(placement: .automatic) {
-            row(buttons, size: size)
-        }
-        // No glass capsule under the icons (the system drew it off the window buttons' line).
-        .sharedBackgroundVisibility(.hidden)
+        row(buttons, size: model.compactToolbar ? 17 : 20)
     }
 
-    /// The row's width over the sidebar; nil with the sidebar hidden (all icons, their own width).
-    private var rowWidth: CGFloat? {
-        guard model.sidebarVisible else { return nil }
-        let start = model.iconRowX ?? 76
-        let end = model.sidebarMaxX ?? model.sidebarWidthNow
-        // Whole points: macOS places the row by its width, and fractions of a point kept the
-        // width and the measured start chasing each other (the icons jittered).
-        return max(36, (end - start - Self.edgeMargin).rounded(.down))
-    }
+    private var rowWidth: CGFloat? { width.map { max(30, $0.rounded(.down)) } }
 
     @ViewBuilder
     private func row(_ buttons: [String], size: CGFloat) -> some View {
@@ -103,8 +88,6 @@ struct SidebarToolbar: ToolbarContent {
                 icons(buttons, size: size).fixedSize()
             }
         }
-        // Only a move of a whole point counts (see rowWidth).
-        .background(WindowX { x in if abs((model.iconRowX ?? -9999) - x) >= 1 { model.iconRowX = x } })
         // All icons side by side, measured for the room they need with the sidebar hidden.
         .background(alignment: .leading) {
             icons(buttons, size: size)

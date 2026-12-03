@@ -89,6 +89,9 @@ final class AppModel {
         if g != strip { strip = g }
     }
 
+    /// Where WindowStrip is and where the sidebar ends (StripView measures both at once).
+    var bar = BarGeometry()
+
     /// The sidebar's width now.
     var sidebarWidthNow: CGFloat = 280
     /// Measured on this Mac, in window coordinates: the sidebar's right edge and where the row of
@@ -562,6 +565,15 @@ struct Toast: Identifiable, Equatable {
     let id = UUID()
     var text: String
     var tone: Tone
+}
+
+/// WindowStrip's place in the window and the sidebar's right edge (window coordinates; edge 0 =
+/// the sidebar is hidden).
+struct BarGeometry: Equatable {
+    var x: CGFloat = 76
+    var width: CGFloat = 600
+    var height: CGFloat = 38
+    var edge: CGFloat = 0
 }
 
 /// Where the tabs' toolbar item sits in the toolbar row, measured (window coordinates): its

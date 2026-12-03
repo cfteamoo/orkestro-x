@@ -84,22 +84,10 @@ struct ReadyView: View {
                     detailWidth = w
                     if moved { stripMoved() }
                 }
-                .toolbar {
-                    // The tab strip (with the VPN indicator at its end) is the detail column's one
-                    // toolbar item: the toolbar centres it and handles its clicks. It takes the
-                    // column's width minus a margin, and minus the window buttons while the
-                    // sidebar is hidden (too wide, macOS would hide it in »).
-                    ToolbarItem(placement: .navigation) {
-                        let _ = model.layoutTick
-                        // No margin while the column's width changes (0.24 narrowed the strip by
-                        // 60 pt then: for one frame macOS kept the item centred on its old place
-                        // and the tabs jumped 30 pt right). A strip hidden in » during a quick
-                        // drag comes back once it stops: the tick's odd bit changes the item's
-                        // size by a point, so the toolbar lays it out again.
-                        TabBarView(width: max(160, detailWidth - stripReserve - CGFloat(model.layoutTick & 1)))
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                }
+                // The icons and the tabs are not toolbar items any more (WindowStrip, a title bar
+                // accessory across the window). A spacer keeps the window toolbar, and with it the
+                // row's height: it takes no room and never goes into ».
+                .toolbar { ToolbarSpacer(.flexible) }
             }
             // 60 pt up: clear of a remote Windows taskbar (40 pt on Windows 10, 48 on 11).
             NotificationStack()
@@ -230,6 +218,7 @@ struct WindowAccessor: NSViewRepresentable {
             }
             Self.keepSidebar(in: w)
             AppModel.shared.toolbarHeight = max(28, w.frame.height - w.contentLayoutRect.height)
+            StripAccessory.install(in: w)
             // After any size change: the sidebar's real state, and the toolbar laid out again
             // (items it hid in » while the window was small came back only with the next redraw).
             final class Pending: @unchecked Sendable { var item: DispatchWorkItem? }

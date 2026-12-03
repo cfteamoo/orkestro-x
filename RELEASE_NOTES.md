@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 0.30
+
+- The toolbar icons and the tabs are one strip of our own across the window's title bar row (a
+  title bar accessory), not window toolbar items. macOS no longer lays them out, so a quick drag
+  of the sidebar's edge can't hide them in » or shift them; the sidebar's edge is read in the same
+  pass in which it moves.
+- The first tab starts right at the sidebar's edge.
+
 ## 0.29
 
 - No more jump of the tabs when the sidebar's edge starts moving: the tab strip no longer
