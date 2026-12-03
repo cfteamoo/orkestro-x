@@ -176,10 +176,10 @@ struct ToolbarIconStyle: ButtonStyle {
     let size: CGFloat
 
     func makeBody(configuration: Configuration) -> some View {
-        Body(configuration: configuration, size: size)
+        IconBody(configuration: configuration, size: size)
     }
 
-    private struct Body: View {
+    private struct IconBody: View {
         let configuration: Configuration
         let size: CGFloat
         @Environment(\.isEnabled) private var enabled
