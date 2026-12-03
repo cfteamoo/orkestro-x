@@ -16,9 +16,13 @@ struct WindowStrip: View {
     var body: some View {
         let g = model.bar
         if model.phase == .ready {
-            let sidebar = g.edge > g.x + 30
+            // The sidebar's edge: from the split view itself, read as it moves; if that gave
+            // nothing, the sidebar's own measurement (a frame later, which here only means the
+            // tabs trail the edge a little).
+            let edge = g.edge > 30 ? g.edge : (model.sidebarVisible ? (model.sidebarMaxX ?? 0) : 0)
+            let sidebar = edge > g.x + 30
             // Up to the sidebar's edge; with the sidebar hidden, the icons' own width.
-            let iconsZone = sidebar ? g.edge - g.x : model.iconRowNaturalWidth + 14
+            let iconsZone = sidebar ? edge - g.x : model.iconRowNaturalWidth + 14
             HStack(spacing: 0) {
                 SidebarToolbar(model: model, width: sidebar ? iconsZone - 14 : nil)
                     .padding(.leading, 6)
@@ -38,6 +42,8 @@ struct WindowStrip: View {
 /// same pass in which the window or the split view changes (no wait for a SwiftUI measurement).
 final class StripView: NSView {
     private weak var main: NSWindow?
+    /// The window's split view (sidebar | detail), taken from its own resize notification.
+    private weak var split: NSSplitView?
     private let host: NSHostingView<AnyView>
 
     init(main: NSWindow) {
@@ -56,7 +62,7 @@ final class StripView: NSView {
         nc.addObserver(self, selector: #selector(changed), name: NSWindow.didEnterFullScreenNotification, object: main)
         nc.addObserver(self, selector: #selector(changed), name: NSWindow.didExitFullScreenNotification, object: main)
         nc.addObserver(self, selector: #selector(changed), name: NSWindow.didUpdateNotification, object: main)
-        nc.addObserver(self, selector: #selector(changed), name: NSSplitView.didResizeSubviewsNotification, object: nil)
+        nc.addObserver(self, selector: #selector(splitChanged(_:)), name: NSSplitView.didResizeSubviewsNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -73,6 +79,35 @@ final class StripView: NSView {
 
     @objc private func changed() { refresh() }
 
+    @objc private func splitChanged(_ n: Notification) {
+        if let sv = n.object as? NSSplitView, isMainSplit(sv) { split = sv }
+        refresh()
+    }
+
+    /// The side-by-side split view that spans the window (not one inside a tab).
+    private func isMainSplit(_ sv: NSSplitView) -> Bool {
+        guard let main, sv.window === main, sv.isVertical, sv.subviews.count >= 2 else { return false }
+        return sv.frame.width >= main.frame.width - 4
+    }
+
+    private func findSplit(in v: NSView, depth: Int = 0) -> NSSplitView? {
+        if let sv = v as? NSSplitView, isMainSplit(sv) { return sv }
+        guard depth < 12 else { return nil }
+        for c in v.subviews { if let f = findSplit(in: c, depth: depth + 1) { return f } }
+        return nil
+    }
+
+    /// The sidebar's right edge in the window; 0 if it can't be told from the split view.
+    private func splitEdge() -> CGFloat {
+        guard let main else { return 0 }
+        if split == nil, let root = main.contentView { split = findSplit(in: root) }
+        guard let sv = split, let first = (sv.arrangedSubviews.first ?? sv.subviews.first) else { return 0 }
+        if first.isHidden || sv.isSubviewCollapsed(first) || first.frame.width < 1 { return 0 }
+        let x = first.convert(NSPoint(x: first.bounds.maxX, y: 0), to: nil).x
+        // Only a real sidebar: not wider than most of the window.
+        return x < main.frame.width - 100 ? x : 0
+    }
+
     private func refresh() {
         guard let main, let own = window else { return }
         let x = convert(NSPoint.zero, to: nil).x
@@ -82,11 +117,7 @@ final class StripView: NSView {
         // To the window's right edge, less a little room for what is left of the toolbar.
         let w = max(200, (own.frame.width - x - 8).rounded(.down))
         if abs(frame.width - w) > 0.5 || abs(frame.height - h) > 0.5 { setFrameSize(NSSize(width: w, height: h)) }
-        var edge: CGFloat = 0
-        if let item = WindowAccessor.sidebarItem(in: main), !item.isCollapsed {
-            let v = item.viewController.view
-            edge = v.convert(NSPoint(x: v.bounds.maxX, y: 0), to: nil).x
-        }
+        let edge = splitEdge()
         let g = BarGeometry(x: x, width: w, height: h, edge: edge)
         let m = AppModel.shared
         let o = m.bar

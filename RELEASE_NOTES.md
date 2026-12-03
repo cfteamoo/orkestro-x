@@ -1,5 +1,11 @@
 # Orkestro X release notes
 
+## 0.31
+
+- The icons and the tabs follow the sidebar's edge again (in 0.30 the strip could not find the
+  sidebar): the edge is taken from the split view's own resize notification, and from the
+  sidebar's own measurement if that gives nothing.
+
 ## 0.30
 
 - The toolbar icons and the tabs are one strip of our own across the window's title bar row (a
