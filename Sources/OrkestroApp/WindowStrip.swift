@@ -43,7 +43,9 @@ struct WindowStrip: View {
 final class StripView: NSView {
     private weak var main: NSWindow?
     /// The window's split view (sidebar | detail), taken from its own resize notification.
-    private weak var split: NSSplitView?
+    private weak var split: NSSplitView? { didSet { Self.mainSplit = split } }
+    /// The same, for SidebarEdgeReset.
+    @MainActor static weak var mainSplit: NSSplitView?
     private let host: NSHostingView<AnyView>
 
     init(main: NSWindow) {
@@ -146,6 +148,30 @@ enum StripAccessory {
         c.view = StripView(main: w)
         w.addTitlebarAccessoryViewController(c)
         controller = c
+    }
+}
+/// A double click on the sidebar's edge brings its width back to the default, 280 pt (as in
+/// Orkestro). Works only if the window's split view was found (StripView). Not checked on a Mac.
+@MainActor
+enum SidebarEdgeReset {
+    private static var monitor: Any?
+
+    static func install(in w: NSWindow) {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak w] e in
+            guard e.clickCount == 2, let w, e.window === w else { return e }
+            return MainActor.assumeIsolated { () -> NSEvent? in
+                guard let sv = StripView.mainSplit, let first = sv.arrangedSubviews.first ?? sv.subviews.first,
+                      !sv.isSubviewCollapsed(first) else { return e }
+                let edge = first.convert(NSPoint(x: first.bounds.maxX, y: 0), to: nil).x
+                let p = e.locationInWindow
+                // On the divider, below the title bar row.
+                guard abs(p.x - edge) <= 4, p.y < w.contentLayoutRect.maxY else { return e }
+                sv.setPosition(280, ofDividerAt: 0)
+                AppModel.shared.updateSettings { $0.set("sidebarWidth", 280) }
+                return nil
+            }
+        }
     }
 }
 #endif

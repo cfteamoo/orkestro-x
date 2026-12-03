@@ -182,72 +182,6 @@ struct TabBackgrounds: View {
     }
 }
 
-/// Marks the detail column's left edge for ToolbarRowProbe, which reads it at the same moment as
-/// the tabs' own position (two separate measurements went out of step while the sidebar moved).
-struct ColumnEdgeMark: NSViewRepresentable {
-    @MainActor static weak var view: NSView?
-
-    func makeNSView(context: Context) -> NSView {
-        let v = NSView()
-        Self.view = v
-        return v
-    }
-
-    func updateNSView(_ v: NSView, context: Context) { Self.view = v }
-}
-
-/// Reports where its view is in the window, the window toolbar row's top and bottom and the
-/// detail column's left edge, all at the same moment, whenever they change (window coordinates,
-/// origin at the bottom left). Checked on every window update and as soon as a split view
-/// (the sidebar's divider) resizes.
-struct ToolbarRowProbe: NSViewRepresentable {
-    let report: (_ rect: CGRect, _ rowTop: CGFloat, _ rowBottom: CGFloat, _ columnX: CGFloat?) -> Void
-
-    final class Probe: NSView {
-        var report: ((CGRect, CGFloat, CGFloat, CGFloat?) -> Void)?
-        private var last: (CGRect, CGFloat, CGFloat, CGFloat?)?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            NotificationCenter.default.removeObserver(self)
-            if let w = window {
-                NotificationCenter.default.addObserver(self, selector: #selector(check), name: NSWindow.didUpdateNotification, object: w)
-                NotificationCenter.default.addObserver(self, selector: #selector(splitResized(_:)), name: NSSplitView.didResizeSubviewsNotification, object: nil)
-            }
-            check()
-        }
-
-        @objc func splitResized(_ n: Notification) {
-            guard let v = n.object as? NSView, v.window === window else { return }
-            check()
-        }
-
-        override func layout() {
-            super.layout()
-            check()
-        }
-
-        @objc func check() {
-            guard let w = window else { return }
-            let r = convert(bounds, to: nil)
-            let top = w.frame.height, bottom = w.contentLayoutRect.maxY
-            var col: CGFloat?
-            if let c = ColumnEdgeMark.view, c.window === w { col = c.convert(NSPoint.zero, to: nil).x }
-            if let l = last, l.0 == r, l.1 == top, l.2 == bottom, l.3 == col { return }
-            last = (r, top, bottom, col)
-            DispatchQueue.main.async { [weak self] in self?.report?(r, top, bottom, col) }
-        }
-    }
-
-    func makeNSView(context: Context) -> Probe {
-        let v = Probe()
-        v.report = report
-        return v
-    }
-
-    func updateNSView(_ v: Probe, context: Context) { v.report = report }
-}
-
 struct TabFramesKey: PreferenceKey {
     static let defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
@@ -291,7 +225,8 @@ struct TabChip: View {
                 .truncationMode(.middle)
         }
         .font(.system(size: 12, weight: active ? .medium : .regular))
-        .foregroundStyle(Color.primary)
+        // As the tree's names: black (white in the dark theme) at high contrast, grey at normal.
+        .foregroundStyle(model.settings.string("contrast") == "normal" ? Color.secondary : DialogColors.strongText)
         .padding(.horizontal, 12)
         .frame(height: TabBarView.height)
         .frame(maxWidth: 200)

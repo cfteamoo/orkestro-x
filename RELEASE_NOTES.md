@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 0.32
+
+- Names in the tree are pure black at high text contrast (white in the dark theme), as in
+  Orkestro; they were the system's 85 % black. Tab names follow the same setting: black at high
+  contrast, grey at normal.
+- A double click on the sidebar's edge brings its width back to 280 pt.
+- Clean-up, no change in behaviour: the code left from the window toolbar items of 0.24–0.31 is
+  removed (strip margins and re-layout ticks, toolbar row and column probes, the split view item
+  lookup that never found the sidebar).
+
 ## 0.31
 
 - The icons and the tabs follow the sidebar's edge again (in 0.30 the strip could not find the

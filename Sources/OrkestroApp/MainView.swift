@@ -45,7 +45,6 @@ struct MainView: View {
 struct ReadyView: View {
     @Environment(AppModel.self) private var model
     @State private var widthSave: DispatchWorkItem?
-    @State private var detailWidth: CGFloat = 600
 
     var body: some View {
         @Bindable var model = model
@@ -57,10 +56,7 @@ struct ReadyView: View {
             )) {
                 SidebarView()
                     .navigationSplitViewColumnWidth(min: 220, ideal: CGFloat(model.settings.int("sidebarWidth")), max: 520)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
-                        if abs(model.sidebarWidthNow - w) > 0.5 { model.sidebarWidthNow = w }
-                        saveWidth(w)
-                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { saveWidth($0) }
                     .background(WindowX(trailing: true) { x in if abs((model.sidebarMaxX ?? -9999) - x) >= 1 { model.sidebarMaxX = x } })
                     .toolbar(removing: .sidebarToggle)
             } detail: {
@@ -74,16 +70,8 @@ struct ReadyView: View {
                     .clipped()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                // The column's left edge: the first tab's background reaches it. Read by the tabs'
-                // own probe at the same moment as their position.
-                .background(ColumnEdgeMark())
                 // The grey of Home behind the toolbar row (the owner's choice).
                 .background(DialogColors.page, ignoresSafeAreaEdges: .top)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
-                    let moved = abs(w - detailWidth) > 0.5
-                    detailWidth = w
-                    if moved { stripMoved() }
-                }
                 // The icons and the tabs are not toolbar items any more (WindowStrip, a title bar
                 // accessory across the window). A spacer keeps the window toolbar, and with it the
                 // row's height: it takes no room and never goes into ».
@@ -111,38 +99,6 @@ struct ReadyView: View {
 
     private var homeHiddenActive: Bool {
         !model.settings.bool("showHome") && model.activeTabId == "home" && model.tabs.contains { $0.kind != .home }
-    }
-
-    @State private var moveEnd: DispatchWorkItem?
-
-    /// The detail column's width changed (the sidebar's edge is dragged, the window resized).
-    private func stripMoved() {
-        if !model.stripMoving { model.stripMoving = true }
-        moveEnd?.cancel()
-        let item = DispatchWorkItem {
-            MainActor.assumeIsolated {
-                AppModel.shared.stripMoving = false
-                AppModel.shared.settleStrip()
-                AppModel.shared.layoutTick += 1
-                // Once more when everything has settled.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    MainActor.assumeIsolated { AppModel.shared.layoutTick += 1 }
-                }
-            }
-        }
-        moveEnd = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: item)
-    }
-
-    /// What the tab strip leaves free in its row. With the sidebar hidden the window buttons and
-    /// the toolbar icons stand in the same row: a strip as wide as the column would not fit
-    /// and macOS would hide it in ».
-    private var stripReserve: CGFloat {
-        if model.sidebarVisible { return 28 }
-        // The icons' real width, measured (before the first measurement: 44 a button).
-        let n = CGFloat(model.settings.toolbar.filter { OrkestroCore.Settings.allToolbarButtons.contains($0) }.count)
-        let icons = model.iconRowNaturalWidth > 0 ? model.iconRowNaturalWidth : n * 44
-        return (model.fullScreen ? 28 : 100) + icons + 16
     }
 
     /// The sidebar width the user dragged to, saved once the drag has stopped.
@@ -216,11 +172,9 @@ struct WindowAccessor: NSViewRepresentable {
             nc.addObserver(forName: NSWindow.didExitFullScreenNotification, object: w, queue: .main) { _ in
                 MainActor.assumeIsolated { AppModel.shared.fullScreen = false }
             }
-            Self.keepSidebar(in: w)
-            AppModel.shared.toolbarHeight = max(28, w.frame.height - w.contentLayoutRect.height)
             StripAccessory.install(in: w)
-            // After any size change: the sidebar's real state, and the toolbar laid out again
-            // (items it hid in » while the window was small came back only with the next redraw).
+            SidebarEdgeReset.install(in: w)
+            // After a size change: the sidebar opened again if macOS collapsed it.
             final class Pending: @unchecked Sendable { var item: DispatchWorkItem? }
             let pending = Pending()
             let settle: @Sendable (Notification) -> Void = { _ in
@@ -228,14 +182,7 @@ struct WindowAccessor: NSViewRepresentable {
                     pending.item?.cancel()
                     let item = DispatchWorkItem {
                         MainActor.assumeIsolated {
-                            Self.keepSidebar(in: w)
                             let m = AppModel.shared
-                            let th = max(28, w.frame.height - w.contentLayoutRect.height)
-                            if m.toolbarHeight != th { m.toolbarHeight = th }
-                            // What the split view really shows.
-                            if let collapsed = Self.sidebarItem(in: w)?.isCollapsed, m.sidebarVisible == collapsed {
-                                m.sidebarVisible = !collapsed
-                            }
                             // macOS collapsed the sidebar by itself (the window got smaller with
                             // a remote desktop open): open it again. Only the user's command
                             // hides it.
@@ -244,12 +191,9 @@ struct WindowAccessor: NSViewRepresentable {
                                     MainActor.assumeIsolated {
                                         let m = AppModel.shared
                                         if m.sidebarWanted { m.sidebarVisible = true }
-                                        m.layoutTick += 1
                                     }
                                 }
                             }
-                            m.layoutTick += 1
-                            w.toolbar?.validateVisibleItems()
                         }
                     }
                     pending.item = item
@@ -264,25 +208,6 @@ struct WindowAccessor: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSView, context: Context) {}
 
-    /// The sidebar's split view item (NavigationSplitView is an NSSplitViewController inside).
-    @MainActor static func sidebarItem(in w: NSWindow) -> NSSplitViewItem? {
-        func find(_ c: NSViewController?) -> NSSplitViewController? {
-            guard let c else { return nil }
-            if let s = c as? NSSplitViewController { return s }
-            for child in c.children { if let s = find(child) { return s } }
-            return nil
-        }
-        return find(w.contentViewController)?.splitViewItems.first
-    }
-
-    /// macOS must not collapse the sidebar by itself while the window shrinks: only the user's
-    /// command hides it. (Set by name: the property is not there on every system.)
-    @MainActor static func keepSidebar(in w: NSWindow) {
-        guard let item = sidebarItem(in: w) else { return }
-        if item.responds(to: Selector(("setCanCollapseFromWindowResize:"))) {
-            item.setValue(false, forKey: "canCollapseFromWindowResize")
-        }
-    }
 }
 
 struct ErrorView: View {
