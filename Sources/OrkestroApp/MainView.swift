@@ -57,7 +57,10 @@ struct ReadyView: View {
             )) {
                 SidebarView()
                     .navigationSplitViewColumnWidth(min: 220, ideal: CGFloat(model.settings.int("sidebarWidth")), max: 520)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { saveWidth($0) }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                        if abs(model.sidebarWidthNow - w) > 0.5 { model.sidebarWidthNow = w }
+                        saveWidth(w)
+                    }
                     .toolbar(removing: .sidebarToggle)
             } detail: {
                 VStack(spacing: 0) {
@@ -79,7 +82,11 @@ struct ReadyView: View {
                 }
                 // The grey of Home behind the toolbar row (the owner's choice).
                 .background(DialogColors.page, ignoresSafeAreaEdges: .top)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                    let moved = abs(w - detailWidth) > 0.5
+                    detailWidth = w
+                    if moved { stripMoved() }
+                }
                 .toolbar {
                     // The tab strip (with the VPN indicator at its end) is the detail column's one
                     // toolbar item: the toolbar centres it and handles its clicks. It takes the
@@ -87,7 +94,11 @@ struct ReadyView: View {
                     // sidebar is hidden (too wide, macOS would hide it in »).
                     ToolbarItem(placement: .navigation) {
                         let _ = model.layoutTick
-                        TabBarView(width: max(160, detailWidth - stripReserve))
+                        // While the column's width is changing the strip keeps a margin: the
+                        // width arrives a moment late, and a strip too wide for that moment is
+                        // hidden in ». The tick's odd bit changes the item's size by a point, so
+                        // the toolbar lays it out again and takes it back out of ».
+                        TabBarView(width: max(160, detailWidth - stripReserve - (moving ? 60 : 0) - CGFloat(model.layoutTick & 1)))
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
@@ -106,6 +117,27 @@ struct ReadyView: View {
         .sheet(item: $model.credentialAsk) { ask in CredentialSheet(ask: ask) }
         .sheet(item: $model.importFlow) { flow in ImportSheet(flow: flow) }
         .sheet(item: $model.exportFlow) { flow in ExportSheet(flow: flow) }
+    }
+
+    @State private var moving = false
+    @State private var moveEnd: DispatchWorkItem?
+
+    /// The detail column's width changed (the sidebar's edge is dragged, the window resized).
+    private func stripMoved() {
+        if !moving { moving = true }
+        moveEnd?.cancel()
+        let item = DispatchWorkItem {
+            MainActor.assumeIsolated {
+                moving = false
+                AppModel.shared.layoutTick += 1
+                // Once more when everything has settled.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    MainActor.assumeIsolated { AppModel.shared.layoutTick += 1 }
+                }
+            }
+        }
+        moveEnd = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: item)
     }
 
     /// What the tab strip leaves free in its row. With the sidebar hidden the window buttons and

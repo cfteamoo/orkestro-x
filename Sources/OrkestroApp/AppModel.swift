@@ -65,6 +65,8 @@ final class AppModel {
     var strip = TabStripGeometry()
     /// The window toolbar's height (the window's frame minus its content layout rect).
     var toolbarHeight: CGFloat = 38
+    /// The sidebar's width now (for how many toolbar icons fit over it).
+    var sidebarWidthNow: CGFloat = 280
 
     func toggleSidebar() {
         sidebarWanted.toggle()

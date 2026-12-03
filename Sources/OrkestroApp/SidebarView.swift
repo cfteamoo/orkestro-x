@@ -52,7 +52,9 @@ struct SidebarView: View {
     }
 }
 
-/// Toolbar buttons chosen in Settings, in their order. macOS puts the ones that don't fit into ».
+/// Toolbar buttons chosen in Settings, in their order. The ones that don't fit in the sidebar's
+/// width go into our own » at the end of the row (a menu with their names); macOS's own », in
+/// the window's far corner, is then not needed.
 /// Without labels they are our own views, so the icon size is ours (17 pt compact, 20 regular —
 /// macOS shrinks its own toolbar images in the compact toolbar); with labels, the system's items
 /// (icon over label). Not checked on a Mac.
@@ -64,8 +66,13 @@ struct SidebarToolbar: ToolbarContent {
         // Always without labels (the owner removed the switch); a stored "on" is ignored.
         let labels = false
         let size: CGFloat = model.compactToolbar ? 17 : 20
+        // How many icons the sidebar has room for after the window buttons (measured on the
+        // owner's screenshots: the first icon starts at 76 pt, one icon takes its size + 16).
+        let fit = model.sidebarVisible ? max(1, Int((model.sidebarWidthNow - 77) / (size + 16))) : buttons.count
+        let shown = buttons.count <= fit ? buttons : Array(buttons.prefix(fit - 1))
+        let rest = Array(buttons.dropFirst(shown.count))
         ToolbarItemGroup(placement: .automatic) {
-            ForEach(buttons, id: \.self) { b in
+            ForEach(shown, id: \.self) { b in
                 if labels {
                     Button { run(b) } label: {
                         Label { Text(L.t("toolbarShort.\(b)")) } icon: { Self.image(b) }
@@ -74,14 +81,23 @@ struct SidebarToolbar: ToolbarContent {
                     .disabled(!enabled(b))
                 } else {
                     Button { run(b) } label: {
-                        Self.image(b, size: size)
-                            // The sort button is lit while the manual order is on.
-                            .foregroundStyle(b == "sort" && model.settings.sortManual ? Color.accentColor : Color.primary)
+                        // The title is for macOS's own » menu, should it ever show the button there.
+                        Label {
+                            Text(L.t("toolbar.\(b)"))
+                        } icon: {
+                            Self.image(b, size: size)
+                                // The sort button is lit while the manual order is on.
+                                .foregroundStyle(b == "sort" && model.settings.sortManual ? Color.accentColor : Color.primary)
+                        }
+                        .labelStyle(.iconOnly)
                     }
                     .buttonStyle(ToolbarIconStyle(size: size))
                     .help(L.t("toolbar.\(b)"))
                     .disabled(!enabled(b))
                 }
+            }
+            if !rest.isEmpty {
+                ToolbarOverflowButton(size: size) { view in showOverflow(rest, under: view) }
             }
         }
         // No glass capsule under the icons (the system drew it off the window buttons' line).
@@ -147,6 +163,28 @@ struct SidebarToolbar: ToolbarContent {
         }
     }
 
+    /// Our » menu: the buttons that did not fit, with icons and names.
+    private func showOverflow(_ rest: [String], under view: NSView?) {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for b in rest {
+            let action = VpnMenu.Action { run(b) }
+            let item = NSMenuItem(title: L.t("toolbar.\(b)"), action: #selector(VpnMenu.Action.fire), keyEquivalent: "")
+            item.target = action
+            item.representedObject = action
+            item.isEnabled = enabled(b)
+            item.image = b == "properties" ? Self.filledPencil
+                : NSImage(systemSymbolName: Self.icon(b) + ".fill", accessibilityDescription: nil)
+                    ?? NSImage(systemSymbolName: Self.icon(b), accessibilityDescription: nil)
+            menu.addItem(item)
+        }
+        guard let v = view, v.window != nil else {
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            return
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: v.bounds.minX, y: v.isFlipped ? v.bounds.maxY + 4 : v.bounds.minY - 4), in: v)
+    }
+
     private func enabled(_ b: String) -> Bool {
         let sel = model.selected
         switch b {
@@ -171,6 +209,27 @@ struct SidebarToolbar: ToolbarContent {
         case "collapse": model.collapseAll()
         default: break
         }
+    }
+}
+
+/// Our own » at the end of the sidebar's icons.
+struct ToolbarOverflowButton: View {
+    let size: CGFloat
+    let show: (NSView?) -> Void
+    @State private var anchor = MenuAnchor.Box()
+
+    var body: some View {
+        Button { show(anchor.view) } label: {
+            Label {
+                Text(L.t("toolbar.more"))
+            } icon: {
+                Image(systemName: "chevron.right.2").font(.system(size: size - 4, weight: .semibold))
+            }
+            .labelStyle(.iconOnly)
+        }
+        .buttonStyle(ToolbarIconStyle(size: size))
+        .background(MenuAnchor(box: anchor))
+        .help(L.t("toolbar.more"))
     }
 }
 

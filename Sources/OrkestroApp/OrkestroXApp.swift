@@ -43,11 +43,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// are hidden, and our Help menu (marked with a zero-width space) goes last, after Window.
     /// SwiftUI may rebuild the bar, so this runs again whenever an item is added. Not checked on a Mac.
     @MainActor static func hideSystemHelp() {
-        DispatchQueue.main.async { tidyMenus() }
+        scheduleTidy()
         guard menuObserver == nil, let main = NSApp.mainMenu else { return }
         menuObserver = NotificationCenter.default.addObserver(forName: NSMenu.didAddItemNotification, object: main, queue: .main) { _ in
-            MainActor.assumeIsolated { DispatchQueue.main.async { tidyMenus() } }
+            MainActor.assumeIsolated { scheduleTidy() }
         }
+    }
+
+    @MainActor private static var tidyPending = false
+
+    /// Tidy at the end of this very run loop pass, after SwiftUI has finished rebuilding the bar
+    /// and before anything is shown: a pass later, Window and Help were seen swapping places.
+    @MainActor static func scheduleTidy() {
+        guard !tidyPending else { return }
+        tidyPending = true
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 0) { _, _ in
+            MainActor.assumeIsolated {
+                tidyPending = false
+                tidyMenus()
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
 
     @MainActor private static var menuObserver: NSObjectProtocol?

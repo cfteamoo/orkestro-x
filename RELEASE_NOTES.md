@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 0.24
+
+- The tabs are no longer left in » after the sidebar's edge is dragged quickly: the strip keeps
+  a margin while the width is changing and is laid out again when it has stopped.
+- The sidebar's toolbar has its own » at the end of the row: the buttons that don't fit in the
+  sidebar's width are in its menu, with icons and names. Toolbar buttons also have names in
+  macOS's own » menu.
+- Window and Help no longer swap places for a moment when the menu bar is rebuilt.
+- Settings → RDP: Rendering is a pop-up list in the Graphics section.
+
 ## 0.23
 
 - RDP with Metal: sharp again. The picture is drawn in the screen's own pixels, each remote
