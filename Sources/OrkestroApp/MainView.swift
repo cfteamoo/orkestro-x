@@ -108,6 +108,10 @@ struct ReadyView: View {
                 .padding(.trailing, 12)
                 .padding(.bottom, 60)
         }
+        // Home hidden while it is the active tab: the last session instead (as in Orkestro).
+        .onChange(of: homeHiddenActive, initial: true) { _, hidden in
+            if hidden, let last = model.tabs.last(where: { $0.kind != .home }) { model.select(tab: last.id) }
+        }
         .sheet(isPresented: Binding(get: { model.editing != nil }, set: { if !$0 { model.cancelEditing() } })) {
             if let n = model.editing {
                 if n.isFolder { FolderEditor(node: n) } else { ConnectionEditor(node: n) }
@@ -117,6 +121,10 @@ struct ReadyView: View {
         .sheet(item: $model.credentialAsk) { ask in CredentialSheet(ask: ask) }
         .sheet(item: $model.importFlow) { flow in ImportSheet(flow: flow) }
         .sheet(item: $model.exportFlow) { flow in ExportSheet(flow: flow) }
+    }
+
+    private var homeHiddenActive: Bool {
+        !model.settings.bool("showHome") && model.activeTabId == "home" && model.tabs.contains { $0.kind != .home }
     }
 
     @State private var moving = false
@@ -173,7 +181,8 @@ struct TabContent: View {
                 let active = tab.id == model.activeTabId
                 Group {
                     switch tab.kind {
-                    case .home: HomeView()
+                    // Home hidden (View → Show or hide Home): the screen goes too, as in Orkestro.
+                    case .home: if model.settings.bool("showHome") { HomeView() } else { NoTabsView() }
                     case .ssh: TerminalTab(tabId: tab.id)
                     case .rdp: RdpTab(tabId: tab.id)
                     case .files: FilesTab(tabId: tab.id)
@@ -186,6 +195,19 @@ struct TabContent: View {
             }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
+    }
+}
+
+/// Home hidden and no connection open (as in Orkestro): an empty page that moves the window.
+struct NoTabsView: View {
+    var body: some View {
+        ZStack {
+            WindowDragArea()
+            Text(L.t("home.noTabs"))
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .allowsHitTesting(false)
+        }
     }
 }
 

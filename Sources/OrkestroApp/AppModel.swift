@@ -65,6 +65,8 @@ final class AppModel {
     var strip = TabStripGeometry()
     /// The window toolbar's height (the window's frame minus its content layout rect).
     var toolbarHeight: CGFloat = 38
+    /// The UI language, observed by the menu bar (L.lang itself is not observable).
+    var uiLanguage: Lang = L.lang
     /// The sidebar's width now (for how many toolbar icons fit over it).
     var sidebarWidthNow: CGFloat = 280
 
@@ -165,6 +167,7 @@ final class AppModel {
 
     func applyLanguage() {
         L.lang = settings.language
+        if uiLanguage != settings.language { uiLanguage = settings.language }
         tabs[0].title = L.t("tabs.home")
         UserDefaults.standard.set([settings.language.rawValue], forKey: "AppleLanguages")
         AppDelegate.hideSystemHelp()

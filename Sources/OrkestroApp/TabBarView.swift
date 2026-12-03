@@ -98,11 +98,6 @@ struct TabBarView: View {
         .onChange(of: dragId) { _, id in model.strip.dragId = id }
         .onChange(of: dragDX) { _, dx in model.strip.dragDX = dx }
         .onAppear { TabMenuMonitor.shared.install(anchor: anchor) }
-        .onChange(of: model.settings.bool("showHome")) { _, show in
-            if !show && model.activeTabId == "home", let first = model.tabs.first(where: { $0.kind != .home }) {
-                model.select(tab: first.id)
-            }
-        }
     }
 
     private func dragChanged(_ tab: TabItem, _ v: DragGesture.Value) {

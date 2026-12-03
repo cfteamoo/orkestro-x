@@ -11,7 +11,8 @@ Approved by the owner on 2 Dec 2026 (Russian original in the claude.ai project
 2. **Menus:** app menu (Settings first, updates), File (Add ▸ Folder ⇧⌘N, RDP ⌘N, SSH ⌥⌘N,
    FTP/SFTP; Import ⇧⌘I; export .rdm / .orkestro-share; Close Tab ⌘W; Close Window ⇧⌘W),
    Edit (+ Find ⌘F, Rename, Delete), View (sidebar, Home, terminal text size ⌘= ⌘− ⌘0, full
-   screen), Tools (Send Ctrl+Alt+Del), Window, Help (About, GitHub, log; no search field).
+   screen), Tools (Send Ctrl+Alt+Del), Window, Help (About, GitHub, log). Help is macOS's own menu, with its search field: the owner's
+   choice (3.12), because moving our own Help menu after Window made the menu bar flicker.
 3. **Tree:** folders + RDP/SSH/FTP; A–Z or manual order (drag and drop); selection, double click,
    Enter, arrows; collapse all, remembered state; selection follows the active tab; live
    connections green; context menu (connect, again, SFTP, add, edit, duplicate, copy user/password,

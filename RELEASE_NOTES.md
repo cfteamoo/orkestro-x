@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 0.25
+
+- Hiding Home (View → Show or hide Home) hides the screen too, as in Orkestro: with no connection
+  open the window shows "No open connections"; if Home was the active tab, the last session is
+  shown instead.
+- Tools and Help are in the app's language from launch (they were in English until the first
+  click in the tree), and the menu bar follows a language change at once.
+- Help is macOS's own menu, last by itself: Window and Help no longer swap places. It now has
+  macOS's search field.
+
 ## 0.24
 
 - The tabs are no longer left in » after the sidebar's edge is dragged quickly: the strip keeps

@@ -10,6 +10,8 @@ struct AppCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        // Rebuilt when the language changes (the titles below are read from L).
+        let _ = model.uiLanguage
         // Settings first (ТЗ 2.1), then Check for Updates; About is in the Help menu.
         CommandGroup(replacing: .appInfo) {}
         CommandGroup(after: .appSettings) {
@@ -80,10 +82,10 @@ struct AppCommands: Commands {
         CommandMenu(L.t("menu.tools")) {
             Button(L.t("menu.sendCad")) { Sessions.shared.sendCtrlAltDel() }
         }
-        // Help without macOS's search field (ТЗ 2.6): the system Help menu is emptied (and hidden by
-        // AppDelegate), ours has a zero-width space in its title so macOS doesn't take it for Help.
-        CommandGroup(replacing: .help) {}
-        CommandMenu(L.t("menu.help") + "\u{200B}") {
+        // Help: macOS's own menu, which macOS keeps last, after Window (the owner's choice, 3.12;
+        // it has macOS's search field). Our own Help menu had to be moved there after every
+        // rebuild of the menu bar, and Window and Help were seen swapping places.
+        CommandGroup(replacing: .help) {
             Button(L.t("menu.about")) { model.showAbout() }
             Button(L.t("menu.github")) { NSWorkspace.shared.open(Updates.repoURL) }
             Divider()

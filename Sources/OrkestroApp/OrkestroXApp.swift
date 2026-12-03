@@ -8,6 +8,17 @@ struct OrkestroXApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @State private var model = AppModel.shared
 
+    init() {
+        // The menu bar is built before the vault is read: the language this app saved for macOS
+        // last time (AppleLanguages, written by applyLanguage) names our menus from the start.
+        // Only our own domain: the system-wide list is not the app's choice.
+        if let id = Bundle.main.bundleIdentifier,
+           let saved = UserDefaults.standard.persistentDomain(forName: id)?["AppleLanguages"] as? [String],
+           let first = saved.first, let lang = Lang(rawValue: String(first.prefix(2))) {
+            L.lang = lang
+        }
+    }
+
     var body: some Scene {
         Window("Orkestro X", id: "main") {
             MainView()
@@ -36,12 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The system Help menu (emptied in AppCommands) is hidden, and macOS's Help search goes to a
-    /// menu that is not in the menu bar. Called again when SwiftUI rebuilds the menu (language).
-    /// Not checked on a Mac.
-    /// Menu bar as in Orkestro: empty menus (the system Format and Help, whose items we removed)
-    /// are hidden, and our Help menu (marked with a zero-width space) goes last, after Window.
-    /// SwiftUI may rebuild the bar, so this runs again whenever an item is added. Not checked on a Mac.
+    /// Menu bar as in Orkestro: empty menus (the system Format, whose items we removed) are
+    /// hidden. Nothing is moved: Help is macOS's own menu, last by itself. SwiftUI may rebuild the
+    /// bar, so this runs again whenever an item is added. Not checked on a Mac.
     @MainActor static func hideSystemHelp() {
         scheduleTidy()
         guard menuObserver == nil, let main = NSApp.mainMenu else { return }
@@ -53,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor private static var tidyPending = false
 
     /// Tidy at the end of this very run loop pass, after SwiftUI has finished rebuilding the bar
-    /// and before anything is shown: a pass later, Window and Help were seen swapping places.
+    /// (a menu caught half-built is not taken for empty).
     @MainActor static func scheduleTidy() {
         guard !tidyPending else { return }
         tidyPending = true
@@ -70,16 +78,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor static func tidyMenus() {
         guard let main = NSApp.mainMenu else { return }
-        NSApp.helpMenu = NSMenu(title: "Help")
         for (i, item) in main.items.enumerated() where i > 0 {
-            guard let sub = item.submenu, !item.title.contains("\u{200B}") else { continue }
-            let real = sub.items.filter { !$0.isSeparatorItem && !$0.isHidden }
-            if real.isEmpty && !item.isHidden { item.isHidden = true }
-        }
-        if let help = main.items.first(where: { $0.title.contains("\u{200B}") }),
-           let last = main.items.last(where: { !$0.isHidden }), last !== help {
-            main.removeItem(help)
-            main.addItem(help)
+            guard let sub = item.submenu else { continue }
+            let empty = sub.items.allSatisfy { $0.isSeparatorItem || $0.isHidden }
+            // Shown again once it has items (Help could be caught empty while being built).
+            if item.isHidden != empty { item.isHidden = empty }
         }
     }
 
