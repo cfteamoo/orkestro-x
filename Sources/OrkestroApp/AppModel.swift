@@ -67,8 +67,14 @@ final class AppModel {
     var toolbarHeight: CGFloat = 38
     /// The UI language, observed by the menu bar (L.lang itself is not observable).
     var uiLanguage: Lang = L.lang
-    /// The sidebar's width now (for how many toolbar icons fit over it).
+    /// The sidebar's width now.
     var sidebarWidthNow: CGFloat = 280
+    /// Measured on this Mac, in window coordinates: the sidebar's right edge and where the row of
+    /// toolbar icons over it starts (nil until measured).
+    var sidebarMaxX: CGFloat?
+    var iconRowX: CGFloat?
+    /// The width of all toolbar icons side by side (room for them when the sidebar is hidden).
+    var iconRowNaturalWidth: CGFloat = 0
 
     func toggleSidebar() {
         sidebarWanted.toggle()

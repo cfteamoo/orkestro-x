@@ -61,6 +61,7 @@ struct ReadyView: View {
                         if abs(model.sidebarWidthNow - w) > 0.5 { model.sidebarWidthNow = w }
                         saveWidth(w)
                     }
+                    .background(WindowX(trailing: true) { x in if model.sidebarMaxX != x { model.sidebarMaxX = x } })
                     .toolbar(removing: .sidebarToggle)
             } detail: {
                 VStack(spacing: 0) {
@@ -77,7 +78,7 @@ struct ReadyView: View {
                 .background(alignment: .top) {
                     GeometryReader { g in
                         let h = g.safeAreaInsets.top > 1 ? g.safeAreaInsets.top : model.toolbarHeight
-                        TabBackdrop(height: h).offset(y: -h)
+                        TabBackdrop(height: h, hidden: moving).offset(y: -h)
                     }
                 }
                 // The grey of Home behind the toolbar row (the owner's choice).
@@ -153,9 +154,10 @@ struct ReadyView: View {
     /// and macOS would hide it in ».
     private var stripReserve: CGFloat {
         if model.sidebarVisible { return 28 }
+        // The icons' real width, measured (before the first measurement: 44 a button).
         let n = CGFloat(model.settings.toolbar.filter { OrkestroCore.Settings.allToolbarButtons.contains($0) }.count)
-        let each: CGFloat = 44
-        return (model.fullScreen ? 28 : 100) + n * each + 16
+        let icons = model.iconRowNaturalWidth > 0 ? model.iconRowNaturalWidth : n * 44
+        return (model.fullScreen ? 28 : 100) + icons + 16
     }
 
     /// The sidebar width the user dragged to, saved once the drag has stopped.

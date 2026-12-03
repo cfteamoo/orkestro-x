@@ -1,5 +1,14 @@
 # Orkestro X release notes
 
+## 0.26
+
+- While the sidebar's edge or the window is moving, the tabs' backgrounds are hidden and only
+  their names move; the backgrounds come back once it has stopped (they trailed the names).
+- The sidebar's toolbar icons are one element whose width is measured on this Mac: as many icons
+  as really fit are shown, the rest are in our own ». macOS's own » no longer appears when the
+  sidebar gets narrower, and the tabs no longer go into it.
+- With the sidebar hidden, the room next to the window buttons is the icons' measured width.
+
 ## 0.25
 
 - Hiding Home (View → Show or hide Home) hides the screen too, as in Orkestro: with no connection

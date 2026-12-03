@@ -308,10 +308,13 @@ struct VpnChip: View {
 /// Reports its left edge in window coordinates, whenever it changes (checked on every window
 /// update: a toolbar item moves in the window without its own frame changing).
 struct WindowX: NSViewRepresentable {
+    /// The right edge instead of the left one.
+    var trailing = false
     let report: (CGFloat) -> Void
 
     final class Probe: NSView {
         var report: ((CGFloat) -> Void)?
+        var trailing = false
         private var last: CGFloat = -.greatestFiniteMagnitude
 
         override func viewDidMoveToWindow() {
@@ -330,7 +333,7 @@ struct WindowX: NSViewRepresentable {
 
         @objc func check() {
             guard window != nil else { return }
-            let x = convert(NSPoint.zero, to: nil).x
+            let x = convert(NSPoint(x: trailing ? bounds.maxX : 0, y: 0), to: nil).x
             guard abs(x - last) > 0.01 else { return }
             last = x
             // Not inside a layout pass: the report changes the model.
@@ -341,10 +344,14 @@ struct WindowX: NSViewRepresentable {
     func makeNSView(context: Context) -> Probe {
         let v = Probe()
         v.report = report
+        v.trailing = trailing
         return v
     }
 
-    func updateNSView(_ v: Probe, context: Context) { v.report = report }
+    func updateNSView(_ v: Probe, context: Context) {
+        v.report = report
+        v.trailing = trailing
+    }
 }
 
 /// The tabs' backgrounds, drawn under the window toolbar over its whole height (the owner's
@@ -353,6 +360,10 @@ struct WindowX: NSViewRepresentable {
 struct TabBackdrop: View {
     @Environment(AppModel.self) private var model
     let height: CGFloat
+    /// While the sidebar's edge or the window is moving (the owner's choice): the backgrounds
+    /// would trail the names by a frame, so only the names move, and the backgrounds come back
+    /// once it has stopped.
+    var hidden = false
     @State private var ownX: CGFloat = 0
 
     var body: some View {
@@ -383,6 +394,7 @@ struct TabBackdrop: View {
             }
         }
         .frame(height: height)
+        .opacity(hidden ? 0 : 1)
         .background(WindowX { x in if ownX != x { ownX = x } })
         .allowsHitTesting(false)
     }

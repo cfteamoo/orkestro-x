@@ -52,56 +52,85 @@ struct SidebarView: View {
     }
 }
 
-/// Toolbar buttons chosen in Settings, in their order. The ones that don't fit in the sidebar's
-/// width go into our own » at the end of the row (a menu with their names); macOS's own », in
-/// the window's far corner, is then not needed.
-/// Without labels they are our own views, so the icon size is ours (17 pt compact, 20 regular —
-/// macOS shrinks its own toolbar images in the compact toolbar); with labels, the system's items
-/// (icon over label). Not checked on a Mac.
+/// Toolbar buttons chosen in Settings, in their order, as one toolbar element of a width we set:
+/// from where the row really starts to the sidebar's edge, less a margin (both measured on this
+/// Mac). Inside it SwiftUI measures the icons and shows as many as fit; the rest are in our own
+/// » at the end. macOS gets one element that always fits, so its own » (which took the tabs
+/// with it) is not needed. With the sidebar hidden, all icons. Not checked on a Mac.
 struct SidebarToolbar: ToolbarContent {
     let model: AppModel
 
+    /// Room left free at the sidebar's edge (macOS keeps some space before the column's end).
+    static let edgeMargin: CGFloat = 20
+
     var body: some ToolbarContent {
         let buttons = model.settings.toolbar.filter { OrkestroCore.Settings.allToolbarButtons.contains($0) }
-        // Always without labels (the owner removed the switch); a stored "on" is ignored.
-        let labels = false
         let size: CGFloat = model.compactToolbar ? 17 : 20
-        // How many icons the sidebar has room for after the window buttons (measured on the
-        // owner's screenshots: the first icon starts at 76 pt, one icon takes its size + 16).
-        let fit = model.sidebarVisible ? max(1, Int((model.sidebarWidthNow - 77) / (size + 16))) : buttons.count
-        let shown = buttons.count <= fit ? buttons : Array(buttons.prefix(fit - 1))
-        let rest = Array(buttons.dropFirst(shown.count))
-        ToolbarItemGroup(placement: .automatic) {
-            ForEach(shown, id: \.self) { b in
-                if labels {
-                    Button { run(b) } label: {
-                        Label { Text(L.t("toolbarShort.\(b)")) } icon: { Self.image(b) }
-                    }
-                    .help(L.t("toolbar.\(b)"))
-                    .disabled(!enabled(b))
-                } else {
-                    Button { run(b) } label: {
-                        // The title is for macOS's own » menu, should it ever show the button there.
-                        Label {
-                            Text(L.t("toolbar.\(b)"))
-                        } icon: {
-                            Self.image(b, size: size)
-                                // The sort button is lit while the manual order is on.
-                                .foregroundStyle(b == "sort" && model.settings.sortManual ? Color.accentColor : Color.primary)
-                        }
-                        .labelStyle(.iconOnly)
-                    }
-                    .buttonStyle(ToolbarIconStyle(size: size))
-                    .help(L.t("toolbar.\(b)"))
-                    .disabled(!enabled(b))
-                }
-            }
-            if !rest.isEmpty {
-                ToolbarOverflowButton(size: size) { view in showOverflow(rest, under: view) }
-            }
+        ToolbarItem(placement: .automatic) {
+            row(buttons, size: size)
         }
         // No glass capsule under the icons (the system drew it off the window buttons' line).
         .sharedBackgroundVisibility(.hidden)
+    }
+
+    /// The row's width over the sidebar; nil with the sidebar hidden (all icons, their own width).
+    private var rowWidth: CGFloat? {
+        guard model.sidebarVisible else { return nil }
+        let start = model.iconRowX ?? 76
+        let end = model.sidebarMaxX ?? model.sidebarWidthNow
+        return max(36, end - start - Self.edgeMargin)
+    }
+
+    @ViewBuilder
+    private func row(_ buttons: [String], size: CGFloat) -> some View {
+        Group {
+            if let w = rowWidth {
+                // The first that fits: all icons, then one fewer and », … down to » alone.
+                ViewThatFits(in: .horizontal) {
+                    icons(buttons, size: size)
+                    ForEach(Array((0..<buttons.count).reversed()), id: \.self) { k in
+                        HStack(spacing: 0) {
+                            icons(Array(buttons.prefix(k)), size: size)
+                            let rest = Array(buttons.dropFirst(k))
+                            ToolbarOverflowButton(size: size) { view in showOverflow(rest, under: view) }
+                        }
+                    }
+                }
+                .frame(width: w, alignment: .leading)
+            } else {
+                icons(buttons, size: size).fixedSize()
+            }
+        }
+        .background(WindowX { x in if model.iconRowX != x { model.iconRowX = x } })
+        // All icons side by side, measured for the room they need with the sidebar hidden.
+        .background(alignment: .leading) {
+            icons(buttons, size: size)
+                .fixedSize()
+                .hidden()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                    if abs(model.iconRowNaturalWidth - w) > 0.5 { model.iconRowNaturalWidth = w }
+                }
+        }
+    }
+
+    private func icons(_ list: [String], size: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            ForEach(list, id: \.self) { b in
+                Button { run(b) } label: {
+                    Label {
+                        Text(L.t("toolbar.\(b)"))
+                    } icon: {
+                        Self.image(b, size: size)
+                            // The sort button is lit while the manual order is on.
+                            .foregroundStyle(b == "sort" && model.settings.sortManual ? Color.accentColor : Color.primary)
+                    }
+                    .labelStyle(.iconOnly)
+                }
+                .buttonStyle(ToolbarIconStyle(size: size))
+                .help(L.t("toolbar.\(b)"))
+                .disabled(!enabled(b))
+            }
+        }
     }
 
     /// Filled Apple symbols (the owner's choice, like Royal TSX); the pencil, which Apple has
