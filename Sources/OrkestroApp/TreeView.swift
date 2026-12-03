@@ -178,7 +178,7 @@ struct TreeRow: View {
                 Text(node.name.isEmpty ? L.t("common.unnamed") : node.name)
                     .font(.system(size: CGFloat(s.int("listFontSize")), weight: live ? liveWeight : fontWeight))
                     .tracking(tracking)
-                    .foregroundStyle(active ? Color.white : (s.string("contrast") == "normal" ? Color.secondary : DialogColors.strongText))
+                    .foregroundStyle(active ? Color.white : (s.string("contrast") == "normal" ? Color.primary : DialogColors.strongText))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }

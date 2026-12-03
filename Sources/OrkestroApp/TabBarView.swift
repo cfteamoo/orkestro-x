@@ -225,8 +225,9 @@ struct TabChip: View {
                 .truncationMode(.middle)
         }
         .font(.system(size: 12, weight: active ? .medium : .regular))
-        // As the tree's names: black (white in the dark theme) at high contrast, grey at normal.
-        .foregroundStyle(model.settings.string("contrast") == "normal" ? Color.secondary : DialogColors.strongText)
+        // As the tree's names: black (white in the dark theme) at high contrast; at normal, the
+        // system's label colour (85 % black, what "high" was before 0.32 — the owner's choice).
+        .foregroundStyle(model.settings.string("contrast") == "normal" ? Color.primary : DialogColors.strongText)
         .padding(.horizontal, 12)
         .frame(height: TabBarView.height)
         .frame(maxWidth: 200)

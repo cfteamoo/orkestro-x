@@ -1,5 +1,11 @@
 # Orkestro X release notes
 
+## 0.33
+
+- Text contrast, two steps: high is pure black (white in the dark theme), normal is the dark grey
+  that "high" was before 0.32 (the system's label colour). The light grey is gone. Tree and tab
+  names both follow the setting.
+
 ## 0.32
 
 - Names in the tree are pure black at high text contrast (white in the dark theme), as in
