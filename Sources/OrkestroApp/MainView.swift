@@ -74,13 +74,8 @@ struct ReadyView: View {
                     .clipped()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                // The tabs' backgrounds, under the toolbar row over its whole height.
-                .background(alignment: .top) {
-                    GeometryReader { g in
-                        let h = g.safeAreaInsets.top > 1 ? g.safeAreaInsets.top : model.toolbarHeight
-                        TabBackdrop(height: h, hidden: moving).offset(y: -h)
-                    }
-                }
+                // The column's left edge: the first tab's background reaches it.
+                .background(WindowX { x in if abs(model.strip.detailMinX - x) > 0.5 { model.strip.detailMinX = x } })
                 // The grey of Home behind the toolbar row (the owner's choice).
                 .background(DialogColors.page, ignoresSafeAreaEdges: .top)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in

@@ -252,11 +252,13 @@ struct ToolbarOverflowButton: View {
             Label {
                 Text(L.t("toolbar.more"))
             } icon: {
-                Image(systemName: "chevron.right.2").font(.system(size: size - 4, weight: .semibold))
+                Image(systemName: "chevron.right.2").font(.system(size: size - 6, weight: .semibold))
             }
             .labelStyle(.iconOnly)
         }
-        .buttonStyle(ToolbarIconStyle(size: size))
+        // Narrower than the narrowest icon (the key): putting » in the last icon's place always
+        // fits, so icons go one at a time (two went at once when » was wider than the key).
+        .buttonStyle(ToolbarIconStyle(size: size, hPadding: 3))
         .background(MenuAnchor(box: anchor))
         .help(L.t("toolbar.more"))
     }
@@ -265,14 +267,16 @@ struct ToolbarOverflowButton: View {
 /// A toolbar icon button of our own size: a light highlight while pressed, dimmed when disabled.
 struct ToolbarIconStyle: ButtonStyle {
     let size: CGFloat
+    var hPadding: CGFloat = 7
 
     func makeBody(configuration: Configuration) -> some View {
-        IconBody(configuration: configuration, size: size)
+        IconBody(configuration: configuration, size: size, hPadding: hPadding)
     }
 
     private struct IconBody: View {
         let configuration: Configuration
         let size: CGFloat
+        let hPadding: CGFloat
         @Environment(\.isEnabled) private var enabled
         @State private var hover = false
 
@@ -280,7 +284,7 @@ struct ToolbarIconStyle: ButtonStyle {
             configuration.label
                 // As wide as the icon plus the same margin on each side: even gaps between icons
                 // and at both ends of the capsule (equal cells left wide icons crowded).
-                .padding(.horizontal, 7)
+                .padding(.horizontal, hPadding)
                 .frame(height: 28)
                 .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(configuration.isPressed ? 0.14 : hover ? 0.06 : 0)))
                 .contentShape(Rectangle())

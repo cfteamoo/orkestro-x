@@ -48,6 +48,8 @@ struct TabBarView: View {
                         ForEach(shown) { tab in
                             TabChip(tab: tab, dragging: dragId == tab.id, insertBefore: dragId != nil && target == tab.id,
                                     onDrag: { v in dragChanged(tab, v) }, onDragEnd: { dragEnded() })
+                                // Before the offset: a dragged tab's background goes with it.
+                                .anchorPreference(key: TabAnchorsKey.self, value: .bounds) { [tab.id: $0] }
                                 .offset(x: dragId == tab.id ? dragDX : 0)
                                 .zIndex(dragId == tab.id ? 1 : 0)
                                 .background(GeometryReader { g in
@@ -79,6 +81,8 @@ struct TabBarView: View {
             .scrollIndicators(.never)
             // An explicit width (the strip minus the indicator): nothing left to negotiate.
             .frame(width: tabsWidth, height: Self.height, alignment: .leading)
+            // Behind the scroll view, not in it (it would clip them to its own height).
+            .backgroundPreferenceValue(TabAnchorsKey.self) { anchors in TabBackgrounds(anchors: anchors) }
             // Inside the same toolbar item: as an item of its own, its changing width made
             // macOS re-lay the toolbar and now and then hide it in ».
             // The wrapper is always there, so its width goes back to 0 with the indicator.
@@ -89,14 +93,17 @@ struct TabBarView: View {
         .frame(width: width, height: Self.height)
         .coordinateSpace(name: "strip")
         .background(MenuAnchor(box: anchor))
-        .background(WindowX { x in if model.strip.originX != x { model.strip.originX = x } })
-        .onPreferenceChange(StripFramesKey.self) { f in
-            TabMenuMonitor.shared.frames = f
-            if model.strip.frames != f { model.strip.frames = f }
-        }
-        .onChange(of: tabsWidth, initial: true) { _, w in model.strip.tabsWidth = w }
-        .onChange(of: dragId) { _, id in model.strip.dragId = id }
-        .onChange(of: dragDX) { _, dx in model.strip.dragDX = dx }
+        .background(ToolbarRowProbe { r, rowTop, rowBottom in
+            var g = model.strip
+            g.extTop = min(20, max(0, rowTop - r.maxY))
+            g.extBottom = min(20, max(0, r.minY - rowBottom))
+            g.stripMinX = r.minX
+            let o = model.strip
+            if abs(g.extTop - o.extTop) > 0.25 || abs(g.extBottom - o.extBottom) > 0.25 || abs(g.stripMinX - o.stripMinX) > 0.5 {
+                model.strip = g
+            }
+        })
+        .onPreferenceChange(StripFramesKey.self) { f in TabMenuMonitor.shared.frames = f }
         .onAppear { TabMenuMonitor.shared.install(anchor: anchor) }
     }
 
@@ -128,6 +135,103 @@ struct TabBarView: View {
         if let m = escMonitor { NSEvent.removeMonitor(m) }
         escMonitor = nil
     }
+}
+
+struct TabAnchorsKey: PreferenceKey {
+    static let defaultValue: [String: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// The tabs' backgrounds (the owner's choice of flat tabs, variant A): the active tab's tint and
+/// underline, the hover tint and hairlines between tabs, over the toolbar row's whole height.
+/// Drawn in the tabs' own toolbar item, past its edges: for macOS the item keeps its height, so
+/// the row doesn't grow. Laid out with the tabs themselves, so nothing trails them while the
+/// sidebar's edge moves. If macOS clips a toolbar item to its bounds, they are 28 pt tall.
+struct TabBackgrounds: View {
+    @Environment(AppModel.self) private var model
+    let anchors: [String: Anchor<CGRect>]
+
+    var body: some View {
+        let g = model.strip
+        let left = g.extLeft
+        let active = model.activeTabId
+        let hover = g.hoverId
+        GeometryReader { proxy in
+            let order = anchors.map { ($0.key, proxy[$0.value]) }.sorted { $0.1.minX < $1.1.minX }
+            Canvas { ctx, size in
+                // The scroll view's visible part, in this view (which reaches past it on the left).
+                let lo = left, hi = size.width
+                for (i, (id, f)) in order.enumerated() {
+                    var x0 = max(f.minX, lo)
+                    let x1 = min(f.maxX, hi)
+                    // The first tab, not scrolled away: from the column's own edge.
+                    if i == 0 && abs(f.minX - lo) < 1 { x0 = 0 }
+                    guard x1 > x0 else { continue }
+                    let r = CGRect(x: x0, y: 0, width: x1 - x0, height: size.height)
+                    if id == active {
+                        ctx.fill(Path(r), with: .color(Color.accentColor.opacity(0.15)))
+                        ctx.fill(Path(CGRect(x: r.minX, y: r.maxY - 2, width: r.width, height: 2)), with: .color(Color.accentColor))
+                    } else if id == hover {
+                        ctx.fill(Path(r), with: .color(Color.primary.opacity(0.06)))
+                    }
+                    // A hairline after the tab, over the whole height; none on either side of
+                    // the active tab.
+                    let nextActive = i + 1 < order.count && order[i + 1].0 == active
+                    if id != active && !nextActive && f.maxX > lo && f.maxX <= hi {
+                        ctx.fill(Path(CGRect(x: f.maxX - 0.5, y: 0, width: 0.5, height: size.height)), with: .color(DialogColors.tabBorder))
+                    }
+                }
+            }
+        }
+        .padding(.top, -g.extTop)
+        .padding(.bottom, -g.extBottom)
+        .padding(.leading, -left)
+        .allowsHitTesting(false)
+    }
+}
+
+/// Reports where its view is in the window and the window toolbar row's top and bottom, whenever
+/// they change (window coordinates, origin at the bottom left).
+struct ToolbarRowProbe: NSViewRepresentable {
+    let report: (_ rect: CGRect, _ rowTop: CGFloat, _ rowBottom: CGFloat) -> Void
+
+    final class Probe: NSView {
+        var report: ((CGRect, CGFloat, CGFloat) -> Void)?
+        private var last: (CGRect, CGFloat, CGFloat)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            if let w = window {
+                NotificationCenter.default.addObserver(self, selector: #selector(check), name: NSWindow.didUpdateNotification, object: w)
+            }
+            check()
+        }
+
+        override func layout() {
+            super.layout()
+            check()
+        }
+
+        @objc func check() {
+            guard let w = window else { return }
+            let r = convert(bounds, to: nil)
+            let top = w.frame.height, bottom = w.contentLayoutRect.maxY
+            if let l = last, l.0 == r, l.1 == top, l.2 == bottom { return }
+            last = (r, top, bottom)
+            DispatchQueue.main.async { [weak self] in self?.report?(r, top, bottom) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let v = Probe()
+        v.report = report
+        return v
+    }
+
+    func updateNSView(_ v: Probe, context: Context) { v.report = report }
 }
 
 struct TabFramesKey: PreferenceKey {
@@ -177,8 +281,8 @@ struct TabChip: View {
         .padding(.horizontal, 12)
         .frame(height: TabBarView.height)
         .frame(maxWidth: 200)
-        // The tint, the underline and the hairlines are TabBackdrop's: a toolbar item can't be
-        // as tall as the toolbar row, the layer under the toolbar can.
+        // The tint, the underline and the hairlines are TabBackgrounds': over the whole toolbar
+        // row, past the toolbar item's edges.
         .overlay(alignment: .leading) {
             if insertBefore { Capsule().fill(Color.accentColor).frame(width: 2).padding(.vertical, 3) }
         }
@@ -351,52 +455,6 @@ struct WindowX: NSViewRepresentable {
     func updateNSView(_ v: Probe, context: Context) {
         v.report = report
         v.trailing = trailing
-    }
-}
-
-/// The tabs' backgrounds, drawn under the window toolbar over its whole height (the owner's
-/// choice of flat tabs): the active tab's tint and underline, the hover tint, hairlines between
-/// tabs. The toolbar item itself holds only the icons and names.
-struct TabBackdrop: View {
-    @Environment(AppModel.self) private var model
-    let height: CGFloat
-    /// While the sidebar's edge or the window is moving (the owner's choice): the backgrounds
-    /// would trail the names by a frame, so only the names move, and the backgrounds come back
-    /// once it has stopped.
-    var hidden = false
-    @State private var ownX: CGFloat = 0
-
-    var body: some View {
-        let g = model.strip
-        let active = model.activeTabId
-        Canvas { ctx, size in
-            let left = g.originX - ownX
-            // From the column's own left edge: the first tab's background covers the margin
-            // macOS keeps before a toolbar item.
-            ctx.clip(to: Path(CGRect(x: 0, y: 0, width: left + g.tabsWidth, height: size.height)))
-            let order = g.frames.sorted { $0.value.minX < $1.value.minX }
-            for (i, (id, f)) in order.enumerated() {
-                let dx = g.dragId == id ? g.dragDX : 0
-                var r = CGRect(x: left + f.minX + dx, y: 0, width: f.width, height: size.height)
-                if i == 0, dx == 0, r.minX > 0, r.minX <= 40 { r = CGRect(x: 0, y: 0, width: r.maxX, height: r.height) }
-                if id == active {
-                    ctx.fill(Path(r), with: .color(Color.accentColor.opacity(0.15)))
-                    ctx.fill(Path(CGRect(x: r.minX, y: r.maxY - 2, width: r.width, height: 2)), with: .color(Color.accentColor))
-                } else if id == g.hoverId {
-                    ctx.fill(Path(r), with: .color(Color.primary.opacity(0.06)))
-                }
-                // A hairline after the tab, over the whole height; none on either side of the
-                // active tab.
-                let nextActive = i + 1 < order.count && order[i + 1].key == active
-                if id != active && !nextActive {
-                    ctx.fill(Path(CGRect(x: r.maxX - 0.5, y: 0, width: 0.5, height: size.height)), with: .color(DialogColors.tabBorder))
-                }
-            }
-        }
-        .frame(height: height)
-        .opacity(hidden ? 0 : 1)
-        .background(WindowX { x in if ownX != x { ownX = x } })
-        .allowsHitTesting(false)
     }
 }
 

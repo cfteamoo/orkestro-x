@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 0.27
+
+- Tabs: the backgrounds (active tint and underline, hover tint, hairlines) are drawn in the tabs'
+  own toolbar item, past its edges, over the toolbar row's whole height. They are always shown
+  (as in 0.25) and no longer trail the names while the sidebar's edge moves. The layer under the
+  toolbar is gone; the toolbar row keeps its height.
+- The sidebar's » is narrower than the narrowest icon: icons go into it one at a time.
+
 ## 0.26
 
 - While the sidebar's edge or the window is moving, the tabs' backgrounds are hidden and only

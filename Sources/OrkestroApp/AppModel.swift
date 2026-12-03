@@ -542,14 +542,22 @@ struct Toast: Identifiable, Equatable {
     var tone: Tone
 }
 
-/// The tab strip as the backdrop under the toolbar needs it: tab frames in the strip's own
-/// coordinates, the strip's left edge in the window, and the width the tabs may take.
+/// Where the tabs' toolbar item sits in the toolbar row, measured (window coordinates): its
+/// backgrounds are drawn past its edges, up to the row's top and bottom and to the detail
+/// column's left edge.
 struct TabStripGeometry: Equatable {
-    var frames: [String: CGRect] = [:]
-    var originX: CGFloat = 0
-    var tabsWidth: CGFloat = 0
+    /// From the item's top to the row's top, and from its bottom to the row's bottom.
+    var extTop: CGFloat = 5
+    var extBottom: CGFloat = 5
+    /// The item's and the detail column's left edges.
+    var stripMinX: CGFloat = 0
+    var detailMinX: CGFloat = 0
     var hoverId: String?
-    var dragId: String?
-    var dragDX: CGFloat = 0
+
+    /// From the column's left edge to the item's (the margin macOS keeps before a toolbar item).
+    var extLeft: CGFloat {
+        guard stripMinX > 0, detailMinX > 0 else { return 0 }
+        return min(40, max(0, stripMinX - detailMinX))
+    }
 }
 #endif
