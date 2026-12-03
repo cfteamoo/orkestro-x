@@ -77,7 +77,8 @@ struct ReadyView: View {
                     // column's width minus a margin, and minus the window buttons while the
                     // sidebar is hidden (too wide, macOS would hide it in »).
                     ToolbarItem(placement: .navigation) {
-                        TabBarView(width: max(160, detailWidth - (model.sidebarVisible || model.fullScreen ? 28 : 112)))
+                        let _ = model.layoutTick
+                        TabBarView(width: max(160, detailWidth - stripReserve))
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
@@ -96,6 +97,16 @@ struct ReadyView: View {
         .sheet(item: $model.credentialAsk) { ask in CredentialSheet(ask: ask) }
         .sheet(item: $model.importFlow) { flow in ImportSheet(flow: flow) }
         .sheet(item: $model.exportFlow) { flow in ExportSheet(flow: flow) }
+    }
+
+    /// What the tab strip leaves free in its row. With the sidebar hidden the window buttons and
+    /// the toolbar icons stand in the same row: a strip as wide as the column would not fit
+    /// and macOS would hide it in ».
+    private var stripReserve: CGFloat {
+        if model.sidebarVisible { return 28 }
+        let n = CGFloat(model.settings.toolbar.filter { OrkestroCore.Settings.allToolbarButtons.contains($0) }.count)
+        let each: CGFloat = model.settings.bool("toolbarLabels") ? 78 : 44
+        return (model.fullScreen ? 28 : 100) + n * each + 16
     }
 
     /// The sidebar width the user dragged to, saved once the drag has stopped.
@@ -155,11 +166,55 @@ struct WindowAccessor: NSViewRepresentable {
             nc.addObserver(forName: NSWindow.didExitFullScreenNotification, object: w, queue: .main) { _ in
                 MainActor.assumeIsolated { AppModel.shared.fullScreen = false }
             }
+            Self.keepSidebar(in: w)
+            // After any size change: the sidebar's real state, and the toolbar laid out again
+            // (items it hid in » while the window was small came back only with the next redraw).
+            final class Pending: @unchecked Sendable { var item: DispatchWorkItem? }
+            let pending = Pending()
+            let settle: @Sendable (Notification) -> Void = { _ in
+                MainActor.assumeIsolated {
+                    pending.item?.cancel()
+                    let item = DispatchWorkItem {
+                        MainActor.assumeIsolated {
+                            Self.keepSidebar(in: w)
+                            if let collapsed = Self.sidebarItem(in: w)?.isCollapsed, AppModel.shared.sidebarVisible == collapsed {
+                                AppModel.shared.sidebarVisible = !collapsed
+                            }
+                            AppModel.shared.layoutTick += 1
+                            w.toolbar?.validateVisibleItems()
+                        }
+                    }
+                    pending.item = item
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
+                }
+            }
+            nc.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main, using: settle)
+            nc.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: w, queue: .main, using: settle)
         }
         return v
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {}
+
+    /// The sidebar's split view item (NavigationSplitView is an NSSplitViewController inside).
+    @MainActor static func sidebarItem(in w: NSWindow) -> NSSplitViewItem? {
+        func find(_ c: NSViewController?) -> NSSplitViewController? {
+            guard let c else { return nil }
+            if let s = c as? NSSplitViewController { return s }
+            for child in c.children { if let s = find(child) { return s } }
+            return nil
+        }
+        return find(w.contentViewController)?.splitViewItems.first
+    }
+
+    /// macOS must not collapse the sidebar by itself while the window shrinks: only the user's
+    /// command hides it. (Set by name: the property is not there on every system.)
+    @MainActor static func keepSidebar(in w: NSWindow) {
+        guard let item = sidebarItem(in: w) else { return }
+        if item.responds(to: Selector(("setCanCollapseFromWindowResize:"))) {
+            item.setValue(false, forKey: "canCollapseFromWindowResize")
+        }
+    }
 }
 
 struct ErrorView: View {

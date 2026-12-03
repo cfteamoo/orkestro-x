@@ -1,5 +1,17 @@
 # Orkestro X release notes
 
+## 0.19
+
+- Flat tabs (the owner's choice): no outlines, the strip's full height, hairlines between
+  them; the active tab keeps its blue tint and underline. Width by name, as before.
+- The sidebar no longer collapses by itself when the window gets smaller with a remote desktop
+  open; only the menu command hides it.
+- The tab strip is not hidden in » when the sidebar is hidden: its width allows for the window
+  buttons and the toolbar icons in the same row.
+- After the window changes size the toolbar is laid out again (tabs came back only after a
+  click in the tree).
+- The remote desktop picture sits in a container that accepts any size.
+
 ## 0.18
 
 - Tabs keep their own width (by name) and go one after another up to the VPN indicator: they no

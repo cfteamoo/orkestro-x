@@ -44,7 +44,7 @@ struct TabBarView: View {
         HStack(spacing: 4) {
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 0) {
                         ForEach(shown) { tab in
                             TabChip(tab: tab, dragging: dragId == tab.id, insertBefore: dragId != nil && target == tab.id,
                                     onDrag: { v in dragChanged(tab, v) }, onDragEnd: { dragEnded() })
@@ -60,7 +60,6 @@ struct TabBarView: View {
                             Capsule().fill(Color.accentColor).frame(width: 2, height: 20)
                         }
                     }
-                    .padding(.horizontal, 2)
                     // Tabs never shrink: a stack offers its flexible children equal shares, and
                     // tabs that could truncate took just half the strip and squeezed into it.
                     .fixedSize(horizontal: true, vertical: false)
@@ -136,9 +135,9 @@ struct TabFramesKey: PreferenceKey {
     }
 }
 
-/// A tab as in Orkestro (.tab-chip): a rounded chip on a faint background with a thin border;
-/// the active one tinted with the accent colour, underlined and a bit bolder; a closed session
-/// dimmed. On hover the close button takes the icon's place on the left.
+/// A flat tab (the owner's choice): no outline, the strip's full height, a hairline separator
+/// on the right; the active one tinted with the accent colour, underlined and a bit bolder; a
+/// closed session dimmed. On hover the close button takes the icon's place on the left.
 struct TabChip: View {
     @Environment(AppModel.self) private var model
     let tab: TabItem
@@ -151,7 +150,6 @@ struct TabChip: View {
     var body: some View {
         let active = model.activeTabId == tab.id
         let closed = Sessions.shared.status(tab.id) == .closed && tab.kind != .home
-        let shape = RoundedRectangle(cornerRadius: 6)
         HStack(spacing: 6) {
             ZStack {
                 if tab.kind != .home && hover {
@@ -174,19 +172,20 @@ struct TabChip: View {
         }
         .font(.system(size: 12, weight: active ? .medium : .regular))
         .foregroundStyle(Color.primary)
-        .padding(.horizontal, 9)
-        .frame(height: 26)
+        .padding(.horizontal, 12)
+        .frame(height: TabBarView.height)
         .frame(maxWidth: 200)
-        .background(shape.fill(active ? Color.accentColor.opacity(0.15) : Color.primary.opacity(hover ? 0.10 : 0.05)))
-        // Active: a 2 pt accent line along the bottom, inside the rounded shape.
+        .background(active ? Color.accentColor.opacity(0.15) : Color.primary.opacity(hover ? 0.06 : 0))
+        // Active: a 2 pt accent line along the bottom.
         .overlay(alignment: .bottom) {
             if active { Rectangle().fill(Color.accentColor).frame(height: 2) }
         }
-        .clipShape(shape)
-        // A 1 pt mid-grey outline (the owner's choice).
-        .overlay(shape.strokeBorder(DialogColors.tabBorder, lineWidth: 1))
+        // A hairline between tabs.
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(DialogColors.tabBorder).frame(width: 0.5).padding(.vertical, 5)
+        }
         .overlay(alignment: .leading) {
-            if insertBefore { Capsule().fill(Color.accentColor).frame(width: 2).padding(.vertical, 3).offset(x: -4) }
+            if insertBefore { Capsule().fill(Color.accentColor).frame(width: 2).padding(.vertical, 3) }
         }
         .shadow(color: .black.opacity(dragging ? 0.2 : 0), radius: 4)
         .opacity(closed ? 0.5 : dragging ? 0.8 : 1)

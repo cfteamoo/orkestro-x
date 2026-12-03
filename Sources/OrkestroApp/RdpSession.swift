@@ -265,6 +265,41 @@ final class RdpSession {
     }
 }
 
+/// Holds the RDP canvas without passing its size on: no intrinsic size, no constraints, and it
+/// gives way to any size it is offered.
+final class RdpContainer: NSView {
+    let canvas: RdpCanvasView
+
+    init(canvas: RdpCanvasView) {
+        self.canvas = canvas
+        super.init(frame: .zero)
+        clipsToBounds = true
+        canvas.removeFromSuperview()
+        canvas.translatesAutoresizingMaskIntoConstraints = true
+        canvas.autoresizingMask = []
+        addSubview(canvas)
+        for o: NSLayoutConstraint.Orientation in [.horizontal, .vertical] {
+            setContentCompressionResistancePriority(.init(1), for: o)
+            setContentHuggingPriority(.init(1), for: o)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric) }
+    override var fittingSize: NSSize { .zero }
+
+    override func layout() {
+        super.layout()
+        if canvas.frame != bounds { canvas.frame = bounds }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if canvas.frame != bounds { canvas.frame = bounds }
+    }
+}
+
 /// The RDP tab: the remote desktop, or the connecting / ended screen over it.
 struct RdpTab: View {
     @Environment(AppModel.self) private var model
@@ -298,15 +333,19 @@ struct RdpHost: NSViewRepresentable {
     let session: RdpSession
     let focusRequest: Int
 
-    func makeNSView(context: Context) -> RdpCanvasView { session.canvas }
+    /// The canvas sits in a plain container that accepts any size and fits the canvas to itself:
+    /// while the window shrank, the remote picture kept its old size for a moment and the split
+    /// view collapsed the sidebar for lack of room.
+    func makeNSView(context: Context) -> RdpContainer { RdpContainer(canvas: session.canvas) }
 
     /// Exactly the room it gets (see TerminalHost).
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: RdpCanvasView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: RdpContainer, context: Context) -> CGSize? {
         guard let w = proposal.width, let h = proposal.height else { return nil }
         return CGSize(width: w, height: h)
     }
 
-    func updateNSView(_ v: RdpCanvasView, context: Context) {
+    func updateNSView(_ c: RdpContainer, context: Context) {
+        let v = c.canvas
         guard focusRequest >= 0 else { return }
         DispatchQueue.main.async {
             if v.window?.attachedSheet == nil { v.window?.makeFirstResponder(v) }

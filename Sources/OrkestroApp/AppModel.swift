@@ -56,6 +56,8 @@ final class AppModel {
 
     var sidebarVisible = true
     var fullScreen = false
+    /// Bumped after the window changed size: the toolbar is laid out again.
+    var layoutTick = 0
     /// Bumped by Edit → Find to focus the search field.
     var focusSearch = 0
     var aboutVisible = false
