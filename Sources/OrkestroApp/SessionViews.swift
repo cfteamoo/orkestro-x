@@ -39,7 +39,8 @@ struct ConnectingOverlay: View {
         }
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: [])
+        // The grey of Home and of an ended session.
+        .background(DialogColors.page, ignoresSafeAreaEdges: [])
     }
 
     private func step(_ text: String, done: Bool, active: Bool) -> some View {

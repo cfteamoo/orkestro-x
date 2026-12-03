@@ -4,10 +4,9 @@ import OrkestroCore
 import SwiftUI
 
 /// Tabs in the window toolbar (an item of the detail column, as Safari's tabs): Home, then a tab
-/// per session; free space moves the window. The toolbar handles clicks on them and centres them,
-/// whatever the tabs show (under the toolbar, it took the clicks away in some states). The VPN
-/// indicator is a toolbar item of its own. Tabs are reordered with a drag of their own; Esc
-/// cancels. Not checked on a Mac.
+/// per session; free space moves the window; the VPN indicator at the right end. The toolbar
+/// handles clicks on them and centres them, whatever the tabs show. Tabs are reordered with a drag
+/// of their own; Esc cancels. Not checked on a Mac.
 struct TabBarView: View {
     @Environment(AppModel.self) private var model
     /// The width the toolbar gives the strip (from the detail column's width).
@@ -63,6 +62,9 @@ struct TabBarView: View {
             // Free space moves the window.
             WindowDragArea()
                 .frame(minWidth: 20, maxWidth: .infinity)
+            // Inside the same toolbar item: as an item of its own, its changing width made
+            // macOS re-lay the toolbar and now and then hide it in ».
+            VpnIndicator()
         }
         .frame(width: width, height: Self.height)
         .onChange(of: model.settings.bool("showHome")) { _, show in
@@ -171,7 +173,9 @@ struct TabChip: View {
                     .onChanged { onDrag($0) }
                     .onEnded { _ in onDragEnd() },
                  including: tab.kind == .home ? .subviews : .all)
-        .contextMenu { if tab.kind != .home { TabMenu(tab: tab) } }
+        // Right-click: an AppKit menu (in the window toolbar, SwiftUI's context menu never shows —
+        // the toolbar takes the right click for its own menu).
+        .overlay { if tab.kind != .home { RightClickMenu { TabMenuBuilder.menu(for: tab) } } }
         .help(tab.kind == .home ? L.t("tabs.home") : tab.title)
     }
 
@@ -185,31 +189,76 @@ struct TabChip: View {
     }
 }
 
-/// Right-click on a tab (doesn't switch to it), in Orkestro's order.
-struct TabMenu: View {
-    @Environment(AppModel.self) private var model
-    let tab: TabItem
+/// An invisible view that catches only right clicks (and Control-clicks) and shows a menu; other
+/// clicks go through to the view under it.
+struct RightClickMenu: NSViewRepresentable {
+    let build: () -> NSMenu
 
-    var body: some View {
+    final class Catcher: NSView {
+        var build: (() -> NSMenu)?
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let e = NSApp.currentEvent else { return nil }
+            let right = e.type == .rightMouseDown || e.type == .rightMouseUp
+                || (e.type == .leftMouseDown && e.modifierFlags.contains(.control))
+            return right ? super.hitTest(point) : nil
+        }
+
+        override func rightMouseDown(with event: NSEvent) { show(event) }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.modifierFlags.contains(.control) { show(event) } else { super.mouseDown(with: event) }
+        }
+
+        private func show(_ event: NSEvent) {
+            guard let menu = build?() else { return }
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        }
+    }
+
+    func makeNSView(context: Context) -> Catcher {
+        let v = Catcher()
+        v.build = build
+        return v
+    }
+
+    func updateNSView(_ v: Catcher, context: Context) { v.build = build }
+}
+
+/// The tab's menu (right click; doesn't switch to the tab), in Orkestro's order.
+@MainActor
+enum TabMenuBuilder {
+    static func menu(for tab: TabItem) -> NSMenu {
+        let model = AppModel.shared
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        func add(_ title: String, enabled: Bool = true, _ run: @escaping () -> Void) {
+            let action = VpnMenu.Action(run)
+            let item = NSMenuItem(title: title, action: #selector(VpnMenu.Action.fire), keyEquivalent: "")
+            item.target = action
+            item.representedObject = action
+            item.isEnabled = enabled
+            menu.addItem(item)
+        }
         if let nid = tab.nodeId {
             let n = model.node(nid)
-            Button(L.t("tabs.copyUsername")) { model.copyUser(nid) }
-                .disabled(n?.username.isEmpty ?? true)
-            Button(L.t("tabs.copyPassword")) { model.copyPassword(nid) }
-                .disabled(n?.password == nil)
-            Divider()
+            add(L.t("tabs.copyUsername"), enabled: !(n?.username.isEmpty ?? true)) { model.copyUser(nid) }
+            add(L.t("tabs.copyPassword"), enabled: n?.password != nil) { model.copyPassword(nid) }
+            menu.addItem(.separator())
         }
-        Button(L.t("tabs.reconnect")) { Sessions.shared.reconnect(tab.id) }
+        add(L.t("tabs.reconnect")) { Sessions.shared.reconnect(tab.id) }
         if tab.kind == .rdp {
-            Button(L.t("tabs.info")) { Sessions.shared.showInfo(tab.id) }
+            add(L.t("tabs.info")) { Sessions.shared.showInfo(tab.id) }
         }
         if tab.kind == .ssh, let nid = tab.nodeId {
-            Button(L.t("tabs.openSftp")) { model.openSftp(for: nid) }
+            add(L.t("tabs.openSftp")) { model.openSftp(for: nid) }
         }
-        Divider()
-        Button(L.t("tabs.close")) { model.close(tab: tab.id) }
+        menu.addItem(.separator())
+        add(L.t("tabs.close")) { model.close(tab: tab.id) }
+        return menu
     }
 }
+
 
 struct VpnChip: View {
     let name: String

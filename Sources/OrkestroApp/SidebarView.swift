@@ -52,28 +52,32 @@ struct SidebarView: View {
     }
 }
 
-/// Toolbar buttons chosen in Settings, in their order. macOS puts the ones that don't fit into »;
-/// the size is the system's (the size setting doesn't apply here). Not checked on a Mac.
+/// Toolbar buttons chosen in Settings, in their order. macOS puts the ones that don't fit into ».
+/// Without labels they are our own views, so the icon size is ours (17 pt compact, 20 regular —
+/// macOS shrinks its own toolbar images in the compact toolbar); with labels, the system's items
+/// (icon over label). Not checked on a Mac.
 struct SidebarToolbar: ToolbarContent {
     let model: AppModel
 
     var body: some ToolbarContent {
         let buttons = model.settings.toolbar.filter { OrkestroCore.Settings.allToolbarButtons.contains($0) }
-        // Thin outlines in one style, the toolbar's own grey.
+        let labels = model.settings.bool("toolbarLabels")
+        let size: CGFloat = model.compactToolbar ? 17 : 20
         ToolbarItemGroup(placement: .automatic) {
             ForEach(buttons, id: \.self) { b in
-                if b == "sort" {
-                    // Lit while the manual order is on.
-                    Toggle(isOn: Binding(get: { model.settings.sortManual },
-                                         set: { on in model.updateSettings { $0.set("sort", on ? "manual" : "az") } })) {
-                        Label { Text(L.t("toolbarShort.\(b)")) } icon: { Self.image(b) }
-                    }
-                    .toggleStyle(.button)
-                    .help(L.t("toolbar.\(b)"))
-                } else {
+                if labels {
                     Button { run(b) } label: {
                         Label { Text(L.t("toolbarShort.\(b)")) } icon: { Self.image(b) }
                     }
+                    .help(L.t("toolbar.\(b)"))
+                    .disabled(!enabled(b))
+                } else {
+                    Button { run(b) } label: {
+                        Self.image(b, size: size)
+                            // The sort button is lit while the manual order is on.
+                            .foregroundStyle(b == "sort" && model.settings.sortManual ? Color.accentColor : Color.primary)
+                    }
+                    .buttonStyle(ToolbarIconStyle(size: size))
                     .help(L.t("toolbar.\(b)"))
                     .disabled(!enabled(b))
                 }
@@ -85,9 +89,15 @@ struct SidebarToolbar: ToolbarContent {
     /// only as an outline, is drawn filled in the same manner. Template images: the toolbar
     /// colours them.
     @ViewBuilder
-    static func image(_ b: String) -> some View {
+    static func image(_ b: String, size: CGFloat? = nil) -> some View {
         if b == "properties" {
-            Image(nsImage: filledPencil)
+            if let size {
+                Image(nsImage: filledPencil).renderingMode(.template).resizable().frame(width: size + 1, height: size + 1)
+            } else {
+                Image(nsImage: filledPencil)
+            }
+        } else if let size {
+            Image(systemName: icon(b)).symbolVariant(.fill).font(.system(size: size, weight: .medium))
         } else {
             Image(systemName: icon(b)).symbolVariant(.fill)
         }
@@ -157,6 +167,31 @@ struct SidebarToolbar: ToolbarContent {
         case "settings": openSettings()
         case "collapse": model.collapseAll()
         default: break
+        }
+    }
+}
+
+/// A toolbar icon button of our own size: a light highlight while pressed, dimmed when disabled.
+struct ToolbarIconStyle: ButtonStyle {
+    let size: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        Body(configuration: configuration, size: size)
+    }
+
+    private struct Body: View {
+        let configuration: Configuration
+        let size: CGFloat
+        @Environment(\.isEnabled) private var enabled
+        @State private var hover = false
+
+        var body: some View {
+            configuration.label
+                .frame(width: size + 15, height: 28)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(configuration.isPressed ? 0.14 : hover ? 0.06 : 0)))
+                .contentShape(Rectangle())
+                .opacity(enabled ? 1 : 0.3)
+                .onHover { hover = $0 }
         }
     }
 }

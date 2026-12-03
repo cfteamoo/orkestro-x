@@ -15,6 +15,9 @@ final class SshSession: NSObject, TerminalViewDelegate {
     private(set) var rows = 24
     /// Text after a disconnect: shown in a bar, the screen stays.
     var endedBar = false
+    /// The session has worked once: from then on a reconnect keeps the terminal and its text in
+    /// view, with a slim bar over it (as in Orkestro), instead of the connecting screen.
+    var everReady = false
 
     init(state: SessionState) {
         self.state = state
@@ -67,6 +70,7 @@ final class SshSession: NSObject, TerminalViewDelegate {
             try sh.open(cols: cols, rows: rows)
         }
         shell = sh
+        everReady = true
         let tid = state.id
         sh.onData = { [weak self] data in
             let bytes = [UInt8](data)
@@ -162,18 +166,27 @@ struct TerminalTab: View {
 
     var body: some View {
         let st = Sessions.shared.state(tabId)
-        let ended = st.map { ($0.status == .closed || $0.status == .error) && Sessions.shared.ssh[tabId] != nil } ?? false
+        let worked = Sessions.shared.ssh[tabId]?.everReady == true
+        let status = st?.status
         ZStack(alignment: .top) {
-            // The ended bar sits above the terminal and pushes it down: no output is hidden.
+            // Once the session has worked, its state shows in a slim bar above the terminal, which
+            // it pushes down: the text stays in view while it reconnects or after it ended.
             VStack(spacing: 0) {
-                if ended, let st { EndedBar(state: st) }
+                if worked, let st {
+                    if status == .connecting {
+                        ReconnectingBar(state: st)
+                    } else if status == .closed || status == .error {
+                        EndedBar(state: st)
+                    }
+                }
                 if let s = Sessions.shared.ssh[tabId] {
                     TerminalHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
                         .padding(6)
                         .background(Color(nsColor: s.terminal.nativeBackgroundColor), ignoresSafeAreaEdges: [])
                 }
             }
-            if let st, st.status == .connecting || (st.status == .error && Sessions.shared.ssh[tabId] == nil) {
+            // The first connection (or a first one that failed): the connecting screen.
+            if !worked, let st, st.status == .connecting || st.status == .error {
                 ConnectingOverlay(state: st)
             }
         }
@@ -234,6 +247,28 @@ struct EndedCenter: View {
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DialogColors.page, ignoresSafeAreaEdges: [])
+    }
+}
+
+/// An SSH tab that has worked, while it reconnects: "Reconnecting…" (and the VPN step, if any)
+/// in a slim bar, the terminal and its text under it.
+struct ReconnectingBar: View {
+    let state: SessionState
+
+    var body: some View {
+        let vpn = VpnController.shared.steps[state.id]
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(L.t("session.reconnecting"))
+            if let v = vpn, !v.done {
+                Text(L.t("session.vpnStep", v.name.vpnShown)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            Button(L.t("session.close")) { AppModel.shared.close(tab: state.id) }
+        }
+        .padding(10)
+        .background(.regularMaterial)
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
 

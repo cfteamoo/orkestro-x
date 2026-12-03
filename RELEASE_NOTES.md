@@ -1,5 +1,17 @@
 # Orkestro X release notes
 
+## 0.15
+
+- Right-clicking a tab shows its menu again (in the window toolbar, the toolbar took the right
+  click for its own menu).
+- The tab strip runs to the right edge and follows the window's width; the VPN indicator sits at
+  its right end, inside the strip, so it no longer jumps or hides in ».
+- SSH: once a session has worked, reconnecting keeps the terminal and its text in view under a
+  slim "Reconnecting…" bar, as in Orkestro; the full connecting screen is only for the first
+  connection.
+- The connecting screen has the light grey of Home.
+- Larger toolbar icons in the compact toolbar (the row stays 38 pt).
+
 ## 0.14
 
 - The tabs and the VPN indicator are in the window toolbar itself (as Safari's tabs): the toolbar

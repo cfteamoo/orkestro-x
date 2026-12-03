@@ -45,7 +45,6 @@ struct ReadyView: View {
     @Environment(AppModel.self) private var model
     @State private var widthSave: DispatchWorkItem?
     @State private var detailWidth: CGFloat = 600
-    @State private var vpnWidth: CGFloat = 0
 
     var body: some View {
         @Bindable var model = model
@@ -73,16 +72,12 @@ struct ReadyView: View {
                 .background(DialogColors.page, ignoresSafeAreaEdges: .top)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
                 .toolbar {
-                    // The tabs and the VPN indicator are the detail column's toolbar items: the
-                    // toolbar centres them and handles their clicks. The strip takes the column's
-                    // width minus the VPN item and a margin (too wide, macOS would hide it in »).
+                    // The tab strip (with the VPN indicator at its end) is the detail column's one
+                    // toolbar item: the toolbar centres it and handles its clicks. It takes the
+                    // column's width minus a margin, and minus the window buttons while the
+                    // sidebar is hidden (too wide, macOS would hide it in »).
                     ToolbarItem(placement: .navigation) {
-                        TabBarView(width: max(120, detailWidth - vpnWidth - 56))
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                    ToolbarItem(placement: .primaryAction) {
-                        VpnIndicator()
-                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { vpnWidth = $0 }
+                        TabBarView(width: max(160, detailWidth - (model.sidebarVisible || model.fullScreen ? 56 : 140)))
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
