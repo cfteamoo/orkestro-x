@@ -555,7 +555,6 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
             giveBack(c, healthy: false)
             if attempt == 1 && !moved && Self.connectionBroke(code) { continue }
             // The handle is not given back, so the next try is on a new connection.
-            if attempt == 1 && Self.dataRefused(code, c, moved: moved) { continue }
             throw Self.mapOp(code, c, path: path)
         }
     }
