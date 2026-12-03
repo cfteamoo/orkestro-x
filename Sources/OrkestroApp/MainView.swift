@@ -51,6 +51,7 @@ struct ReadyView: View {
         ZStack(alignment: .bottomTrailing) {
             NavigationSplitView(columnVisibility: Binding(
                 get: { model.sidebarVisible ? .all : .detailOnly },
+                // What the split view shows now; what the user wants is `sidebarWanted`.
                 set: { model.sidebarVisible = $0 != .detailOnly }
             )) {
                 SidebarView()
@@ -68,6 +69,13 @@ struct ReadyView: View {
                     .clipped()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // The tabs' backgrounds, under the toolbar row over its whole height.
+                .background(alignment: .top) {
+                    GeometryReader { g in
+                        let h = g.safeAreaInsets.top > 1 ? g.safeAreaInsets.top : model.toolbarHeight
+                        TabBackdrop(height: h).offset(y: -h)
+                    }
+                }
                 // The grey of Home behind the toolbar row (the owner's choice).
                 .background(DialogColors.page, ignoresSafeAreaEdges: .top)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
@@ -167,6 +175,7 @@ struct WindowAccessor: NSViewRepresentable {
                 MainActor.assumeIsolated { AppModel.shared.fullScreen = false }
             }
             Self.keepSidebar(in: w)
+            AppModel.shared.toolbarHeight = max(28, w.frame.height - w.contentLayoutRect.height)
             // After any size change: the sidebar's real state, and the toolbar laid out again
             // (items it hid in » while the window was small came back only with the next redraw).
             final class Pending: @unchecked Sendable { var item: DispatchWorkItem? }
@@ -177,10 +186,26 @@ struct WindowAccessor: NSViewRepresentable {
                     let item = DispatchWorkItem {
                         MainActor.assumeIsolated {
                             Self.keepSidebar(in: w)
-                            if let collapsed = Self.sidebarItem(in: w)?.isCollapsed, AppModel.shared.sidebarVisible == collapsed {
-                                AppModel.shared.sidebarVisible = !collapsed
+                            let m = AppModel.shared
+                            let th = max(28, w.frame.height - w.contentLayoutRect.height)
+                            if m.toolbarHeight != th { m.toolbarHeight = th }
+                            // What the split view really shows.
+                            if let collapsed = Self.sidebarItem(in: w)?.isCollapsed, m.sidebarVisible == collapsed {
+                                m.sidebarVisible = !collapsed
                             }
-                            AppModel.shared.layoutTick += 1
+                            // macOS collapsed the sidebar by itself (the window got smaller with
+                            // a remote desktop open): open it again. Only the user's command
+                            // hides it.
+                            if m.sidebarWanted && !m.sidebarVisible {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                                    MainActor.assumeIsolated {
+                                        let m = AppModel.shared
+                                        if m.sidebarWanted { m.sidebarVisible = true }
+                                        m.layoutTick += 1
+                                    }
+                                }
+                            }
+                            m.layoutTick += 1
                             w.toolbar?.validateVisibleItems()
                         }
                     }

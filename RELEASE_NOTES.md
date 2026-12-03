@@ -1,5 +1,14 @@
 # Orkestro X release notes
 
+## 0.20
+
+- Tabs are as tall as the toolbar row: the active tab's tint, its underline (now right on the
+  line under the toolbar) and the hairlines between tabs are drawn under the toolbar, over its
+  whole height. The toolbar row itself keeps its height.
+- When macOS collapses the sidebar by itself (the window gets smaller with a remote desktop
+  open), it opens again at once. Only View → Show or hide sidebar hides it; dragging its edge
+  all the way left no longer does.
+
 ## 0.19
 
 - Flat tabs (the owner's choice): no outlines, the strip's full height, hairlines between

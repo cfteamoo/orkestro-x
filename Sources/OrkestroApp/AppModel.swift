@@ -58,6 +58,18 @@ final class AppModel {
     var fullScreen = false
     /// Bumped after the window changed size: the toolbar is laid out again.
     var layoutTick = 0
+    /// Whether the user wants the sidebar (`sidebarVisible` is what the split view shows now:
+    /// macOS may collapse it by itself, and then it is opened again).
+    var sidebarWanted = true
+    /// Where the tabs are, for their backgrounds drawn under the window toolbar.
+    var strip = TabStripGeometry()
+    /// The window toolbar's height (the window's frame minus its content layout rect).
+    var toolbarHeight: CGFloat = 38
+
+    func toggleSidebar() {
+        sidebarWanted.toggle()
+        sidebarVisible = sidebarWanted
+    }
     /// Bumped by Edit → Find to focus the search field.
     var focusSearch = 0
     var aboutVisible = false
@@ -516,5 +528,16 @@ struct Toast: Identifiable, Equatable {
     let id = UUID()
     var text: String
     var tone: Tone
+}
+
+/// The tab strip as the backdrop under the toolbar needs it: tab frames in the strip's own
+/// coordinates, the strip's left edge in the window, and the width the tabs may take.
+struct TabStripGeometry: Equatable {
+    var frames: [String: CGRect] = [:]
+    var originX: CGFloat = 0
+    var tabsWidth: CGFloat = 0
+    var hoverId: String?
+    var dragId: String?
+    var dragDX: CGFloat = 0
 }
 #endif

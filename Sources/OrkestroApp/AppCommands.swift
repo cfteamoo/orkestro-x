@@ -64,7 +64,7 @@ struct AppCommands: Commands {
                 .disabled(model.selectedId == nil)
         }
         CommandGroup(before: .sidebar) {
-            Button(L.t("menu.toggleSidebar")) { model.sidebarVisible.toggle() }
+            Button(L.t("menu.toggleSidebar")) { model.toggleSidebar() }
                 .keyboardShortcut("s", modifiers: [.command, .control])
             Button(L.t("menu.toggleHome")) { model.updateSettings { $0.set("showHome", !$0.bool("showHome")) } }
                 .keyboardShortcut("h", modifiers: [.command, .control])

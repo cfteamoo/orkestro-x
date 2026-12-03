@@ -89,7 +89,14 @@ struct TabBarView: View {
         .frame(width: width, height: Self.height)
         .coordinateSpace(name: "strip")
         .background(MenuAnchor(box: anchor))
-        .onPreferenceChange(StripFramesKey.self) { f in TabMenuMonitor.shared.frames = f }
+        .background(WindowX { x in if model.strip.originX != x { model.strip.originX = x } })
+        .onPreferenceChange(StripFramesKey.self) { f in
+            TabMenuMonitor.shared.frames = f
+            if model.strip.frames != f { model.strip.frames = f }
+        }
+        .onChange(of: tabsWidth, initial: true) { _, w in model.strip.tabsWidth = w }
+        .onChange(of: dragId) { _, id in model.strip.dragId = id }
+        .onChange(of: dragDX) { _, dx in model.strip.dragDX = dx }
         .onAppear { TabMenuMonitor.shared.install(anchor: anchor) }
         .onChange(of: model.settings.bool("showHome")) { _, show in
             if !show && model.activeTabId == "home", let first = model.tabs.first(where: { $0.kind != .home }) {
@@ -175,22 +182,17 @@ struct TabChip: View {
         .padding(.horizontal, 12)
         .frame(height: TabBarView.height)
         .frame(maxWidth: 200)
-        .background(active ? Color.accentColor.opacity(0.15) : Color.primary.opacity(hover ? 0.06 : 0))
-        // Active: a 2 pt accent line along the bottom.
-        .overlay(alignment: .bottom) {
-            if active { Rectangle().fill(Color.accentColor).frame(height: 2) }
-        }
-        // A hairline between tabs.
-        .overlay(alignment: .trailing) {
-            Rectangle().fill(DialogColors.tabBorder).frame(width: 0.5).padding(.vertical, 5)
-        }
+        // The tint, the underline and the hairlines are TabBackdrop's: a toolbar item can't be
+        // as tall as the toolbar row, the layer under the toolbar can.
         .overlay(alignment: .leading) {
             if insertBefore { Capsule().fill(Color.accentColor).frame(width: 2).padding(.vertical, 3) }
         }
-        .shadow(color: .black.opacity(dragging ? 0.2 : 0), radius: 4)
         .opacity(closed ? 0.5 : dragging ? 0.8 : 1)
         .contentShape(Rectangle())
-        .onHover { hover = $0 }
+        .onHover { h in
+            hover = h
+            if h { model.strip.hoverId = tab.id } else if model.strip.hoverId == tab.id { model.strip.hoverId = nil }
+        }
         .onTapGesture { model.select(tab: tab.id) }
         // Home stays first: it can't be dragged.
         .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("tabs"))
@@ -305,6 +307,81 @@ struct VpnChip: View {
         .foregroundStyle(.secondary)
         .background(MenuAnchor(box: anchor))
         .help(L.t("tabs.vpnTitle", name.vpnShown))
+    }
+}
+
+/// Reports its left edge in window coordinates, whenever it changes (checked on every window
+/// update: a toolbar item moves in the window without its own frame changing).
+struct WindowX: NSViewRepresentable {
+    let report: (CGFloat) -> Void
+
+    final class Probe: NSView {
+        var report: ((CGFloat) -> Void)?
+        private var last: CGFloat = -.greatestFiniteMagnitude
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            if let w = window {
+                NotificationCenter.default.addObserver(self, selector: #selector(check), name: NSWindow.didUpdateNotification, object: w)
+            }
+            check()
+        }
+
+        override func layout() {
+            super.layout()
+            check()
+        }
+
+        @objc func check() {
+            guard window != nil else { return }
+            let x = convert(NSPoint.zero, to: nil).x
+            guard abs(x - last) > 0.01 else { return }
+            last = x
+            // Not inside a layout pass: the report changes the model.
+            DispatchQueue.main.async { [weak self] in self?.report?(x) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let v = Probe()
+        v.report = report
+        return v
+    }
+
+    func updateNSView(_ v: Probe, context: Context) { v.report = report }
+}
+
+/// The tabs' backgrounds, drawn under the window toolbar over its whole height (the owner's
+/// choice of flat tabs): the active tab's tint and underline, the hover tint, hairlines between
+/// tabs. The toolbar item itself holds only the icons and names.
+struct TabBackdrop: View {
+    @Environment(AppModel.self) private var model
+    let height: CGFloat
+    @State private var ownX: CGFloat = 0
+
+    var body: some View {
+        let g = model.strip
+        let active = model.activeTabId
+        Canvas { ctx, size in
+            let left = g.originX - ownX
+            ctx.clip(to: Path(CGRect(x: left, y: 0, width: g.tabsWidth, height: size.height)))
+            for (id, f) in g.frames {
+                let dx = g.dragId == id ? g.dragDX : 0
+                let r = CGRect(x: left + f.minX + dx, y: 0, width: f.width, height: size.height)
+                if id == active {
+                    ctx.fill(Path(r), with: .color(Color.accentColor.opacity(0.15)))
+                    ctx.fill(Path(CGRect(x: r.minX, y: r.maxY - 2, width: r.width, height: 2)), with: .color(Color.accentColor))
+                } else if id == g.hoverId {
+                    ctx.fill(Path(r), with: .color(Color.primary.opacity(0.06)))
+                }
+                ctx.fill(Path(CGRect(x: r.maxX - 0.5, y: 8, width: 0.5, height: max(0, size.height - 16))),
+                         with: .color(DialogColors.tabBorder))
+            }
+        }
+        .frame(height: height)
+        .background(WindowX { x in if ownX != x { ownX = x } })
+        .allowsHitTesting(false)
     }
 }
 
