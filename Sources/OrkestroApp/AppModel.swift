@@ -67,6 +67,28 @@ final class AppModel {
     var toolbarHeight: CGFloat = 38
     /// The UI language, observed by the menu bar (L.lang itself is not observable).
     var uiLanguage: Lang = L.lang
+    /// The sidebar's edge or the window is moving: the tab strip keeps a margin, and the first
+    /// tab's fill keeps its settled length (measured mid-move, it overshot or fell short).
+    var stripMoving = false
+
+    /// The tabs' toolbar item measured (ToolbarRowProbe).
+    func stripMeasured(top: CGFloat, bottom: CGFloat, stripMinX: CGFloat, columnMinX: CGFloat?) {
+        var g = strip
+        let t = min(20, max(0, top)), b = min(20, max(0, bottom))
+        if abs(t - g.extTop) > 0.25 { g.extTop = t }
+        if abs(b - g.extBottom) > 0.25 { g.extBottom = b }
+        if abs(stripMinX - g.stripMinX) > 0.5 { g.stripMinX = stripMinX }
+        if let c = columnMinX, abs(c - g.detailMinX) > 0.5 { g.detailMinX = c }
+        if !stripMoving { g.settleLeft() }
+        if g != strip { strip = g }
+    }
+
+    func settleStrip() {
+        var g = strip
+        g.settleLeft()
+        if g != strip { strip = g }
+    }
+
     /// The sidebar's width now.
     var sidebarWidthNow: CGFloat = 280
     /// Measured on this Mac, in window coordinates: the sidebar's right edge and where the row of
@@ -549,15 +571,18 @@ struct TabStripGeometry: Equatable {
     /// From the item's top to the row's top, and from its bottom to the row's bottom.
     var extTop: CGFloat = 5
     var extBottom: CGFloat = 5
-    /// The item's and the detail column's left edges.
+    /// The item's and the detail column's left edges, measured at the same moment.
     var stripMinX: CGFloat = 0
     var detailMinX: CGFloat = 0
+    /// From the column's left edge to the item's (the margin macOS keeps before a toolbar item):
+    /// settled only while nothing moves, and kept meanwhile.
+    var extLeft: CGFloat = 0
     var hoverId: String?
 
-    /// From the column's left edge to the item's (the margin macOS keeps before a toolbar item).
-    var extLeft: CGFloat {
-        guard stripMinX > 0, detailMinX > 0 else { return 0 }
-        return min(40, max(0, stripMinX - detailMinX))
+    mutating func settleLeft() {
+        guard stripMinX > 0, detailMinX > 0 else { return }
+        let v = min(24, max(0, stripMinX - detailMinX))
+        if abs(v - extLeft) > 0.5 { extLeft = v }
     }
 }
 #endif

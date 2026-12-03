@@ -93,15 +93,8 @@ struct TabBarView: View {
         .frame(width: width, height: Self.height)
         .coordinateSpace(name: "strip")
         .background(MenuAnchor(box: anchor))
-        .background(ToolbarRowProbe { r, rowTop, rowBottom in
-            var g = model.strip
-            g.extTop = min(20, max(0, rowTop - r.maxY))
-            g.extBottom = min(20, max(0, r.minY - rowBottom))
-            g.stripMinX = r.minX
-            let o = model.strip
-            if abs(g.extTop - o.extTop) > 0.25 || abs(g.extBottom - o.extBottom) > 0.25 || abs(g.stripMinX - o.stripMinX) > 0.5 {
-                model.strip = g
-            }
+        .background(ToolbarRowProbe { r, rowTop, rowBottom, columnX in
+            model.stripMeasured(top: rowTop - r.maxY, bottom: r.minY - rowBottom, stripMinX: r.minX, columnMinX: columnX)
         })
         .onPreferenceChange(StripFramesKey.self) { f in TabMenuMonitor.shared.frames = f }
         .onAppear { TabMenuMonitor.shared.install(anchor: anchor) }
@@ -192,21 +185,43 @@ struct TabBackgrounds: View {
     }
 }
 
-/// Reports where its view is in the window and the window toolbar row's top and bottom, whenever
-/// they change (window coordinates, origin at the bottom left).
+/// Marks the detail column's left edge for ToolbarRowProbe, which reads it at the same moment as
+/// the tabs' own position (two separate measurements went out of step while the sidebar moved).
+struct ColumnEdgeMark: NSViewRepresentable {
+    @MainActor static weak var view: NSView?
+
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        Self.view = v
+        return v
+    }
+
+    func updateNSView(_ v: NSView, context: Context) { Self.view = v }
+}
+
+/// Reports where its view is in the window, the window toolbar row's top and bottom and the
+/// detail column's left edge, all at the same moment, whenever they change (window coordinates,
+/// origin at the bottom left). Checked on every window update and as soon as a split view
+/// (the sidebar's divider) resizes.
 struct ToolbarRowProbe: NSViewRepresentable {
-    let report: (_ rect: CGRect, _ rowTop: CGFloat, _ rowBottom: CGFloat) -> Void
+    let report: (_ rect: CGRect, _ rowTop: CGFloat, _ rowBottom: CGFloat, _ columnX: CGFloat?) -> Void
 
     final class Probe: NSView {
-        var report: ((CGRect, CGFloat, CGFloat) -> Void)?
-        private var last: (CGRect, CGFloat, CGFloat)?
+        var report: ((CGRect, CGFloat, CGFloat, CGFloat?) -> Void)?
+        private var last: (CGRect, CGFloat, CGFloat, CGFloat?)?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             NotificationCenter.default.removeObserver(self)
             if let w = window {
                 NotificationCenter.default.addObserver(self, selector: #selector(check), name: NSWindow.didUpdateNotification, object: w)
+                NotificationCenter.default.addObserver(self, selector: #selector(splitResized(_:)), name: NSSplitView.didResizeSubviewsNotification, object: nil)
             }
+            check()
+        }
+
+        @objc func splitResized(_ n: Notification) {
+            guard let v = n.object as? NSView, v.window === window else { return }
             check()
         }
 
@@ -219,9 +234,11 @@ struct ToolbarRowProbe: NSViewRepresentable {
             guard let w = window else { return }
             let r = convert(bounds, to: nil)
             let top = w.frame.height, bottom = w.contentLayoutRect.maxY
-            if let l = last, l.0 == r, l.1 == top, l.2 == bottom { return }
-            last = (r, top, bottom)
-            DispatchQueue.main.async { [weak self] in self?.report?(r, top, bottom) }
+            var col: CGFloat?
+            if let c = ColumnEdgeMark.view, c.window === w { col = c.convert(NSPoint.zero, to: nil).x }
+            if let l = last, l.0 == r, l.1 == top, l.2 == bottom, l.3 == col { return }
+            last = (r, top, bottom, col)
+            DispatchQueue.main.async { [weak self] in self?.report?(r, top, bottom, col) }
         }
     }
 

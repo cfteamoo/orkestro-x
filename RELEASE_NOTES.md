@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 0.28
+
+- The sidebar's toolbar icons no longer jitter: the row's width is in whole points and changes
+  only by a whole point (fractions kept the width and the row's position chasing each other).
+- The first tab's background always reaches exactly the sidebar's edge: the column's edge is
+  measured at the same moment as the tabs, also as soon as the sidebar's divider moves, and the
+  fill keeps its length while the edge is moving (it overshot onto the sidebar or fell short).
+
 ## 0.27
 
 - Tabs: the backgrounds (active tint and underline, hover tint, hairlines) are drawn in the tabs'

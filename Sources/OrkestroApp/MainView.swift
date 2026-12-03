@@ -61,7 +61,7 @@ struct ReadyView: View {
                         if abs(model.sidebarWidthNow - w) > 0.5 { model.sidebarWidthNow = w }
                         saveWidth(w)
                     }
-                    .background(WindowX(trailing: true) { x in if model.sidebarMaxX != x { model.sidebarMaxX = x } })
+                    .background(WindowX(trailing: true) { x in if abs((model.sidebarMaxX ?? -9999) - x) >= 1 { model.sidebarMaxX = x } })
                     .toolbar(removing: .sidebarToggle)
             } detail: {
                 VStack(spacing: 0) {
@@ -74,8 +74,9 @@ struct ReadyView: View {
                     .clipped()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                // The column's left edge: the first tab's background reaches it.
-                .background(WindowX { x in if abs(model.strip.detailMinX - x) > 0.5 { model.strip.detailMinX = x } })
+                // The column's left edge: the first tab's background reaches it. Read by the tabs'
+                // own probe at the same moment as their position.
+                .background(ColumnEdgeMark())
                 // The grey of Home behind the toolbar row (the owner's choice).
                 .background(DialogColors.page, ignoresSafeAreaEdges: .top)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
@@ -94,7 +95,7 @@ struct ReadyView: View {
                         // width arrives a moment late, and a strip too wide for that moment is
                         // hidden in ». The tick's odd bit changes the item's size by a point, so
                         // the toolbar lays it out again and takes it back out of ».
-                        TabBarView(width: max(160, detailWidth - stripReserve - (moving ? 60 : 0) - CGFloat(model.layoutTick & 1)))
+                        TabBarView(width: max(160, detailWidth - stripReserve - (model.stripMoving ? 60 : 0) - CGFloat(model.layoutTick & 1)))
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
@@ -123,16 +124,16 @@ struct ReadyView: View {
         !model.settings.bool("showHome") && model.activeTabId == "home" && model.tabs.contains { $0.kind != .home }
     }
 
-    @State private var moving = false
     @State private var moveEnd: DispatchWorkItem?
 
     /// The detail column's width changed (the sidebar's edge is dragged, the window resized).
     private func stripMoved() {
-        if !moving { moving = true }
+        if !model.stripMoving { model.stripMoving = true }
         moveEnd?.cancel()
         let item = DispatchWorkItem {
             MainActor.assumeIsolated {
-                moving = false
+                AppModel.shared.stripMoving = false
+                AppModel.shared.settleStrip()
                 AppModel.shared.layoutTick += 1
                 // Once more when everything has settled.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {

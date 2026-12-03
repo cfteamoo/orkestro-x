@@ -78,7 +78,9 @@ struct SidebarToolbar: ToolbarContent {
         guard model.sidebarVisible else { return nil }
         let start = model.iconRowX ?? 76
         let end = model.sidebarMaxX ?? model.sidebarWidthNow
-        return max(36, end - start - Self.edgeMargin)
+        // Whole points: macOS places the row by its width, and fractions of a point kept the
+        // width and the measured start chasing each other (the icons jittered).
+        return max(36, (end - start - Self.edgeMargin).rounded(.down))
     }
 
     @ViewBuilder
@@ -101,7 +103,8 @@ struct SidebarToolbar: ToolbarContent {
                 icons(buttons, size: size).fixedSize()
             }
         }
-        .background(WindowX { x in if model.iconRowX != x { model.iconRowX = x } })
+        // Only a move of a whole point counts (see rowWidth).
+        .background(WindowX { x in if abs((model.iconRowX ?? -9999) - x) >= 1 { model.iconRowX = x } })
         // All icons side by side, measured for the room they need with the sidebar hidden.
         .background(alignment: .leading) {
             icons(buttons, size: size)
