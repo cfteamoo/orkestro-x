@@ -4,7 +4,8 @@ import Carbon
 import OrkestroCore
 import QuartzCore
 
-/// The remote desktop: the picture (a layer fed from the helper's tiles) and all input.
+/// The remote desktop: the picture (drawn with Metal from the helper's tiles; a plain image layer
+/// if Metal can't be set up) and all input.
 /// Everything about keys, focus and cursors here is not checked on a Mac yet.
 final class RdpCanvasView: NSView {
     weak var session: RdpSession?
@@ -13,6 +14,11 @@ final class RdpCanvasView: NSView {
 
     private var framebuffer: CGContext?
     private let picture = CALayer()
+    /// Metal drawing; nil = the image layer (`defaults write … rdpRenderer cg` forces it).
+    private let metal: RdpMetalRenderer? = UserDefaults.standard.string(forKey: "rdpRenderer") == "cg" ? nil : RdpMetalRenderer()
+    /// At most one Metal draw per display refresh, and only when something changed.
+    private var link: CADisplayLink?
+    private var needsFrame = false
     /// Remote pixels per point (from the geometry), and whether the resolution is fixed.
     var ratio: Double = 1
     var fixed = false
@@ -26,7 +32,7 @@ final class RdpCanvasView: NSView {
         layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         picture.contentsGravity = .resize
         picture.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "frame": NSNull()]
-        layer?.addSublayer(picture)
+        layer?.addSublayer(metal?.layer ?? picture)
         updateTracking()
     }
 
@@ -39,6 +45,7 @@ final class RdpCanvasView: NSView {
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
         framebuffer?.setFillColor(NSColor.black.cgColor)
         framebuffer?.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        metal?.resize(width: width, height: height)
         layoutPicture()
     }
 
@@ -54,10 +61,15 @@ final class RdpCanvasView: NSView {
                 memcpy(base + (y + row) * bpr + x * 4, s + row * width * 4, w * 4)
             }
         }
+        metal?.markDirty(x: x, y: y, width: w, height: h)
     }
 
     /// A whole frame has arrived: show it at once (never half-updated).
     func present() {
+        if metal != nil {
+            requestFrame()
+            return
+        }
         guard let img = framebuffer?.makeImage() else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -79,13 +91,44 @@ final class RdpCanvasView: NSView {
             let pw = w * s, ph = h * s
             pictureRect = CGRect(x: (bounds.width - pw) / 2, y: (bounds.height - ph) / 2, width: pw, height: ph)
         }
+        let scale = window?.backingScaleFactor ?? 2
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        picture.frame = pictureRect
-        picture.magnificationFilter = pixelExact ? .nearest : .linear
-        picture.minificationFilter = pixelExact ? .nearest : .trilinear
-        picture.contentsScale = window?.backingScaleFactor ?? 2
+        if let metal {
+            metal.layer.frame = pictureRect
+            metal.layer.contentsScale = scale
+            // Exact: one frame pixel per drawable pixel. Otherwise the layer's own pixels, and
+            // the GPU scales the frame to them.
+            metal.layer.drawableSize = pixelExact
+                ? CGSize(width: w, height: h)
+                : CGSize(width: max(1, (pictureRect.width * scale).rounded()), height: max(1, (pictureRect.height * scale).rounded()))
+        } else {
+            picture.frame = pictureRect
+            picture.magnificationFilter = pixelExact ? .nearest : .linear
+            picture.minificationFilter = pixelExact ? .nearest : .trilinear
+            picture.contentsScale = scale
+        }
         CATransaction.commit()
+        if metal != nil { requestFrame() }
+    }
+
+    private func requestFrame() {
+        needsFrame = true
+        link?.isPaused = false
+    }
+
+    /// The display's refresh: draw the frame if it changed, then rest until the next change.
+    @objc private func tick() {
+        guard needsFrame, let metal, let fb = framebuffer, let base = fb.data else {
+            link?.isPaused = true
+            return
+        }
+        let filter: RdpMetalRenderer.Filter = pixelExact ? .nearest
+            : metal.layer.drawableSize.width < Double(fb.width) * 0.75 ? .mipmapped : .linear
+        if metal.draw(frame: UnsafeRawPointer(base), bytesPerRow: fb.bytesPerRow, filter: filter) {
+            needsFrame = false
+            link?.isPaused = true
+        }
     }
 
     override func layout() {
@@ -107,8 +150,15 @@ final class RdpCanvasView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self)
+        link?.invalidate()
+        link = nil
         if let w = window {
             NotificationCenter.default.addObserver(self, selector: #selector(windowResigned), name: NSWindow.didResignKeyNotification, object: w)
+            if metal != nil {
+                link = displayLink(target: self, selector: #selector(tick))
+                link?.add(to: .main, forMode: .common)
+                requestFrame()
+            }
         }
         session?.viewChanged()
     }

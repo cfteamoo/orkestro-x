@@ -1,5 +1,14 @@
 # Orkestro X release notes
 
+## 0.22
+
+- RDP: the remote desktop is drawn with Metal. Only the changed part of the picture goes to the
+  graphics card, which scales and shows it, at most once per display refresh. Less processor
+  work at large resolutions and with fast-changing pictures.
+- If Metal can't be set up, the previous way of drawing is used. It can also be forced:
+  `defaults write com.cfteamoo.orkestro.native rdpRenderer cg` (and `defaults delete …
+  rdpRenderer` to go back).
+
 ## 0.21
 
 - Tabs: the hairlines between tabs run over the whole height; none on either side of the active
