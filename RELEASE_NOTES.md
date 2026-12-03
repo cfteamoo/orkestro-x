@@ -1,5 +1,12 @@
 # Orkestro X release notes
 
+## 0.29
+
+- No more jump of the tabs when the sidebar's edge starts moving: the tab strip no longer
+  narrows by 60 pt during the move (for one frame macOS kept it centred on its old place and the
+  tabs jumped 30 pt right). If a very quick drag hides the tabs in », they come back once it
+  stops. The VPN indicator no longer moves left while the edge is dragged.
+
 ## 0.28
 
 - The sidebar's toolbar icons no longer jitter: the row's width is in whole points and changes

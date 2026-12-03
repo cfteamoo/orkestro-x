@@ -91,11 +91,12 @@ struct ReadyView: View {
                     // sidebar is hidden (too wide, macOS would hide it in »).
                     ToolbarItem(placement: .navigation) {
                         let _ = model.layoutTick
-                        // While the column's width is changing the strip keeps a margin: the
-                        // width arrives a moment late, and a strip too wide for that moment is
-                        // hidden in ». The tick's odd bit changes the item's size by a point, so
-                        // the toolbar lays it out again and takes it back out of ».
-                        TabBarView(width: max(160, detailWidth - stripReserve - (model.stripMoving ? 60 : 0) - CGFloat(model.layoutTick & 1)))
+                        // No margin while the column's width changes (0.24 narrowed the strip by
+                        // 60 pt then: for one frame macOS kept the item centred on its old place
+                        // and the tabs jumped 30 pt right). A strip hidden in » during a quick
+                        // drag comes back once it stops: the tick's odd bit changes the item's
+                        // size by a point, so the toolbar lays it out again.
+                        TabBarView(width: max(160, detailWidth - stripReserve - CGFloat(model.layoutTick & 1)))
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
