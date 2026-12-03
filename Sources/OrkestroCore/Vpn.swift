@@ -28,18 +28,27 @@ public struct VpnService: Equatable, Sendable {
 public enum VpnParse {
     static func state(_ s: String) -> VpnState { VpnState(rawValue: s.trimmingCharacters(in: .whitespaces).lowercased()) ?? .unknown }
 
-    static let ncLine = try! NSRegularExpression(pattern: #"\(([^)]+)\)\s+([0-9A-F-]{36})\s+.*?"(.*)"\s+\[([^\]]+)\]\s*$"#, options: [.caseInsensitive])
+    /// The closing quote is optional: scutil cuts a long name to its column width and the quote
+    /// goes with it (`"Mikrotik … (CF-17 [PPP:L2TP]`). Orkestro's pattern needed both quotes and
+    /// skipped such services.
+    static let ncLine = try! NSRegularExpression(pattern: #"\(([^)]+)\)\s+([0-9A-F-]{36})\s+.*?"(.*?)(")?\s+\[([^\]]+)\]\s*$"#, options: [.caseInsensitive])
 
     /// `scutil --nc list` lines: `* (Disconnected)   UUID PPP --> L2TP   "Office VPN"   [PPP:L2TP]`.
+    /// A name cut by scutil (no closing quote) ends with "…", so `fullName` looks it up by prefix.
     public static func ncList(_ out: String) -> [(id: String, shortName: String, type: String, state: VpnState)] {
         var res: [(String, String, String, VpnState)] = []
         for line in out.split(separator: "\n", omittingEmptySubsequences: true).map(String.init) {
             let r = NSRange(line.startIndex..., in: line)
-            guard let m = ncLine.firstMatch(in: line, range: r), m.numberOfRanges == 5 else { continue }
+            guard let m = ncLine.firstMatch(in: line, range: r), m.numberOfRanges == 6 else { continue }
             func g(_ i: Int) -> String { Range(m.range(at: i), in: line).map { String(line[$0]) } ?? "" }
-            let type = g(4)
+            let type = g(5)
             if type.range(of: "modem|serial", options: [.regularExpression, .caseInsensitive]) != nil { continue }
-            res.append((g(2), g(3), type, state(g(1))))
+            var name = g(3)
+            if m.range(at: 4).location == NSNotFound {
+                while name.last?.isWhitespace == true { name.removeLast() }
+                name += "…"
+            }
+            res.append((g(2), name, type, state(g(1))))
         }
         return res
     }

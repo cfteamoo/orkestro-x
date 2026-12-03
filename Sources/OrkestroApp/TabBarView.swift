@@ -33,45 +33,51 @@ struct TabBarView: View {
 
     /// A toolbar item's height (the tabs are 26).
     static let height: CGFloat = 28
-    /// The tabs' own width: the strip gives them that much first, the free space gets the rest
-    /// (both flexible, they split the strip in half and the tabs ended in the middle).
-    @State private var contentWidth: CGFloat = 0
+    /// The visible width of the scrolled tabs.
+    @State private var stripWidth: CGFloat = 0
     /// Behind the strip: right clicks on tabs are found against it.
     @State private var anchor = MenuAnchor.Box()
 
     var body: some View {
         HStack(spacing: 4) {
             ScrollView(.horizontal) {
-                HStack(spacing: 6) {
-                    ForEach(shown) { tab in
-                        TabChip(tab: tab, dragging: dragId == tab.id, insertBefore: dragId != nil && target == tab.id,
-                                onDrag: { v in dragChanged(tab, v) }, onDragEnd: { dragEnded() })
-                            .offset(x: dragId == tab.id ? dragDX : 0)
-                            .zIndex(dragId == tab.id ? 1 : 0)
-                            .background(GeometryReader { g in
-                                Color.clear
-                                    .preference(key: TabFramesKey.self, value: [tab.id: g.frame(in: .named("tabs"))])
-                                    .preference(key: StripFramesKey.self, value: [tab.id: g.frame(in: .named("strip"))])
-                            })
+                HStack(spacing: 0) {
+                    HStack(spacing: 6) {
+                        ForEach(shown) { tab in
+                            TabChip(tab: tab, dragging: dragId == tab.id, insertBefore: dragId != nil && target == tab.id,
+                                    onDrag: { v in dragChanged(tab, v) }, onDragEnd: { dragEnded() })
+                                .offset(x: dragId == tab.id ? dragDX : 0)
+                                .zIndex(dragId == tab.id ? 1 : 0)
+                                .background(GeometryReader { g in
+                                    Color.clear
+                                        .preference(key: TabFramesKey.self, value: [tab.id: g.frame(in: .named("tabs"))])
+                                        .preference(key: StripFramesKey.self, value: [tab.id: g.frame(in: .named("strip"))])
+                                })
+                        }
+                        if dragId != nil && target == nil {
+                            Capsule().fill(Color.accentColor).frame(width: 2, height: 20)
+                        }
                     }
-                    if dragId != nil && target == nil {
-                        Capsule().fill(Color.accentColor).frame(width: 2, height: 20)
-                    }
+                    .padding(.horizontal, 2)
+                    .frame(height: Self.height)
+                    .coordinateSpace(name: "tabs")
+                    .onPreferenceChange(TabFramesKey.self) { frames = $0 }
+                    // The empty space after the last tab moves the window. It lives inside the
+                    // scrolled content (the scroll view takes clicks over its whole area).
+                    WindowDragArea()
+                        .frame(minWidth: 20, maxWidth: .infinity)
                 }
-                .padding(.horizontal, 2)
+                // At least as wide as the visible strip, so the free space reaches the indicator.
+                .frame(minWidth: stripWidth, alignment: .leading)
                 .frame(height: Self.height)
-                .coordinateSpace(name: "tabs")
-                .onPreferenceChange(TabFramesKey.self) { frames = $0 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
             }
             .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             .scrollIndicators(.never)
-            .frame(maxWidth: max(contentWidth, 1))
-            .layoutPriority(1)
+            // The only flexible child: the tabs get the whole strip up to the VPN indicator (with
+            // a second flexible view the two split the strip and the tabs ended in the middle).
+            .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: Self.height)
-            // Free space moves the window.
-            WindowDragArea()
-                .frame(minWidth: 20, maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
             // Inside the same toolbar item: as an item of its own, its changing width made
             // macOS re-lay the toolbar and now and then hide it in ».
             VpnIndicator()

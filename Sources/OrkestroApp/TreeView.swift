@@ -180,7 +180,7 @@ struct TreeRow: View {
                     .tracking(tracking)
                     .foregroundStyle(active ? Color.white : (s.string("contrast") == "normal" ? Color.secondary : Color.primary))
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.tail)
             }
             Spacer(minLength: 0)
         }

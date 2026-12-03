@@ -1,5 +1,14 @@
 # Orkestro X release notes
 
+## 0.17
+
+- The tabs take the whole strip up to the VPN indicator; the empty space after the last tab
+  moves the window (two flexible views split the strip and the tabs ended in the middle).
+- No capsule under the toolbar icons.
+- Long server and folder names in the tree are cut at the end, not in the middle.
+- VPNs with long names appear in every VPN list: `scutil` cuts such names and drops the closing
+  quote, and those lines were skipped. The full name comes from `networksetup`.
+
 ## 0.16
 
 - Right-clicking (or Control-clicking) a tab shows its menu: the click is caught for the whole

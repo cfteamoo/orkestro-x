@@ -83,6 +83,8 @@ struct SidebarToolbar: ToolbarContent {
                 }
             }
         }
+        // No glass capsule under the icons (the system drew it off the window buttons' line).
+        .sharedBackgroundVisibility(.hidden)
     }
 
     /// Filled Apple symbols (the owner's choice, like Royal TSX); the pencil, which Apple has
