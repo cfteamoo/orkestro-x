@@ -30,7 +30,7 @@ public struct Settings: Equatable, Sendable {
         "toolbar": ["new-rdp", "new-ssh", "new-folder", "properties", "copy-user", "copy-pass", "settings", "collapse"],
         "toolbarVersion": 3,
         "sidebarWidth": 280,
-        "tabCompany": true,
+        "tabCompanyMode": "same",
         "tabCompanyWidth": "medium",
         "tabCompanyPlain": true,
         "showHome": true,

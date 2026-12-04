@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 0.40
+
+- The company label on a tab is shown only where it tells tabs apart: when another open tab has
+  the same name and comes from another folder. Settings → Appearance → Tabs → "Company on the
+  tab": Always, Only for tabs with the same name (default), Never.
+- Tab icons are the label colour again, as before 0.37; the active tab's icon has the tree's
+  icon colour.
+
 ## 0.39
 
 - Tabs: the name is in the middle again; the company is a small label in the tab's top right

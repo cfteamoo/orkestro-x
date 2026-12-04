@@ -266,10 +266,10 @@ struct TabChip: View {
                 } else if status == .connecting {
                     TabSpinner()
                 } else if status == .ready {
-                    // Connected: the tree's icon colour (the owner's choice, 4.12; it was the
-                    // tree's green live icon in 0.37 and the label colour before that).
+                    // Connected: the label colour, as before 0.37; the active tab's icon has the
+                    // tree's icon colour (the owner's choice, 4.12).
                     icon.font(.system(size: 13))
-                        .foregroundStyle(treeIconColor(model.settings, tab.kind == .rdp ? .rdp : tab.kind == .ssh ? .ssh : .ftp))
+                        .foregroundStyle(active ? treeIconColor(model.settings, tab.kind == .rdp ? .rdp : tab.kind == .ssh ? .ssh : .ftp) : Color.primary)
                 } else {
                     icon.font(.system(size: 13)).foregroundStyle(Color.secondary)
                 }
@@ -340,8 +340,19 @@ extension AppModel {
     /// The company label of a tab: the folder its connection is in, and how wide it may be.
     func tabCompany(_ tab: TabItem) -> (text: String, width: CGFloat?)? {
         let s = settings
-        guard s.bool("tabCompany"), tab.kind != .home, let nid = tab.nodeId,
+        let mode = s.string("tabCompanyMode")
+        guard mode != "never", tab.kind != .home, let nid = tab.nodeId,
               let pid = node(nid)?.parentId, let folder = node(pid) else { return nil }
+        // By default only where it tells tabs apart: another open tab has the same name and
+        // comes from another folder (on every tab the labels read as clutter — the owner, 4.12).
+        if mode != "always" {
+            let twin = tabs.contains { o in
+                guard o.id != tab.id, o.kind != .home, let on = o.nodeId,
+                      o.title.caseInsensitiveCompare(tab.title) == .orderedSame else { return false }
+                return node(on)?.parentId != pid
+            }
+            if !twin { return nil }
+        }
         let text = s.bool("tabCompanyPlain") ? Tree.plainName(folder.name) : folder.name
         guard !text.isEmpty else { return nil }
         let width: CGFloat?
