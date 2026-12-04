@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 0.39
+
+- Tabs: the name is in the middle again; the company is a small label in the tab's top right
+  corner (the two-line look is gone). The settings in Appearance → Tabs apply as before.
+- A connected RDP tab's icon is an outline, as in the tree (macOS tinted the monitor's screen).
+- Settings → RDP → Rendering: "Standard" is named Core Graphics; the hint says which processor
+  draws.
+
 ## 0.38
 
 - A connected tab's icon has the tree's icon colour (blue by default), not the green live icon.

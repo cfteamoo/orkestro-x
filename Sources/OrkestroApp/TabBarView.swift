@@ -155,13 +155,24 @@ struct TabAnchorsKey: PreferenceKey {
 struct TabBackgrounds: View {
     @Environment(AppModel.self) private var model
     let anchors: [String: Anchor<CGRect>]
+    static let companyFont: CGFloat = 9.5
 
     var body: some View {
         let g = model.strip
         let left = g.extLeft
         let active = model.activeTabId
         let hover = g.hoverId
-        GeometryReader { proxy in
+        // The company labels (the owner's choice: a small label in the top right corner, the
+        // name stays in the middle). Drawn here because the tabs' scroll view is 28 pt tall and
+        // clips what is above it.
+        var labels: [String: (text: String, width: CGFloat?, dim: Bool)] = [:]
+        for t in model.tabs {
+            if let c = model.tabCompany(t) {
+                let st = Sessions.shared.status(t.id)
+                labels[t.id] = (c.text, c.width, st == .closed || st == .error)
+            }
+        }
+        return GeometryReader { proxy in
             let order = anchors.map { ($0.key, proxy[$0.value]) }.sorted { $0.1.minX < $1.1.minX }
             Canvas { ctx, size in
                 // The scroll view's visible part, in this view (which reaches past it on the left).
@@ -184,6 +195,25 @@ struct TabBackgrounds: View {
                     let nextActive = i + 1 < order.count && order[i + 1].0 == active
                     if id != active && !nextActive && f.maxX > lo && f.maxX <= hi {
                         ctx.fill(Path(CGRect(x: f.maxX - 0.5, y: 0, width: 0.5, height: size.height)), with: .color(DialogColors.tabBorder))
+                    }
+                    if let label = labels[id] {
+                        let room = min(label.width ?? .greatestFiniteMagnitude, f.width - 14)
+                        func resolved(_ t: String) -> GraphicsContext.ResolvedText {
+                            ctx.resolve(Text(t).font(.system(size: Self.companyFont)).foregroundStyle(Color.secondary))
+                        }
+                        // Cut at the end with "…" until it fits.
+                        var text = label.text
+                        var r = resolved(text)
+                        var base = Substring(label.text)
+                        while r.measure(in: CGSize(width: 4000, height: 40)).width > room, base.count > 1 {
+                            base = base.dropLast()
+                            text = base.trimmingCharacters(in: .whitespaces) + "…"
+                            r = resolved(text)
+                        }
+                        var c = ctx
+                        c.clip(to: Path(CGRect(x: lo, y: 0, width: max(0, hi - lo), height: size.height)))
+                        c.opacity = label.dim ? 0.5 : 1
+                        c.draw(r, at: CGPoint(x: f.maxX - 7, y: 1.5), anchor: .topTrailing)
                     }
                 }
             }
@@ -219,7 +249,7 @@ struct TabChip: View {
         let status = Sessions.shared.status(tab.id)
         // Ended, with an error or without: grey icon, dimmed tab (the owner's choice).
         let closed = (status == .closed || status == .error) && tab.kind != .home
-        let company = companyLine
+        let company = model.tabCompany(tab)
         HStack(spacing: 6) {
             ZStack {
                 if tab.kind != .home && hover {
@@ -245,20 +275,22 @@ struct TabChip: View {
                 }
             }
             .frame(width: 16, height: 16)
-            // The name, and under it the company (the connection's folder) in small grey type;
-            // the company is cut at the width from Settings, the name is not.
-            VStack(alignment: .leading, spacing: 0) {
+            // The name in the middle. The company (the connection's folder) is a small label in
+            // the tab's top right corner, drawn by TabBackgrounds above the 28 pt of the tab; here
+            // it only makes a short tab wide enough for it (the label spans the icon's side too).
+            ZStack {
+                if let company {
+                    Text(company.text)
+                        .font(.system(size: TabBackgrounds.companyFont))
+                        .lineLimit(1)
+                        .frame(maxWidth: company.width)
+                        .padding(.horizontal, -16)
+                        .frame(height: 1)
+                        .hidden()
+                }
                 Text(tab.kind == .home ? L.t("tabs.home") : tab.title)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if let company {
-                    Text(company.text)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: company.width, alignment: .leading)
-                }
             }
         }
         .font(.system(size: 12, weight: active ? .medium : .regular))
@@ -289,11 +321,27 @@ struct TabChip: View {
         .help(tab.kind == .home ? L.t("tabs.home") : tab.title)
     }
 
-    /// The tab's second line: the folder the connection is in, and how wide it may be.
-    private var companyLine: (text: String, width: CGFloat?)? {
-        let s = model.settings
+    @ViewBuilder private var icon: some View {
+        switch tab.kind {
+        case .home: Image(systemName: "house")
+        case .ssh: outline("apple.terminal")
+        case .rdp: outline("display")
+        case .files: outline("externaldrive.connected.to.line.below")
+        }
+    }
+
+    /// Outline only, in one colour, as the tree draws it (macOS would tint the monitor's screen).
+    private func outline(_ name: String) -> some View {
+        Image(systemName: name).symbolVariant(.none).symbolRenderingMode(.monochrome)
+    }
+}
+
+extension AppModel {
+    /// The company label of a tab: the folder its connection is in, and how wide it may be.
+    func tabCompany(_ tab: TabItem) -> (text: String, width: CGFloat?)? {
+        let s = settings
         guard s.bool("tabCompany"), tab.kind != .home, let nid = tab.nodeId,
-              let pid = model.node(nid)?.parentId, let folder = model.node(pid) else { return nil }
+              let pid = node(nid)?.parentId, let folder = node(pid) else { return nil }
         let text = s.bool("tabCompanyPlain") ? Tree.plainName(folder.name) : folder.name
         guard !text.isEmpty else { return nil }
         let width: CGFloat?
@@ -304,15 +352,6 @@ struct TabChip: View {
         default: width = 90
         }
         return (text, width)
-    }
-
-    @ViewBuilder private var icon: some View {
-        switch tab.kind {
-        case .home: Image(systemName: "house")
-        case .ssh: Image(systemName: "apple.terminal")
-        case .rdp: Image(systemName: "display")
-        case .files: Image(systemName: "externaldrive.connected.to.line.below")
-        }
     }
 }
 
