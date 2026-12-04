@@ -244,38 +244,35 @@ struct ToolbarEditor: View {
     var body: some View {
         let shown = model.settings.toolbar
         let hidden = Settings.allToolbarButtons.filter { !shown.contains($0) }
-        // Rows of the Form's section (a ForEach, not a stack: each button is its own row).
+        // Rows of the Form's section, each a toggle with its label, as in RDP and VPN: macOS sizes
+        // the row and the switch (a bare switch beside the label came out full size, the rows taller).
         ForEach(shown + hidden, id: \.self) { b in
             let on = shown.contains(b)
-            HStack(spacing: 10) {
-                SidebarToolbar.image(b, size: 15)
-                    .frame(width: 22)
-                    .foregroundStyle(on ? Color.primary : Color.secondary)
-                Text(L.t("toolbar.\(b)"))
-                    .foregroundStyle(on ? Color.primary : Color.secondary)
-                Spacer()
-                if let i = shown.firstIndex(of: b) {
-                    Button { move(i, -1) } label: { Image(systemName: "chevron.up").frame(width: 14) }
-                        .disabled(i == 0)
-                        .help(L.t("settings.moveUp"))
-                    Button { move(i, 1) } label: { Image(systemName: "chevron.down").frame(width: 14) }
-                        .disabled(i == shown.count - 1)
-                        .help(L.t("settings.moveDown"))
+            Toggle(isOn: Binding(get: { on }, set: { v in
+                model.updateSettings { s in
+                    var t = s.toolbar
+                    if v { t.append(b) } else { t.removeAll { $0 == b } }
+                    s.toolbar = t
                 }
-                Toggle("", isOn: Binding(get: { on }, set: { v in
-                    model.updateSettings { s in
-                        var t = s.toolbar
-                        if v { t.append(b) } else { t.removeAll { $0 == b } }
-                        s.toolbar = t
+            })) {
+                HStack(spacing: 10) {
+                    SidebarToolbar.image(b, size: 15)
+                        .frame(width: 22)
+                        .foregroundStyle(on ? Color.primary : Color.secondary)
+                    Text(L.t("toolbar.\(b)"))
+                        .foregroundStyle(on ? Color.primary : Color.secondary)
+                    Spacer()
+                    if let i = shown.firstIndex(of: b) {
+                        Button { move(i, -1) } label: { Image(systemName: "chevron.up") }
+                            .disabled(i == 0)
+                            .help(L.t("settings.moveUp"))
+                        Button { move(i, 1) } label: { Image(systemName: "chevron.down") }
+                            .disabled(i == shown.count - 1)
+                            .help(L.t("settings.moveDown"))
                     }
-                }))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                }
+                .buttonStyle(.borderless)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .frame(minHeight: 26)
         }
     }
 

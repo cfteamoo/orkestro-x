@@ -1,5 +1,11 @@
 # Orkestro X release notes
 
+## 0.36
+
+- Settings → Appearance → Toolbar: each button is a toggle with its label, as in the RDP and VPN
+  sections, so its row and switch are the same size as there (a bare switch beside the label came
+  out full size and the rows taller). The order arrows are small and without frames.
+
 ## 0.35
 
 - The menu bar is built by the app itself, item by item, as in Orkestro (the app now runs on
