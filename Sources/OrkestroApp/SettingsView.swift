@@ -148,8 +148,12 @@ struct ListSettings: View {
                 }
             }
             // The buttons are in the system toolbar, always compact and without labels.
-            Section(L.t("settings.sections.toolbar")) {
+            // One row per button, as in Orkestro: icon and name, order arrows and a switch.
+            Section {
                 ToolbarEditor()
+            } header: {
+                Text(L.t("settings.sections.toolbar"))
+            } footer: {
                 Hint(L.t("settings.toolbarHint"))
             }
         }
@@ -240,27 +244,38 @@ struct ToolbarEditor: View {
     var body: some View {
         let shown = model.settings.toolbar
         let hidden = Settings.allToolbarButtons.filter { !shown.contains($0) }
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(shown + hidden, id: \.self) { b in
-                HStack {
-                    Toggle(isOn: Binding(get: { shown.contains(b) }, set: { on in
-                        model.updateSettings { s in
-                            var t = s.toolbar
-                            if on { t.append(b) } else { t.removeAll { $0 == b } }
-                            s.toolbar = t
-                        }
-                    })) {
-                        Label(L.t("toolbar.\(b)"), systemImage: SidebarToolbar.icon(b))
-                    }
-                    Spacer()
-                    if let i = shown.firstIndex(of: b) {
-                        Button { move(i, -1) } label: { Image(systemName: "chevron.up") }
-                            .buttonStyle(.borderless).disabled(i == 0)
-                        Button { move(i, 1) } label: { Image(systemName: "chevron.down") }
-                            .buttonStyle(.borderless).disabled(i == shown.count - 1)
-                    }
+        // Rows of the Form's section (a ForEach, not a stack: each button is its own row).
+        ForEach(shown + hidden, id: \.self) { b in
+            let on = shown.contains(b)
+            HStack(spacing: 10) {
+                SidebarToolbar.image(b, size: 15)
+                    .frame(width: 22)
+                    .foregroundStyle(on ? Color.primary : Color.secondary)
+                Text(L.t("toolbar.\(b)"))
+                    .foregroundStyle(on ? Color.primary : Color.secondary)
+                Spacer()
+                if let i = shown.firstIndex(of: b) {
+                    Button { move(i, -1) } label: { Image(systemName: "chevron.up").frame(width: 14) }
+                        .disabled(i == 0)
+                        .help(L.t("settings.moveUp"))
+                    Button { move(i, 1) } label: { Image(systemName: "chevron.down").frame(width: 14) }
+                        .disabled(i == shown.count - 1)
+                        .help(L.t("settings.moveDown"))
                 }
+                Toggle("", isOn: Binding(get: { on }, set: { v in
+                    model.updateSettings { s in
+                        var t = s.toolbar
+                        if v { t.append(b) } else { t.removeAll { $0 == b } }
+                        s.toolbar = t
+                    }
+                }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
             }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .frame(minHeight: 26)
         }
     }
 

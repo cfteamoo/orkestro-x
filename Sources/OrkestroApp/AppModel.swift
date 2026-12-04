@@ -61,8 +61,6 @@ final class AppModel {
     var sidebarWanted = true
     /// How far the tabs' backgrounds reach past the tabs (to the row's top and bottom).
     var strip = TabStripGeometry()
-    /// The UI language, observed by the menu bar (L.lang itself is not observable).
-    var uiLanguage: Lang = L.lang
     /// Where WindowStrip is and where the sidebar ends (StripView measures both at once).
     var bar = BarGeometry()
 
@@ -88,7 +86,6 @@ final class AppModel {
 
     private var clipboardClear: Task<Void, Never>?
     /// SwiftUI's own way to open the Settings window (set by the main view).
-    @ObservationIgnored var openSettingsAction: (() -> Void)?
 
     private init() {}
 
@@ -169,10 +166,11 @@ final class AppModel {
 
     func applyLanguage() {
         L.lang = settings.language
-        if uiLanguage != settings.language { uiLanguage = settings.language }
         tabs[0].title = L.t("tabs.home")
         UserDefaults.standard.set([settings.language.rawValue], forKey: "AppleLanguages")
-        AppDelegate.hideSystemHelp()
+        // The menu bar and Settings follow the language (both are built in AppKit).
+        MenuBar.install()
+        SettingsWindow.shared.relabel()
     }
 
     func message(_ error: Error) -> String {

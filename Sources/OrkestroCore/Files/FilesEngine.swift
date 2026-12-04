@@ -184,6 +184,9 @@ public final class FilesEngine: @unchecked Sendable {
                 info.total = items.reduce(0) { $0 + $1.size }
                 info.state = .running
                 emit(info)
+                // The progress events carry this state and total (made before, they said
+                // "queued" with no size, and the bar gave way to "queued" until the end).
+                progress.restart(info)
                 for it in items {
                     if flag.isCancelled { throw FilesError.canceled }
                     let before = info.done
@@ -212,6 +215,12 @@ public final class FilesEngine: @unchecked Sendable {
         private var info: TransferInfo
         private var last = Date.distantPast
         init(_ i: TransferInfo) { info = i }
+        func restart(_ i: TransferInfo) {
+            lock.lock()
+            info = i
+            last = .distantPast
+            lock.unlock()
+        }
         var current: Int64 {
             lock.lock()
             defer { lock.unlock() }

@@ -120,7 +120,7 @@ struct HomeView: View {
             }
             if model.backupError != nil {
                 // A failed backup: a click opens Settings.
-                Button(backupText) { model.openSettingsAction?() }
+                Button(backupText) { openSettings() }
                     .buttonStyle(.link)
                     .foregroundStyle(.red)
             } else {

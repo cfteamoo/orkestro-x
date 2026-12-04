@@ -5,7 +5,6 @@ import SwiftUI
 
 struct MainView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.openSettings) private var openSettingsWindow
 
     var body: some View {
         Group {
@@ -31,10 +30,6 @@ struct MainView: View {
             case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
             default: NSApp.appearance = nil
             }
-        }
-        .onAppear {
-            let open = openSettingsWindow
-            model.openSettingsAction = { open() }
         }
     }
 
@@ -72,10 +67,8 @@ struct ReadyView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 // The grey of Home behind the toolbar row (the owner's choice).
                 .background(DialogColors.page, ignoresSafeAreaEdges: .top)
-                // The icons and the tabs are not toolbar items any more (WindowStrip, a title bar
-                // accessory across the window). A spacer keeps the window toolbar, and with it the
-                // row's height: it takes no room and never goes into ».
-                .toolbar { ToolbarSpacer(.flexible) }
+                // The icons and the tabs are WindowStrip, a title bar accessory; the window's own
+                // toolbar (MainWindow) only keeps the row's height.
             }
             // 60 pt up: clear of a remote Windows taskbar (40 pt on Windows 10, 48 on 11).
             NotificationStack()

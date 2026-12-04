@@ -1,5 +1,20 @@
 # Orkestro X release notes
 
+## 0.35
+
+- The menu bar is built by the app itself, item by item, as in Orkestro (the app now runs on
+  AppKit's life cycle; the main and Settings windows are AppKit windows with SwiftUI inside).
+  No stray separator at the top of View, nothing hidden or moved after the fact. macOS's window
+  tab items, Dictation and Emoji & Symbols are turned off.
+- Tab names are always the system's label colour (#242424; light in the dark theme), whatever
+  the tree's text contrast.
+- The toolbar icons sit at the sidebar's right edge and move with it (as in Royal TSX).
+- VPN checks stop while the app is hidden (⌘H) and resume when it is shown, as in Orkestro.
+- Settings → Appearance → Toolbar: one row per button, as in Orkestro (icon and name, order
+  arrows and a switch); buttons that are off come last, dimmed.
+- Download and upload progress stays visible to the end, in the window and in the notification
+  card: the progress events said "queued" with no size, so the bar gave way to "queued".
+
 ## 0.34
 
 - FTPS: a transfer right after an upload no longer fails on servers that want the TLS session

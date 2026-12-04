@@ -3,12 +3,14 @@ import AppKit
 import OrkestroCore
 import SwiftUI
 
+/// The app runs on AppKit's own life cycle: the menu bar (MenuBar), the main window and the
+/// Settings window are ours, built in AppKit with SwiftUI inside, as Orkestro builds its own menu.
+/// With SwiftUI's App and Commands, SwiftUI and macOS assembled the menu bar between them: hidden
+/// system items, an empty Format menu, Help moved around, a stray separator at the top of View.
+/// Not checked on a Mac.
 @main
-struct OrkestroXApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
-    @State private var model = AppModel.shared
-
-    init() {
+enum OrkestroXApp {
+    @MainActor static func main() {
         // The menu bar is built before the vault is read: the language this app saved for macOS
         // last time (AppleLanguages, written by applyLanguage) names our menus from the start.
         // Only our own domain: the system-wide list is not the app's choice.
@@ -17,98 +19,182 @@ struct OrkestroXApp: App {
            let first = saved.first, let lang = Lang(rawValue: String(first.prefix(2))) {
             L.lang = lang
         }
-    }
-
-    var body: some Scene {
-        Window("Orkestro X", id: "main") {
-            MainView()
-                .environment(model)
-                .frame(minWidth: 760, minHeight: 480)
-        }
-        .windowStyle(.hiddenTitleBar)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
-        .defaultSize(width: 1200, height: 760)
-        .commands { AppCommands(model: model) }
-
-        Settings {
-            SettingsView()
-                .environment(model)
-        }
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.regular)
+        withExtendedLifetime(delegate) { app.run() }
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // What macOS would add to our menus by itself: the window tab items in View, Dictation and
+        // Emoji & Symbols in Edit. Off before the menu bar is set.
+        NSWindow.allowsAutomaticWindowTabbing = false
+        UserDefaults.standard.register(defaults: [
+            "NSDisabledDictationMenuItem": true,
+            "NSDisabledCharacterPaletteMenuItem": true,
+        ])
+        MenuBar.install()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        MainActor.assumeIsolated {
-            AppModel.shared.start()
-            // Ready before the first property sheet opens.
-            VpnController.shared.loadServices()
-            AppDelegate.hideSystemHelp()
-        }
-    }
-
-    /// Menu bar as in Orkestro: empty menus (the system Format, whose items we removed) are
-    /// hidden. Nothing is moved: Help is macOS's own menu, last by itself. SwiftUI may rebuild the
-    /// bar, so this runs again whenever an item is added. Not checked on a Mac.
-    @MainActor static func hideSystemHelp() {
-        scheduleTidy()
-        guard menuObserver == nil, let main = NSApp.mainMenu else { return }
-        menuObserver = NotificationCenter.default.addObserver(forName: NSMenu.didAddItemNotification, object: main, queue: .main) { _ in
-            MainActor.assumeIsolated { scheduleTidy() }
-        }
-    }
-
-    @MainActor private static var tidyPending = false
-
-    /// Tidy at the end of this very run loop pass, after SwiftUI has finished rebuilding the bar
-    /// (a menu caught half-built is not taken for empty).
-    @MainActor static func scheduleTidy() {
-        guard !tidyPending else { return }
-        tidyPending = true
-        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 0) { _, _ in
-            MainActor.assumeIsolated {
-                tidyPending = false
-                tidyMenus()
-            }
-        }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-    }
-
-    @MainActor private static var menuObserver: NSObjectProtocol?
-
-    @MainActor static func tidyMenus() {
-        guard let main = NSApp.mainMenu else { return }
-        for (i, item) in main.items.enumerated() where i > 0 {
-            guard let sub = item.submenu else { continue }
-            let empty = sub.items.allSatisfy { $0.isSeparatorItem || $0.isHidden }
-            // Shown again once it has items (Help could be caught empty while being built).
-            if item.isHidden != empty { item.isHidden = empty }
-        }
+        AppModel.shared.start()
+        // Ready before the first property sheet opens.
+        VpnController.shared.loadServices()
+        MainWindow.shared.show()
+        NSApp.activate()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    /// A click on the Dock icon brings the window back (minimized: AppKit restores it).
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag, MainWindow.shared.window?.isMiniaturized != true { MainWindow.shared.show() }
+        return true
+    }
+
     /// Ask before quitting with open connections; VPNs are taken down on the way out.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        MainActor.assumeIsolated {
-            let model = AppModel.shared
-            let n = model.openSessionCount
-            if n > 0 {
-                let alert = NSAlert()
-                alert.messageText = L.t("main.quitQuestion", n)
-                alert.informativeText = L.t("main.quitDetail")
-                alert.addButton(withTitle: L.t("main.quitButton"))
-                alert.addButton(withTitle: L.t("common.cancel"))
-                if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
-            }
-            Sessions.shared.closeAll()
-            Task { @MainActor in
-                await VpnController.shared.quit()
-                NSApp.reply(toApplicationShouldTerminate: true)
-            }
-            return .terminateLater
+        let model = AppModel.shared
+        let n = model.openSessionCount
+        if n > 0 {
+            let alert = NSAlert()
+            alert.messageText = L.t("main.quitQuestion", n)
+            alert.informativeText = L.t("main.quitDetail")
+            alert.addButton(withTitle: L.t("main.quitButton"))
+            alert.addButton(withTitle: L.t("common.cancel"))
+            if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
         }
+        Sessions.shared.closeAll()
+        Task { @MainActor in
+            await VpnController.shared.quit()
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
+}
+
+/// The main window: SwiftUI's MainView in an AppKit window with a transparent title bar, a full
+/// size content view and a compact toolbar. The toolbar holds only a flexible space: it keeps the
+/// title bar row's height; the icons and the tabs are WindowStrip, a title bar accessory.
+@MainActor
+final class MainWindow: NSObject, NSToolbarDelegate {
+    static let shared = MainWindow()
+    private(set) var window: NSWindow?
+
+    func show() {
+        if window == nil { window = make() }
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func make() -> NSWindow {
+        let host = NSHostingController(rootView: AnyView(MainView().environment(AppModel.shared)))
+        // The window's size is ours; SwiftUI's toolbars and title are not bridged into it.
+        host.sizingOptions = []
+        host.sceneBridgingOptions = []
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 760),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                         backing: .buffered, defer: false)
+        w.contentViewController = host
+        w.title = "Orkestro X"
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        w.tabbingMode = .disallowed
+        w.isReleasedWhenClosed = false
+        w.contentMinSize = NSSize(width: 760, height: 480)
+        let tb = NSToolbar(identifier: "OrkestroXMain")
+        tb.delegate = self
+        tb.allowsUserCustomization = false
+        tb.displayMode = .iconOnly
+        w.toolbar = tb
+        w.toolbarStyle = .unifiedCompact
+        w.setContentSize(NSSize(width: 1200, height: 760))
+        if !w.setFrameUsingName("OrkestroXMain") { w.center() }
+        w.setFrameAutosaveName("OrkestroXMain")
+        return w
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace] }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace] }
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        nil
+    }
+}
+
+/// The Settings window (⌘,): one toolbar tab per section, as macOS settings windows look.
+@MainActor
+final class SettingsWindow {
+    static let shared = SettingsWindow()
+    private var window: NSWindow?
+    private var tabs: NSTabViewController?
+
+    private struct Section {
+        let key: String
+        let icon: String
+        let view: () -> AnyView
+    }
+
+    private let sections: [Section] = [
+        Section(key: "settings.sections.general", icon: "gearshape") { AnyView(GeneralSettings()) },
+        Section(key: "settings.sections.appearance", icon: "paintpalette") { AnyView(ListSettings()) },
+        Section(key: "settings.sections.rdp", icon: "display") { AnyView(RdpSettings()) },
+        Section(key: "settings.sections.terminal", icon: "apple.terminal") { AnyView(TerminalSettings()) },
+        Section(key: "settings.sections.files", icon: "externaldrive.connected.to.line.below") { AnyView(FilesSettings()) },
+        Section(key: "settings.sections.vpn", icon: "network.badge.shield.half.filled") { AnyView(VpnSettings()) },
+        Section(key: "settings.sections.notifications", icon: "bell") { AnyView(NotificationSettings()) },
+        Section(key: "settings.sections.security", icon: "lock") { AnyView(SecuritySettings()) },
+    ]
+
+    func show() {
+        if window == nil { make() }
+        relabel()
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    /// Tab names and the window title in the current language.
+    func relabel() {
+        guard let tabs else { return }
+        for (i, s) in sections.enumerated() where i < tabs.tabViewItems.count {
+            tabs.tabViewItems[i].label = L.t(s.key)
+            tabs.tabViewItems[i].viewController?.title = L.t(s.key)
+        }
+        let sel = max(0, min(tabs.selectedTabViewItemIndex, sections.count - 1))
+        window?.title = L.t(sections[sel].key)
+    }
+
+    private func make() {
+        let tc = NSTabViewController()
+        tc.tabStyle = .toolbar
+        for s in sections {
+            let host = NSHostingController(rootView: AnyView(s.view().environment(AppModel.shared).frame(width: 620, height: 560)))
+            host.sizingOptions = .preferredContentSize
+            host.sceneBridgingOptions = []
+            host.title = L.t(s.key)
+            let item = NSTabViewItem(viewController: host)
+            item.identifier = s.key
+            item.label = L.t(s.key)
+            item.image = NSImage(systemSymbolName: s.icon, accessibilityDescription: nil)
+            tc.addTabViewItem(item)
+        }
+        let w = NSWindow(contentViewController: tc)
+        w.styleMask = [.titled, .closable]
+        w.toolbarStyle = .preference
+        w.tabbingMode = .disallowed
+        w.isReleasedWhenClosed = false
+        w.center()
+        tabs = tc
+        window = w
+    }
+}
+
+/// Opens the Settings window.
+@MainActor
+func openSettings() {
+    SettingsWindow.shared.show()
 }
 #else
 @main

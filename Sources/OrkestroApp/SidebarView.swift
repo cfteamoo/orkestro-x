@@ -41,13 +41,9 @@ func symbol(for kind: NodeKind, open: Bool = false) -> String {
 }
 
 struct SidebarView: View {
-    @Environment(AppModel.self) private var model
-
     var body: some View {
-        // The system sidebar (MainView) with the toolbar buttons in the window's own toolbar, above
-        // the sidebar (as in Royal TSX): drawn by macOS, the window buttons centred beside them.
+        // The system sidebar (MainView); its toolbar icons are in WindowStrip above it.
         TreeView()
-            .background(ToolbarDisplayMode(labels: false, compact: model.compactToolbar))
     }
 }
 
@@ -83,7 +79,8 @@ struct SidebarToolbar: View {
                         }
                     }
                 }
-                .frame(width: w, alignment: .leading)
+                // At the sidebar's right edge, as in Royal TSX (the owner's choice, 4.12).
+                .frame(width: w, alignment: .trailing)
             } else {
                 icons(buttons, size: size).fixedSize()
             }
@@ -280,33 +277,7 @@ struct ToolbarIconStyle: ButtonStyle {
     }
 }
 
-/// Icons only, or icons with labels under them (the toolbar's display mode), and the compact or
-/// regular window toolbar (Settings → Toolbar). Not checked on a Mac.
-struct ToolbarDisplayMode: NSViewRepresentable {
-    let labels: Bool
-    let compact: Bool
 
-    func makeNSView(context: Context) -> NSView { NSView() }
-
-    func updateNSView(_ v: NSView, context: Context) {
-        let mode: NSToolbar.DisplayMode = labels ? .iconAndLabel : .iconOnly
-        let style: NSWindow.ToolbarStyle = compact ? .unifiedCompact : .unified
-        DispatchQueue.main.async {
-            guard let w = v.window else { return }
-            if w.toolbar?.displayMode != mode { w.toolbar?.displayMode = mode }
-            if w.toolbarStyle != style { w.toolbarStyle = style }
-        }
-    }
-}
-
-/// Opens the Settings window (the SwiftUI Settings scene).
-@MainActor
-func openSettings() {
-    if let open = AppModel.shared.openSettingsAction {
-        open()
-    } else {
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-    }
     NSApp.activate()
 }
 

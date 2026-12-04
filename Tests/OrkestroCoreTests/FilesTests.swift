@@ -266,6 +266,30 @@ final class FilesEngineTests: XCTestCase {
         engine.close()
     }
 
+    /// Every progress event during a transfer says "running" with the full size (they said
+    /// "queued" with no size, and the window's bar gave way to "queued" until the transfer ended).
+    func testProgressEventsAreRunning() throws {
+        let b = MemoryBackend()
+        b.dirs = ["/", "/site"]
+        b.files = ["/site/a.txt": Data("hello".utf8), "/site/b.txt": Data("world!".utf8)]
+        b.delay = 0.05
+        let events = Events()
+        let engine = FilesEngine(backend: b, tmpRoot: tempDir("tmp"), parallel: { 1 }, onEvent: events.add)
+        let ids = engine.download([("/site", RemoteEntry(name: "site", kind: .dir))], to: tempDir("dest"))
+        events.wait(ids)
+        let mine = events.list.filter { $0.id == ids[0] }
+        XCTAssertEqual(mine.first?.state, .queued)
+        XCTAssertEqual(mine.last?.state, .done)
+        let middle = mine.dropFirst().dropLast()
+        XCTAssertFalse(middle.isEmpty)
+        for e in middle {
+            XCTAssertEqual(e.state, .running)
+            XCTAssertEqual(e.total, 11)
+        }
+        XCTAssertTrue(middle.contains { $0.done > 0 }, "a progress event with bytes done")
+        engine.close()
+    }
+
     func testUploadFolderReplacesAndRemoves() async throws {
         let b = MemoryBackend()
         b.dirs = ["/", "/up"]

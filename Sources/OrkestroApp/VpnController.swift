@@ -100,6 +100,7 @@ final class VpnController {
         }
         let nc = NotificationCenter.default
         for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
+                     NSApplication.didHideNotification, NSApplication.didUnhideNotification,
                      NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
             nc.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { VpnController.shared.schedule() }
@@ -118,9 +119,11 @@ final class VpnController {
         return v
     }
 
-    /// Every 3 s while the app is active, 15 s while only visible, never while minimized.
+    /// Every 3 s while the app is active, 15 s while only visible, never while minimized or hidden
+    /// (⌘H), as in Orkestro.
     func schedule() {
         timer?.invalidate()
+        if NSApp.isHidden { timer = nil; return }
         let minimized = NSApp.windows.filter { $0.isVisible || $0.isMiniaturized }.allSatisfy(\.isMiniaturized)
         if minimized && !NSApp.windows.isEmpty { timer = nil; return }
         let interval: TimeInterval = NSApp.isActive ? 3 : 15
