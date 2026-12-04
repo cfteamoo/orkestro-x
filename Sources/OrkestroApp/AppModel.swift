@@ -443,8 +443,25 @@ final class AppModel {
         if let nid = tabs.first(where: { $0.id == id })?.nodeId, renamingId == nil { reveal(nid) }
     }
 
+    /// Connections of the tabs closed last (for Reopen Closed Tab), newest last.
+    private(set) var closedNodes: [String] = []
+
+    /// Open the connection of the tab closed last again (⌘⇧T).
+    func reopenClosedTab() {
+        while let id = closedNodes.popLast() {
+            if let n = node(id), !n.isFolder {
+                open(id, another: true)
+                return
+            }
+        }
+    }
+
     func close(tab id: String) {
         guard id != "home", let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        if let nid = tabs[i].nodeId {
+            closedNodes.append(nid)
+            if closedNodes.count > 10 { closedNodes.removeFirst() }
+        }
         Sessions.shared.close(id)
         tabs.remove(at: i)
         if activeTabId == id {

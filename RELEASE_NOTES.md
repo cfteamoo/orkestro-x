@@ -1,5 +1,20 @@
 # Orkestro X release notes
 
+## 0.37
+
+- RDP: the first key combination after coming back to the window works at once. The Caps Lock
+  state is sent before a modifier key, as in Orkestro; sent with the next key, it made the server
+  release the modifier, so the first ⌘V typed a plain "v".
+- Tabs show the state on their icon: a blue arc going round while connecting, the green icon of
+  the tree while connected, grey and dimmed once the session has ended.
+- Tabs have a second line with the company (the connection's folder). Settings → Appearance →
+  Tabs: on or off, how long the company may be (short, medium, long, in full), with or without
+  the bracketed tail ("LFB (CF-3, 11)" → "LFB").
+- File → Reopen Closed Tab (⇧⌘T) opens the connection of the tab closed last.
+- The sidebar keeps its width between launches: only a width set by dragging the divider (or the
+  double click) is saved, and it is set outright at launch.
+- After a double click on the sidebar's edge the cursor is the arrow again at once.
+
 ## 0.36
 
 - Settings → Appearance → Toolbar: each button is a toggle with its label, as in the RDP and VPN

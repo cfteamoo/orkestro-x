@@ -64,6 +64,7 @@ enum MenuBar {
             if let k = NSApp.keyWindow, k !== MainWindow.shared.window { k.performClose(nil) } else { model.closeActiveTab() }
         })
         m.addItem(item(L.t("menu.closeWindow"), "w", [.command, .shift]) { NSApp.keyWindow?.performClose(nil) })
+        m.addItem(item(L.t("menu.reopenTab"), "t", [.command, .shift], enabled: { !model.closedNodes.isEmpty }) { model.reopenClosedTab() })
         return m
     }
 
@@ -72,13 +73,13 @@ enum MenuBar {
     private static func edit() -> NSMenu {
         let model = AppModel.shared
         let m = NSMenu(title: L.t("menu.edit"))
-        m.addItem(system(L.t("menu.undo"), Selector(("undo:")), "z", target: nil))
-        m.addItem(system(L.t("menu.redo"), Selector(("redo:")), "z", [.command, .shift], target: nil))
+        m.addItem(system(L.t("menu.undo"), Selector(("undo:")), "z", target: .chain))
+        m.addItem(system(L.t("menu.redo"), Selector(("redo:")), "z", [.command, .shift], target: .chain))
         m.addItem(.separator())
-        m.addItem(system(L.t("menu.cut"), #selector(NSText.cut(_:)), "x", target: nil))
-        m.addItem(system(L.t("menu.copy"), #selector(NSText.copy(_:)), "c", target: nil))
-        m.addItem(system(L.t("menu.paste"), #selector(NSText.paste(_:)), "v", target: nil))
-        m.addItem(system(L.t("menu.selectAll"), #selector(NSText.selectAll(_:)), "a", target: nil))
+        m.addItem(system(L.t("menu.cut"), #selector(NSText.cut(_:)), "x", target: .chain))
+        m.addItem(system(L.t("menu.copy"), #selector(NSText.copy(_:)), "c", target: .chain))
+        m.addItem(system(L.t("menu.paste"), #selector(NSText.paste(_:)), "v", target: .chain))
+        m.addItem(system(L.t("menu.selectAll"), #selector(NSText.selectAll(_:)), "a", target: .chain))
         m.addItem(.separator())
         m.addItem(item(L.t("menu.find"), "f") { model.find() })
         m.addItem(.separator())
@@ -104,7 +105,7 @@ enum MenuBar {
         m.addItem(item(L.t("menu.fontReset"), "0") { model.terminalFont(0) })
         m.addItem(.separator())
         // Ours, so macOS adds no full screen item of its own (the window titles it Enter / Exit).
-        m.addItem(system(L.t("menu.fullScreen"), #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control], target: nil))
+        m.addItem(system(L.t("menu.fullScreen"), #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control], target: .chain))
         return m
     }
 
@@ -116,8 +117,8 @@ enum MenuBar {
 
     private static func window() -> NSMenu {
         let m = NSMenu(title: L.t("menu.window"))
-        m.addItem(system(L.t("menu.minimize"), #selector(NSWindow.performMiniaturize(_:)), "m", target: nil))
-        m.addItem(system(L.t("menu.zoom"), #selector(NSWindow.performZoom(_:)), target: nil))
+        m.addItem(system(L.t("menu.minimize"), #selector(NSWindow.performMiniaturize(_:)), "m", target: .chain))
+        m.addItem(system(L.t("menu.zoom"), #selector(NSWindow.performZoom(_:)), target: .chain))
         m.addItem(.separator())
         m.addItem(system(L.t("menu.front"), #selector(NSApplication.arrangeInFront(_:))))
         return m
@@ -135,6 +136,9 @@ enum MenuBar {
     }
 
     // MARK: items
+
+    /// Where a standard item's action goes: to the app, or along the responder chain.
+    enum Target { case app, chain }
 
     private static func sub(_ title: String, _ menu: NSMenu) -> NSMenuItem {
         let i = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -157,10 +161,10 @@ enum MenuBar {
     /// A standard item: its action goes to NSApp (target NSApp) or along the responder chain
     /// (target nil), which also decides whether it is enabled.
     private static func system(_ title: String, _ action: Selector, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command,
-                               target: AnyObject? = NSApp) -> NSMenuItem {
+                               target: Target = .app) -> NSMenuItem {
         let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
         i.keyEquivalentModifierMask = mods
-        i.target = target
+        i.target = target == .app ? NSApp : nil
         return i
     }
 }

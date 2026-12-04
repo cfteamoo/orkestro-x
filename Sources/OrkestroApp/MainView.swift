@@ -39,7 +39,6 @@ struct MainView: View {
 /// tab content, notifications. Not checked on a Mac.
 struct ReadyView: View {
     @Environment(AppModel.self) private var model
-    @State private var widthSave: DispatchWorkItem?
 
     var body: some View {
         @Bindable var model = model
@@ -51,7 +50,6 @@ struct ReadyView: View {
             )) {
                 SidebarView()
                     .navigationSplitViewColumnWidth(min: 220, ideal: CGFloat(model.settings.int("sidebarWidth")), max: 520)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { saveWidth($0) }
                     .background(WindowX(trailing: true) { x in if abs((model.sidebarMaxX ?? -9999) - x) >= 1 { model.sidebarMaxX = x } })
                     .toolbar(removing: .sidebarToggle)
             } detail: {
@@ -94,15 +92,6 @@ struct ReadyView: View {
         !model.settings.bool("showHome") && model.activeTabId == "home" && model.tabs.contains { $0.kind != .home }
     }
 
-    /// The sidebar width the user dragged to, saved once the drag has stopped.
-    private func saveWidth(_ w: CGFloat) {
-        let width = Int(w.rounded())
-        guard width >= 220, width != model.settings.int("sidebarWidth") else { return }
-        widthSave?.cancel()
-        let item = DispatchWorkItem { MainActor.assumeIsolated { AppModel.shared.updateSettings { $0.set("sidebarWidth", width) } } }
-        widthSave = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: item)
-    }
 }
 
 /// Every session stays alive while hidden: only the active tab is visible and gets input. Each

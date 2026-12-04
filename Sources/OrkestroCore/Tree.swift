@@ -2,6 +2,14 @@ import Foundation
 
 /// Folder/connection tree operations. Pure functions over a node array.
 public enum Tree {
+    /// A folder's name without its bracketed tail: "LFB (CF-3, 11)" → "LFB" (for the tab's
+    /// second line). A name that is all brackets stays as it is.
+    public static func plainName(_ name: String) -> String {
+        guard name.hasSuffix(")"), let open = name.firstIndex(of: "(") else { return name }
+        let head = name[..<open].trimmingCharacters(in: .whitespaces)
+        return head.isEmpty ? name : head
+    }
+
     /// Names compared like Finder: case-insensitive, numbers by value ("srv2" before "srv10").
     public static func compareNames(_ a: String, _ b: String) -> Bool {
         a.compare(b, options: [.caseInsensitive, .numeric, .diacriticInsensitive]) == .orderedAscending

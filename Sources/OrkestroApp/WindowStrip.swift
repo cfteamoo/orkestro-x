@@ -82,8 +82,49 @@ final class StripView: NSView {
     @objc private func changed() { refresh() }
 
     @objc private func splitChanged(_ n: Notification) {
-        if let sv = n.object as? NSSplitView, isMainSplit(sv) { split = sv }
+        if let sv = n.object as? NSSplitView, isMainSplit(sv) {
+            split = sv
+            // Only a width the user set is kept: the divider dragged (the notification names it,
+            // or the mouse button is down and it is not the window being resized). The widths
+            // the sidebar passes through at launch, on closing and with the window's size are not.
+            let dragged = n.userInfo?["NSSplitViewDividerIndex"] != nil
+                || (NSEvent.pressedMouseButtons & 1 == 1 && main?.inLiveResize == false)
+            if dragged, widthApplied, let first = sv.arrangedSubviews.first ?? sv.subviews.first, !sv.isSubviewCollapsed(first) {
+                saveWidth(first.frame.width)
+            }
+        }
         refresh()
+    }
+
+    private var widthApplied = false
+    private var widthSave: DispatchWorkItem?
+
+    private func saveWidth(_ w: CGFloat) {
+        let width = Int(w.rounded())
+        guard width >= 220 else { return }
+        widthSave?.cancel()
+        let item = DispatchWorkItem {
+            MainActor.assumeIsolated {
+                if AppModel.shared.settings.int("sidebarWidth") != width {
+                    AppModel.shared.updateSettings { $0.set("sidebarWidth", width) }
+                }
+            }
+        }
+        widthSave = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
+    }
+
+    /// Once, when the split view is first there: the sidebar gets the saved width outright (the
+    /// "ideal width" SwiftUI passes on is only a wish, and the sidebar came up narrow).
+    private func applySavedWidth() {
+        guard !widthApplied, let sv = split, let first = sv.arrangedSubviews.first ?? sv.subviews.first,
+              !sv.isSubviewCollapsed(first), first.frame.width >= 1 else { return }
+        widthApplied = true
+        let want = CGFloat(min(520, max(220, AppModel.shared.settings.int("sidebarWidth"))))
+        DispatchQueue.main.async { [weak sv] in
+            guard let sv, let first = sv.arrangedSubviews.first ?? sv.subviews.first else { return }
+            if abs(first.frame.width - want) > 1 { sv.setPosition(want, ofDividerAt: 0) }
+        }
     }
 
     /// The side-by-side split view that spans the window (not one inside a tab).
@@ -120,6 +161,7 @@ final class StripView: NSView {
         let w = max(200, (own.frame.width - x - 8).rounded(.down))
         if abs(frame.width - w) > 0.5 || abs(frame.height - h) > 0.5 { setFrameSize(NSSize(width: w, height: h)) }
         let edge = splitEdge()
+        applySavedWidth()
         let g = BarGeometry(x: x, width: w, height: h, edge: edge)
         let m = AppModel.shared
         let o = m.bar
@@ -169,6 +211,10 @@ enum SidebarEdgeReset {
                 guard abs(p.x - edge) <= 4, p.y < w.contentLayoutRect.maxY else { return e }
                 sv.setPosition(280, ofDividerAt: 0)
                 AppModel.shared.updateSettings { $0.set("sidebarWidth", 280) }
+                // The divider has gone from under the pointer: the cursor is worked out again now,
+                // not at the next mouse move (it stayed the resize arrows).
+                w.invalidateCursorRects(for: sv)
+                NSCursor.arrow.set()
                 return nil
             }
         }

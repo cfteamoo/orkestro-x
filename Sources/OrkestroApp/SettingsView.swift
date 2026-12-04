@@ -156,6 +156,21 @@ struct ListSettings: View {
             } footer: {
                 Hint(L.t("settings.toolbarHint"))
             }
+            Section {
+                Toggle(L.t("settings.tabCompany"), isOn: b.bool("tabCompany"))
+                Picker(L.t("settings.tabCompanyWidth"), selection: b.string("tabCompanyWidth")) {
+                    ForEach(["short", "medium", "long", "full"], id: \.self) { w in
+                        Text(L.t("settings.tabCompanyWidths.\(w)")).tag(w)
+                    }
+                }
+                .disabled(!s.bool("tabCompany"))
+                Toggle(L.t("settings.tabCompanyPlain"), isOn: b.bool("tabCompanyPlain"))
+                    .disabled(!s.bool("tabCompany"))
+            } header: {
+                Text(L.t("settings.sections.tabs"))
+            } footer: {
+                Hint(L.t("settings.tabCompanyHint"))
+            }
         }
         .formStyle(.grouped)
     }

@@ -112,6 +112,14 @@ final class VaultFileTests: XCTestCase {
 }
 
 final class TreeTests: XCTestCase {
+    func testPlainName() {
+        XCTAssertEqual(Tree.plainName("ЛФБ (CF-3, 11)"), "ЛФБ")
+        XCTAssertEqual(Tree.plainName("Катран, Родис( CF-2, 11)"), "Катран, Родис")
+        XCTAssertEqual(Tree.plainName("Два настроения ОФИС"), "Два настроения ОФИС")
+        XCTAssertEqual(Tree.plainName("(CF-1)"), "(CF-1)")
+        XCTAssertEqual(Tree.plainName("A (x) b"), "A (x) b")
+    }
+
     func node(_ id: String, _ kind: NodeKind, _ name: String, _ parent: String?, _ order: Int) -> Node {
         Node(id: id, kind: kind, name: name, parentId: parent, order: order)
     }

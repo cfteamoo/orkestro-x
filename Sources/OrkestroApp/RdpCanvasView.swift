@@ -418,6 +418,10 @@ final class RdpCanvasView: NSView {
             syncCaps(e.modifierFlags)
             return
         }
+        // Before the modifier itself, as Orkestro does on every key: the server lets go of all keys
+        // when it gets the lock state, so sent later (with the next key) it released this
+        // modifier, and the first ⌘V after coming back to the window typed a plain "v".
+        syncCaps(e.modifierFlags)
         guard let m = RdpKeys.modifier(code) else { return }
         let flag: NSEvent.ModifierFlags = m.key == .shift ? .shift : m.key == .ctrl ? .control : m.key == .alt ? .option : .command
         // Down when its flag is set and this side wasn't already down.

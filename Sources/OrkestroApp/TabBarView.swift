@@ -127,6 +127,19 @@ struct TabBarView: View {
     }
 }
 
+/// "Connecting": a blue arc going round.
+struct TabSpinner: View {
+    var body: some View {
+        TimelineView(.animation) { t in
+            Circle()
+                .trim(from: 0.1, to: 0.8)
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.75, lineCap: .round))
+                .frame(width: 12, height: 12)
+                .rotationEffect(.degrees(t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360))
+        }
+    }
+}
+
 struct TabAnchorsKey: PreferenceKey {
     static let defaultValue: [String: Anchor<CGRect>] = [:]
     static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
@@ -203,7 +216,10 @@ struct TabChip: View {
 
     var body: some View {
         let active = model.activeTabId == tab.id
-        let closed = Sessions.shared.status(tab.id) == .closed && tab.kind != .home
+        let status = Sessions.shared.status(tab.id)
+        // Ended, with an error or without: grey icon, dimmed tab (the owner's choice).
+        let closed = (status == .closed || status == .error) && tab.kind != .home
+        let company = companyLine
         HStack(spacing: 6) {
             ZStack {
                 if tab.kind != .home && hover {
@@ -215,14 +231,33 @@ struct TabChip: View {
                     }
                     .buttonStyle(.plain)
                     .help(L.t("tabs.close"))
-                } else {
+                } else if tab.kind == .home {
                     icon.font(.system(size: 13))
+                } else if status == .connecting {
+                    TabSpinner()
+                } else if status == .ready {
+                    // The same drawing as an open connection in the tree.
+                    LiveIcon(kind: tab.kind == .rdp ? .rdp : tab.kind == .ssh ? .ssh : .ftp, color: LiveIcon.stroke, size: 14)
+                } else {
+                    icon.font(.system(size: 13)).foregroundStyle(Color.secondary)
                 }
             }
             .frame(width: 16, height: 16)
-            Text(tab.kind == .home ? L.t("tabs.home") : tab.title)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            // The name, and under it the company (the connection's folder) in small grey type;
+            // the company is cut at the width from Settings, the name is not.
+            VStack(alignment: .leading, spacing: 0) {
+                Text(tab.kind == .home ? L.t("tabs.home") : tab.title)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let company {
+                    Text(company.text)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: company.width, alignment: .leading)
+                }
+            }
         }
         .font(.system(size: 12, weight: active ? .medium : .regular))
         // Always the system's label colour (#242424 here, light in the dark theme), whatever the
@@ -230,7 +265,7 @@ struct TabChip: View {
         .foregroundStyle(Color.primary)
         .padding(.horizontal, 12)
         .frame(height: TabBarView.height)
-        .frame(maxWidth: 200)
+        .frame(maxWidth: 260)
         // The tint, the underline and the hairlines are TabBackgrounds': over the whole toolbar
         // row, past the toolbar item's edges.
         .overlay(alignment: .leading) {
@@ -250,6 +285,23 @@ struct TabChip: View {
                  including: tab.kind == .home ? .subviews : .all)
         // Right-click: TabMenuMonitor (the window toolbar takes right clicks on its items).
         .help(tab.kind == .home ? L.t("tabs.home") : tab.title)
+    }
+
+    /// The tab's second line: the folder the connection is in, and how wide it may be.
+    private var companyLine: (text: String, width: CGFloat?)? {
+        let s = model.settings
+        guard s.bool("tabCompany"), tab.kind != .home, let nid = tab.nodeId,
+              let pid = model.node(nid)?.parentId, let folder = model.node(pid) else { return nil }
+        let text = s.bool("tabCompanyPlain") ? Tree.plainName(folder.name) : folder.name
+        guard !text.isEmpty else { return nil }
+        let width: CGFloat?
+        switch s.string("tabCompanyWidth") {
+        case "short": width = 60
+        case "long": width = 140
+        case "full": width = nil
+        default: width = 90
+        }
+        return (text, width)
     }
 
     @ViewBuilder private var icon: some View {
