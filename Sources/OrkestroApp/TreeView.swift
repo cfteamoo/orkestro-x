@@ -259,7 +259,7 @@ struct TreeRow: View {
         switch model.settings.string("listFontWeight") {
         case "medium": return .medium
         case "semibold": return .semibold
-        default: return model.settings.string("listTextRendering") == "thin" ? .light : .regular
+        default: return .regular
         }
     }
 

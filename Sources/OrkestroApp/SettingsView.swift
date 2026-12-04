@@ -97,7 +97,6 @@ struct ListSettings: View {
                     Text(L.t("settings.sortAz")).tag("az")
                     Text(L.t("settings.sortManual")).tag("manual")
                 }
-                Hint(L.t("settings.orderHint"))
             }
             Section(L.t("settings.icons")) {
                 Picker(L.t("settings.iconColorMode"), selection: b.string("iconColorMode")) {
@@ -123,7 +122,6 @@ struct ListSettings: View {
                 Picker(L.t("settings.iconSize"), selection: b.int("listIconSize")) {
                     ForEach([16, 18, 20], id: \.self) { Text("\($0) px").tag($0) }
                 }
-                Hint(L.t("settings.iconsHint"))
             }
             Section(L.t("settings.text")) {
                 Picker(L.t("settings.textSize"), selection: b.int("listFontSize")) {
@@ -141,10 +139,6 @@ struct ListSettings: View {
                 Picker(L.t("settings.contrast"), selection: b.string("contrast")) {
                     Text(L.t("settings.high")).tag("high")
                     Text(L.t("settings.normal")).tag("normal")
-                }
-                Picker(L.t("settings.textRendering"), selection: b.string("listTextRendering")) {
-                    Text(L.t("settings.renderings.macos")).tag("macos")
-                    Text(L.t("settings.renderings.thin")).tag("thin")
                 }
             }
             // The buttons are in the system toolbar, always compact and without labels.
@@ -261,8 +255,10 @@ struct ToolbarEditor: View {
         let hidden = Settings.allToolbarButtons.filter { !shown.contains($0) }
         // Rows of the Form's section, each a toggle with its label, as in RDP and VPN: macOS sizes
         // the row and the switch (a bare switch beside the label came out full size, the rows taller).
-        ForEach(shown + hidden, id: \.self) { b in
-            let on = shown.contains(b)
+        // Only the buttons that are on (the owner's choice: the full list took too much room); the
+        // rest are added from the menu in the last row, and a button switched off goes back there.
+        ForEach(shown, id: \.self) { b in
+            let on = true
             Toggle(isOn: Binding(get: { on }, set: { v in
                 model.updateSettings { s in
                     var t = s.toolbar
@@ -287,6 +283,24 @@ struct ToolbarEditor: View {
                     }
                 }
                 .buttonStyle(.borderless)
+            }
+        }
+        if !hidden.isEmpty {
+            HStack {
+                Menu {
+                    ForEach(hidden, id: \.self) { b in
+                        Button {
+                            model.updateSettings { s in s.toolbar = s.toolbar + [b] }
+                        } label: {
+                            Label(L.t("toolbar.\(b)"), systemImage: SidebarToolbar.icon(b))
+                        }
+                    }
+                } label: {
+                    Label(L.t("settings.addButton"), systemImage: "plus")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                Spacer()
             }
         }
     }
@@ -381,7 +395,6 @@ struct RdpSettings: View {
                         get: { model.settings.perf(k) },
                         set: { v in model.updateSettings { $0.setNested("rdpPerf", k.rawValue, .bool(v)) } }))
                 }
-                Hint(L.t("settings.performanceHint"))
             }
             Section(L.t("settings.modifiers")) {
                 ForEach(ModKey.allCases, id: \.self) { k in

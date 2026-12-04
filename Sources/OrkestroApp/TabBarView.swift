@@ -236,8 +236,10 @@ struct TabChip: View {
                 } else if status == .connecting {
                     TabSpinner()
                 } else if status == .ready {
-                    // The same drawing as an open connection in the tree.
-                    LiveIcon(kind: tab.kind == .rdp ? .rdp : tab.kind == .ssh ? .ssh : .ftp, color: LiveIcon.stroke, size: 14)
+                    // Connected: the tree's icon colour (the owner's choice, 4.12; it was the
+                    // tree's green live icon in 0.37 and the label colour before that).
+                    icon.font(.system(size: 13))
+                        .foregroundStyle(treeIconColor(model.settings, tab.kind == .rdp ? .rdp : tab.kind == .ssh ? .ssh : .ftp))
                 } else {
                     icon.font(.system(size: 13)).foregroundStyle(Color.secondary)
                 }

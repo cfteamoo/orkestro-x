@@ -1,5 +1,14 @@
 # Orkestro X release notes
 
+## 0.38
+
+- A connected tab's icon has the tree's icon colour (blue by default), not the green live icon.
+- Settings → Appearance → Toolbar lists only the buttons that are on; the others are added from
+  "Add button" in the last row.
+- Settings: the "Text rendering" option is gone (always as in macOS); hints removed under Order,
+  icon size and RDP performance; the Rendering hint no longer calls the switch temporary; the
+  tab company example is "Company (admin)".
+
 ## 0.37
 
 - RDP: the first key combination after coming back to the window works at once. The Caps Lock
