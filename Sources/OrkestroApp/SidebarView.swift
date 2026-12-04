@@ -277,10 +277,6 @@ struct ToolbarIconStyle: ButtonStyle {
     }
 }
 
-
-    NSApp.activate()
-}
-
 /// Empty space that moves the window (macOS 15+: WindowDragGesture).
 struct WindowDragArea: View {
     var body: some View {
