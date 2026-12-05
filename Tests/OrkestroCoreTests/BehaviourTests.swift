@@ -274,6 +274,134 @@ final class LiveBehaviourTests: XCTestCase {
     }
 }
 
+/// The key is never lost: backups open only with the key they were made with.
+final class KeptKeysTests: XCTestCase {
+    func paths(_ dir: URL) -> VaultPaths {
+        VaultPaths(documents: dir.appendingPathComponent("d"), support: dir.appendingPathComponent("s"))
+    }
+
+    func storeWithOneServer(_ p: VaultPaths, password: String) throws -> VaultStore {
+        let store = VaultStore(paths: p)
+        try store.open()
+        var n = Node(kind: .ssh, name: "server", parentId: nil, order: 0)
+        n.password = try store.encrypt(password)
+        try store.save(nodes: [n])
+        return store
+    }
+
+    func keptKeys(_ p: VaultPaths) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: p.keyFile.deletingLastPathComponent().path)) ?? [])
+            .filter { $0.hasPrefix("vault.key.") }.sorted()
+    }
+
+    /// The connections file is deleted to look at a fresh start: the new empty file keeps the
+    /// key, and the backup made before restores.
+    func testDeletedConnectionsFileKeepsTheKey() throws {
+        let p = paths(tempDir())
+        let store = try storeWithOneServer(p, password: "pw 1")
+        let backup = try store.backup(label: "manual").lastPathComponent
+        let key = try Data(contentsOf: p.keyFile)
+
+        try FileManager.default.removeItem(at: p.vault)
+        let fresh = VaultStore(paths: p)
+        try fresh.open()
+        XCTAssertTrue(fresh.nodes.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: p.keyFile), key)
+        XCTAssertEqual(keptKeys(p), [])
+        XCTAssertEqual(fresh.listBackups(checkAccess: true).first { $0.name == backup }?.access, .key)
+        _ = try fresh.restoreBackup(backup)
+        XCTAssertEqual(try fresh.decrypt(fresh.nodes[0].password!), "pw 1")
+    }
+
+    /// The key file got another key (here: both files deleted, a new key made). The earlier key
+    /// lies beside it — put there as a kept key — and the old backup restores with it; today's
+    /// key is kept in its turn, so that today's backup restores as well.
+    func testRestoreFindsAnEarlierKeyAndKeepsTodaysKey() throws {
+        let p = paths(tempDir())
+        let store = try storeWithOneServer(p, password: "old pw")
+        let oldBackup = try store.backup(label: "manual").lastPathComponent
+        let oldKey = try Data(contentsOf: p.keyFile)
+
+        // A new key replaces the old one, as the copy from Orkestro does: the old one is kept.
+        let src = paths(tempDir())
+        _ = try storeWithOneServer(src, password: "other pw")
+        try FileManager.default.removeItem(at: p.vault)
+        let second = VaultStore(paths: p)
+        try second.copyFromOrkestro(src)
+        let newKey = try Data(contentsOf: p.keyFile)
+        XCTAssertNotEqual(newKey, oldKey)
+        XCTAssertEqual(keptKeys(p).count, 1)
+        XCTAssertEqual(try Data(contentsOf: p.keyFile.deletingLastPathComponent().appendingPathComponent(keptKeys(p)[0])), oldKey)
+        XCTAssertEqual(try second.decrypt(second.nodes[0].password!), "other pw")
+        // (Another label: two backups of one second and one label would be one file.)
+        let newBackup = try second.backup(label: "auto").lastPathComponent
+
+        // Both backups can be opened; restoring the old one makes its key the key again.
+        func access(_ name: String) -> BackupInfo.Access? { second.listBackups(checkAccess: true).first { $0.name == name }?.access }
+        XCTAssertEqual(access(oldBackup), .key)
+        XCTAssertEqual(access(newBackup), .key)
+        _ = try second.restoreBackup(oldBackup)
+        XCTAssertEqual(try second.decrypt(second.nodes[0].password!), "old pw")
+        XCTAssertEqual(try Data(contentsOf: p.keyFile), oldKey)
+        XCTAssertEqual(keptKeys(p).count, 2)
+
+        // And back: nothing is kept twice.
+        _ = try second.restoreBackup(newBackup)
+        XCTAssertEqual(try second.decrypt(second.nodes[0].password!), "other pw")
+        XCTAssertEqual(try Data(contentsOf: p.keyFile), newKey)
+        XCTAssertEqual(keptKeys(p).count, 2)
+
+        // A new start of the app opens the file with the key file as it is.
+        let again = VaultStore(paths: p)
+        try again.open()
+        XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "other pw")
+    }
+
+    /// The connections file was put back by hand while the key file holds another key: the
+    /// kept key that fits is found when the file is opened.
+    func testOpenFindsAKeptKey() throws {
+        let p = paths(tempDir())
+        let store = try storeWithOneServer(p, password: "pw 1")
+        let saved = try Data(contentsOf: p.vault)
+        let src = paths(tempDir())
+        _ = try storeWithOneServer(src, password: "pw 2")
+        try FileManager.default.removeItem(at: p.vault)
+        try VaultStore(paths: p).copyFromOrkestro(src)
+        _ = store
+
+        try saved.write(to: p.vault)
+        let again = VaultStore(paths: p)
+        try again.open()
+        XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "pw 1")
+    }
+
+    /// A key file that cannot be read as a key is not thrown away either.
+    func testADamagedKeyFileIsKept() throws {
+        let p = paths(tempDir())
+        try FileManager.default.createDirectory(at: p.keyFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("not a key".utf8).write(to: p.keyFile)
+        let store = VaultStore(paths: p)
+        try store.open()
+        XCTAssertEqual(keptKeys(p).count, 1)
+        XCTAssertEqual(try String(contentsOf: p.keyFile.deletingLastPathComponent().appendingPathComponent(keptKeys(p)[0]), encoding: .utf8), "not a key")
+    }
+
+    /// With a master password nothing on the disk opens the older backups: the keys go.
+    func testMasterPasswordDropsTheKeys() throws {
+        let p = paths(tempDir())
+        let src = paths(tempDir())
+        _ = try storeWithOneServer(src, password: "pw")
+        _ = try storeWithOneServer(p, password: "first")
+        try FileManager.default.removeItem(at: p.vault)
+        let store = VaultStore(paths: p)
+        try store.copyFromOrkestro(src)
+        XCTAssertEqual(keptKeys(p).count, 1)
+        try store.enableMasterPassword("master pass 1")
+        XCTAssertEqual(keptKeys(p), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: p.keyFile.path))
+    }
+}
+
 final class HelperSandboxTests: XCTestCase {
     func testFoldersHiddenFromTheRdpHelper() {
         let home = URL(fileURLWithPath: "/Users/testuser")

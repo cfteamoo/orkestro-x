@@ -147,8 +147,16 @@ public final class VaultStore {
             scrubBackups()
         }
         if file!.kdf == nil {
-            guard let k = readKeyFile(), VaultCrypto.checkKey(file!.sentinel, key: k) else { throw VaultError.noKey }
-            key = k
+            if let k = readKeyFile(), VaultCrypto.checkKey(file!.sentinel, key: k) {
+                key = k
+            } else if let k = keptKey(for: file!.sentinel) {
+                // The key file is not this file's key, but an earlier key kept beside it is
+                // (the connections file was put back by hand, say): it becomes the key again.
+                try writeKey(k)
+                key = k
+            } else {
+                throw VaultError.noKey
+            }
         }
         return status
     }
@@ -217,7 +225,9 @@ public final class VaultStore {
 
     // MARK: Master password
 
-    /// New key from the password, every secret re-encrypted, key file deleted.
+    /// New key from the password, every secret re-encrypted, key file deleted — and the earlier
+    /// keys kept beside it too: with a master password nothing on the disk may open the
+    /// passwords without it, the older backups included (this is the one place a key is dropped).
     /// `backupKeep`: make a backup right away (keeping that many): the backups made before can no
     /// longer be opened — they need the key that is replaced here.
     public func enableMasterPassword(_ password: String, backupKeep: Int? = nil) throws {
@@ -229,6 +239,7 @@ public final class VaultStore {
         file!.settings.masterPassword = true
         try write()
         try? FileManager.default.removeItem(at: paths.keyFile)
+        for url in keptKeyFiles() { try? FileManager.default.removeItem(at: url) }
         if let keep = backupKeep { _ = try? backup(label: "auto", keep: keep) }
     }
 
@@ -236,7 +247,7 @@ public final class VaultStore {
     public func disableMasterPassword(backupKeep: Int? = nil) throws {
         try requireUnlocked()
         let newKey = VaultCrypto.newKey()
-        try writeAtomic(Data(newKey.base64EncodedString().utf8), to: paths.keyFile, permissions: 0o600)
+        try writeKey(newKey)
         try rekey(newKey)
         file!.kdf = nil
         file!.settings.masterPassword = false
@@ -260,18 +271,76 @@ public final class VaultStore {
 
     // MARK: Files
 
+    /// A new, empty connections file. The key that is there stays the key: the backups made
+    /// with it can still be restored (the file was deleted to start afresh, say). Only without
+    /// a usable key file a new key is made.
     private func createNew() throws {
-        let k = VaultCrypto.newKey()
-        try writeAtomic(Data(k.base64EncodedString().utf8), to: paths.keyFile, permissions: 0o600)
+        let k: Data
+        if let have = readKeyFile() {
+            k = have
+        } else {
+            k = VaultCrypto.newKey()
+            try writeKey(k)
+        }
         file = VaultFile(kdf: nil, sentinel: try VaultCrypto.makeSentinel(key: k), nodes: [], settings: Settings(), trust: nil)
         key = k
         try write()
     }
 
-    private func readKeyFile() -> Data? {
-        guard let text = try? String(contentsOf: paths.keyFile, encoding: .utf8) else { return nil }
+    private func readKeyFile() -> Data? { Self.readKey(paths.keyFile) }
+
+    private static func readKey(_ url: URL) -> Data? {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         let k = Data(base64Encoded: text.trimmingCharacters(in: .whitespacesAndNewlines))
         return k?.count == VaultCrypto.keyLength ? k : nil
+    }
+
+    // MARK: Keys
+
+    // A key is never overwritten or deleted (but for turning the master password on, see there):
+    // backups can only be opened with the key they were made with. Whenever the key file gets
+    // another key, the one it held is kept beside it as "vault.key.<date>-<time>".
+
+    /// The earlier keys kept beside the key file, newest first.
+    private func keptKeyFiles() -> [URL] {
+        let dir = paths.keyFile.deletingLastPathComponent()
+        let prefix = paths.keyFile.lastPathComponent + "."
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        return names.filter { $0.hasPrefix(prefix) && !$0.hasSuffix(".tmp") }.sorted(by: >).map { dir.appendingPathComponent($0) }
+    }
+
+    /// The kept key that opens a file with this sentinel, if there is one.
+    private func keptKey(for sentinel: Secret) -> Data? {
+        for url in keptKeyFiles() {
+            if let k = Self.readKey(url), VaultCrypto.checkKey(sentinel, key: k) { return k }
+        }
+        return nil
+    }
+
+    /// Keep what the key file holds now beside it (also when it is not a usable key: nothing of
+    /// a key file is thrown away). Nothing is kept twice.
+    private func keepCurrentKey() throws {
+        let fm = FileManager.default
+        guard let now = try? Data(contentsOf: paths.keyFile), !now.isEmpty else { return }
+        if keptKeyFiles().contains(where: { (try? Data(contentsOf: $0)) == now }) { return }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        let base = paths.keyFile.path + "." + f.string(from: Date())
+        var path = base
+        var n = 2
+        while fm.fileExists(atPath: path) {
+            path = base + "-\(n)"
+            n += 1
+        }
+        try writeAtomic(now, to: URL(fileURLWithPath: path), permissions: 0o600)
+    }
+
+    /// Make `k` the key in the key file; the key it replaces is kept.
+    private func writeKey(_ k: Data) throws {
+        if readKeyFile() == k { return }
+        try keepCurrentKey()
+        try writeAtomic(Data(k.base64EncodedString().utf8), to: paths.keyFile, permissions: 0o600)
     }
 
     private func write() throws {
@@ -297,7 +366,7 @@ public final class VaultStore {
                 let k = Data(base64Encoded: text.trimmingCharacters(in: .whitespacesAndNewlines)),
                 VaultCrypto.checkKey(parsed.sentinel, key: k)
             else { throw VaultError.noKey }
-            try writeAtomic(Data(k.base64EncodedString().utf8), to: paths.keyFile, permissions: 0o600)
+            try writeKey(k)
         }
         if exists { _ = try backup(label: "before-copy") }
         var clean = parsed
@@ -402,12 +471,13 @@ public final class VaultStore {
         }
     }
 
-    /// Can this backup be opened here? `keyFile` is the key in the key file, if there is one.
+    /// Can this backup be opened here? `keyFile` is the key in the key file, if there is one;
+    /// an earlier key kept beside it does as well (restoring makes it the key again).
     private func backupAccess(_ url: URL, keyFile: Data?) -> BackupInfo.Access {
         guard let data = try? Data(contentsOf: url), let f = try? VaultFile.parse(data) else { return .damaged }
         if f.kdf != nil { return .master }
-        guard let k = keyFile, VaultCrypto.checkKey(f.sentinel, key: k) else { return .otherKey }
-        return .key
+        if let k = keyFile, VaultCrypto.checkKey(f.sentinel, key: k) { return .key }
+        return keptKey(for: f.sentinel) != nil ? .key : .otherKey
     }
 
     /// Backups, newest first. With `checkAccess` each file is read to see whether it can be
@@ -482,11 +552,33 @@ public final class VaultStore {
         let src = paths.backupDir.appendingPathComponent(name)
         let data = try Data(contentsOf: src)
         let parsed = try VaultFile.parse(data)
+        // The key the backup was made with: the one in the key file, or an earlier one kept
+        // beside it — that one becomes the key again (and today's key is kept in its turn).
+        var switchTo: Data?
         if parsed.kdf == nil {
-            guard let k = readKeyFile(), VaultCrypto.checkKey(parsed.sentinel, key: k) else { throw VaultError.backupOtherKey }
+            if let k = readKeyFile(), VaultCrypto.checkKey(parsed.sentinel, key: k) {
+                switchTo = nil
+            } else if let k = keptKey(for: parsed.sentinel) {
+                switchTo = k
+            } else {
+                throw VaultError.backupOtherKey
+            }
         }
         if exists { try backup(label: "restore") }
-        try writeAtomic(data, to: paths.vault)
+        guard let k = switchTo else {
+            try writeAtomic(data, to: paths.vault)
+            return try open()
+        }
+        // Key first, then the file; should the file not get written, the key goes back, so
+        // that the file that is there still opens.
+        let before = readKeyFile()
+        try writeKey(k)
+        do {
+            try writeAtomic(data, to: paths.vault)
+        } catch {
+            if let b = before { try? writeKey(b) }
+            throw error
+        }
         return try open()
     }
 

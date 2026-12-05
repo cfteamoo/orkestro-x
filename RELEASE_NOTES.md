@@ -1,5 +1,23 @@
 # Orkestro X release notes
 
+## 0.47
+
+- **Backups stay restorable when the key changes.** Passwords in the connections file and in
+  its backups are encrypted with the key in `vault.key`; a backup opens only with the key it
+  was made with.
+  - Deleting the connections file and starting the app used to make a new key over the old
+    one: every earlier backup was then refused as "another key", for good. Now the new empty
+    file uses the key that is there.
+  - Whenever the key file does get another key (no usable key, the copy from Orkestro, the
+    master password turned off), the earlier key is kept beside it as `vault.key.<date>`.
+  - Restoring a backup made with an earlier key finds that key among the kept ones and makes
+    it the key again, without questions. The same when the connections file was put back by
+    hand.
+  - The one exception is turning the master password on: then the keys are removed as before,
+    so that nothing on the disk opens the older backups without the password.
+
+  Backups whose key was overwritten before this version cannot be brought back.
+
 ## 0.46
 
 - **"Server key / certificate changed" window: Return now means Cancel.** Before, Return
