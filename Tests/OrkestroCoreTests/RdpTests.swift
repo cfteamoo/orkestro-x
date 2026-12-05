@@ -147,12 +147,34 @@ final class RdpConfigTests: XCTestCase {
 }
 
 final class RdpHelperProcessTests: XCTestCase {
+    func testHelperEnvironmentIsOnlyWhatItNeeds() {
+        let l = RdpHelperProcess.Launch(executable: URL(fileURLWithPath: "/x"), host: "h", port: 3389, user: "u", domain: "",
+                                        password: "secret", width: 800, height: 600, options: "gfx=auto",
+                                        writable: "/tmp/clip", hidden: ["/a", "/b"])
+        let env = RdpHelperProcess.environment(for: l, from: [
+            "HOME": "/Users/testuser", "TMPDIR": "/tmp/t", "LANG": "ru_RU.UTF-8",
+            "SSH_AUTH_SOCK": "/tmp/agent", "API_TOKEN": "x", "DYLD_INSERT_LIBRARIES": "/tmp/lib",
+        ])
+        XCTAssertEqual(env, [
+            "HOME": "/Users/testuser", "TMPDIR": "/tmp/t", "LANG": "ru_RU.UTF-8",
+            "ORK_RDP_OPTS": "gfx=auto", "ORK_RDP_BOX": "/tmp/clip", "ORK_RDP_HIDE": "/a\n/b", "WLOG_LEVEL": "INFO",
+        ])
+        XCTAssertFalse(env.values.contains("secret"))
+        XCTAssertEqual(RdpProtocol.password("ab"), Data([15, 0, 0, 0, 2, 97, 98]))
+    }
+
     /// A stand-in helper that echoes what it gets: our messages come back as helper messages.
     func testEchoHelper() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("orkx-rdp-\(UUID().uuidString.prefix(6))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let script = dir.appendingPathComponent("helper.sh")
-        try "#!/bin/sh\nprintf 'pw=%s\\n' \"$ORK_RDP_PW\" >&2\nexec cat\n".write(to: script, atomically: true, encoding: .utf8)
+        // The password is the first message (5 bytes of header, then the text) and is not in
+        // the environment; nor is anything of the parent's environment that the helper does not need.
+        let lines = ["#!/bin/sh", "dd bs=1 count=5 >/dev/null 2>&1", "pw=$(dd bs=1 count=6 2>/dev/null)",
+                     "printf 'pw=%s env=%s agent=%s\\n' \"$pw\" \"${ORK_RDP_PW:-none}\" \"${SSH_AUTH_SOCK:-none}\" >&2", "exec cat"]
+        try (lines.joined(separator: "\n") + "\n").write(to: script, atomically: true, encoding: .utf8)
+        setenv("SSH_AUTH_SOCK", "/tmp/agent.test", 1)
+        defer { unsetenv("SSH_AUTH_SOCK") }
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
 
         let p = RdpHelperProcess()
@@ -165,7 +187,7 @@ final class RdpHelperProcessTests: XCTestCase {
         }
         p.onExit = { status, log in
             XCTAssertEqual(status, 0)
-            XCTAssertEqual(log, ["pw=secret"])
+            XCTAssertEqual(log, ["pw=secret env=none agent=none"])
             exited.fulfill()
         }
         try p.start(.init(executable: script, host: "h", port: 3389, user: "u", domain: "", password: "secret",

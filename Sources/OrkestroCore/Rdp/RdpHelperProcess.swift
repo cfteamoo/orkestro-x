@@ -73,14 +73,7 @@ public final class RdpHelperProcess: @unchecked Sendable {
     public func start(_ l: Launch) throws {
         process.executableURL = l.executable
         process.arguments = [l.host, String(l.port), l.user, l.domain, String(l.width), String(l.height)]
-        var env = ProcessInfo.processInfo.environment
-        // The password stays out of argv (ps shows argv).
-        env["ORK_RDP_PW"] = l.password
-        env["ORK_RDP_OPTS"] = l.options
-        env["ORK_RDP_BOX"] = l.writable
-        env["ORK_RDP_HIDE"] = l.writable == nil ? nil : l.hidden.joined(separator: "\n")
-        env["WLOG_LEVEL"] = "INFO"
-        process.environment = env
+        process.environment = Self.environment(for: l, from: ProcessInfo.processInfo.environment)
         process.standardInput = input
         process.standardOutput = output
         process.standardError = errors
@@ -122,6 +115,24 @@ public final class RdpHelperProcess: @unchecked Sendable {
         }
         ProcessSignals.ignoreBrokenPipe()
         try process.run()
+        // The password is the first message on the helper's input. It is in neither the
+        // arguments nor the environment: other programs of the same user can read both (ps).
+        send(RdpProtocol.password(l.password))
+    }
+
+    /// What the helper needs of the app's environment (its home and temporary folders, the
+    /// language) and the settings of the connection. Nothing else is passed on — the address of
+    /// the SSH agent, say, or whatever the app was started with.
+    static let inherited: Set<String> = ["HOME", "TMPDIR", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "LC_CTYPE",
+                                         "__CF_USER_TEXT_ENCODING"]
+
+    static func environment(for l: Launch, from parent: [String: String]) -> [String: String] {
+        var env = parent.filter { inherited.contains($0.key) }
+        env["ORK_RDP_OPTS"] = l.options
+        env["ORK_RDP_BOX"] = l.writable
+        env["ORK_RDP_HIDE"] = l.writable == nil ? nil : l.hidden.joined(separator: "\n")
+        env["WLOG_LEVEL"] = "INFO"
+        return env
     }
 
     /// On the queue: the last messages have gone through, then the exit.

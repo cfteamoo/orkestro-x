@@ -8,6 +8,7 @@
 
 #include <limits.h>
 #include <netdb.h>
+#include <netinet/in.h>
 #include <stdint.h>
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -95,7 +96,7 @@ static void add_home_subpath(Text* t, const char* home, const char* rel) {
   text_add(t, ")");
 }
 
-static char* build_profile(const char* writable, const char* hidden, const char* own) {
+static char* build_profile(const char* writable, const char* hidden, const char* own, int port) {
   Text t = {0};
   char home[PATH_MAX] = "";
   const char* h = getenv("HOME");
@@ -163,6 +164,19 @@ static char* build_profile(const char* writable, const char* hidden, const char*
   }
   text_add(&t, ")\n");
 
+  // Network: out to the server's port only (TCP, and UDP for RDP's own UDP transport), to a
+  // Kerberos server (port 88: sign-in in a domain), and to the system's name lookup. No
+  // listening, no other ports, no sockets of programs on this Mac (the SSH agent, say).
+  // The sandbox can tell ports apart, not addresses.
+  if (port > 0 && port < 65536) {
+    char rule[512];
+    snprintf(rule, sizeof(rule),
+             "(deny network*)\n(allow network-outbound (remote tcp \"*:%d\") (remote udp \"*:%d\")"
+             " (remote tcp \"*:88\") (remote udp \"*:88\") (literal \"/private/var/run/mDNSResponder\"))\n",
+             port, port);
+    text_add(&t, rule);
+  }
+
   // No other programs, no requests to other apps, no keychain.
   text_add(&t,
            "(deny process-exec*)\n(deny process-fork)\n(deny appleevent-send)\n(deny lsopen)\n"
@@ -176,8 +190,8 @@ static char* build_profile(const char* writable, const char* hidden, const char*
   return t.s;
 }
 
-int box_apply(const char* writable, const char* hidden, const char* own, char* err, size_t errlen) {
-  char* profile = build_profile(writable, hidden, own);
+int box_apply(const char* writable, const char* hidden, const char* own, int port, char* err, size_t errlen) {
+  char* profile = build_profile(writable, hidden, own, port);
   if (!profile) {
     snprintf(err, errlen, "out of memory");
     return 0;
@@ -198,6 +212,26 @@ static int check(const char* what, int ok) {
   return ok ? 0 : 1;
 }
 
+// Connect to the first address that answers (port 0: the port in the addresses). 0 = connected.
+static int try_connect(const struct addrinfo* list, int port) {
+  for (const struct addrinfo* a = list; a; a = a->ai_next) {
+    struct sockaddr_storage addr;
+    if (a->ai_addrlen > sizeof(addr)) continue;
+    memcpy(&addr, a->ai_addr, a->ai_addrlen);
+    if (port) {
+      if (a->ai_family == AF_INET) ((struct sockaddr_in*)&addr)->sin_port = htons((uint16_t)port);
+      else if (a->ai_family == AF_INET6) ((struct sockaddr_in6*)&addr)->sin6_port = htons((uint16_t)port);
+      else continue;
+    }
+    int s = socket(a->ai_family, SOCK_STREAM, 0);
+    if (s < 0) continue;
+    int rc = connect(s, (struct sockaddr*)&addr, a->ai_addrlen);
+    close(s);
+    if (rc == 0) return 0;
+  }
+  return -1;
+}
+
 static int can_open(const char* path, const char* mode) {
   FILE* f = fopen(path, mode);
   if (f) fclose(f);
@@ -215,7 +249,7 @@ int box_selftest(const char* writable, const char* hidden_file, const char* outs
   int bad = 0;
   bad += check("the hidden file is readable before the sandbox", can_open(hidden_file, "r"));
   bad += check("a file in the home folder is readable before the sandbox", can_open(home_file, "r"));
-  if (!box_apply(writable, hidden_dir, own, err, sizeof(err))) {
+  if (!box_apply(writable, hidden_dir, own, 443, err, sizeof(err))) {
     fprintf(stderr, "box selftest: sandbox not applied: %s\n", err);
     return 1;
   }
@@ -245,14 +279,26 @@ int box_selftest(const char* writable, const char* hidden_file, const char* outs
   memset(&hints, 0, sizeof(hints));
   hints.ai_socktype = SOCK_STREAM;
   int dns = getaddrinfo("example.com", "443", &hints, &res);
-  if (res) freeaddrinfo(res);
   bad += check("server names still resolve", dns == 0);
+  // The sandbox was applied for port 443: that one connects, another one is refused.
+  bad += check("the server's port can be reached", dns == 0 && try_connect(res, 0) == 0);
+  bad += check("another port cannot be reached", dns == 0 && try_connect(res, 80) != 0);
+  if (res) freeaddrinfo(res);
+  int ls = socket(AF_INET, SOCK_STREAM, 0);
+  struct sockaddr_in any;
+  memset(&any, 0, sizeof(any));
+  any.sin_family = AF_INET;
+  any.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  int listening = ls >= 0 && bind(ls, (struct sockaddr*)&any, sizeof(any)) == 0 && listen(ls, 1) == 0;
+  if (ls >= 0) close(ls);
+  bad += check("nothing can listen for connections", !listening);
   return bad ? 1 : 0;
 }
 
 #else
 
-int box_apply(const char* writable, const char* hidden, const char* own, char* err, size_t errlen) {
+int box_apply(const char* writable, const char* hidden, const char* own, int port, char* err, size_t errlen) {
+  (void)port;
   (void)writable;
   (void)hidden;
   (void)own;

@@ -165,6 +165,8 @@ public enum RdpProtocol {
     public static func imageOffer() -> Data { message(12, []) }
     public static func imageData(_ data: Data?) -> Data { message(13, [UInt8](data ?? Data())) }
     public static func certAnswer(_ accept: Bool) -> Data { message(14, [accept ? 1 : 0]) }
+    /// The first message after the start: the password (may be empty).
+    public static func password(_ password: String) -> Data { message(15, Array(password.utf8)) }
 }
 
 /// RDP input constants (MS-RDPBCGR).

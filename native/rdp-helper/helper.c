@@ -39,11 +39,14 @@
 //    12 IMAGE  : (empty) the Mac clipboard holds an image — offered to the server as PNG and DIB
 //    13 IMGDATA: the image for the oldest unanswered IMGREQ, in the requested format (empty = none)
 //    14 CERTOK : u8 1 = connect, 0 = stop (answer to CERT; read while connecting)
+//    15 PASSWORD: utf8 password (may be empty) — always the first message, read before anything else
 //   Messages up to INBUF_MAX_MSG (32 MB) are accepted; larger ones are skipped whole (see inbuf.c).
 //
 // Arguments: host port user domain width height
 // Environment:
-//   ORK_RDP_PW   — password (kept out of argv so it does not show up in ps)
+//   ORK_RDP_BOX  — the sandbox: the one folder the helper may write to and read the user's files from
+//   ORK_RDP_HIDE — folders it may not read, one per line
+//   (the password is neither an argument nor in the environment: ps shows both; see PASSWORD)
 //   ORK_RDP_OPTS — "gfx=auto|noh264|classic;font=1;comp=1;themes=1;wallpaper=1;menuanim=1;fulldrag=1
 //                   [;dsf=200;devsf=180][;bpp=32;clip=1;snd=local|remote|off;nla=1][;console=1][;cert=1]
 //                   [;retry=1]"
@@ -1163,7 +1166,20 @@ int main(int argc, char** argv) {
   g_domain = argv[4];
   g_width = atoi(argv[5]);
   g_height = atoi(argv[6]);
-  g_pw = getenv("ORK_RDP_PW");
+  // The password: the first message on stdin.
+  static char pw[1024];
+  uint8_t head[5];
+  if (read_exact(STDIN_FILENO, head, 5) != 0 || head[0] != 15) {
+    send_log("error: the password did not arrive");
+    return 2;
+  }
+  uint32_t pwlen = ((uint32_t)head[1] << 24) | ((uint32_t)head[2] << 16) | ((uint32_t)head[3] << 8) | head[4];
+  if (pwlen >= sizeof(pw) || (pwlen > 0 && read_exact(STDIN_FILENO, pw, pwlen) != 0)) {
+    send_log("error: the password did not arrive");
+    return 2;
+  }
+  pw[pwlen] = 0;
+  g_pw = pw;
   if (!parse_options(getenv("ORK_RDP_OPTS"))) {
     send_log("error: the connection options are too long");
     return 2;
@@ -1174,7 +1190,7 @@ int main(int argc, char** argv) {
   const char* box = getenv("ORK_RDP_BOX");
   if (box && box[0]) {
     char why[512] = "";
-    if (!box_apply(box, getenv("ORK_RDP_HIDE"), own, why, sizeof(why))) {
+    if (!box_apply(box, getenv("ORK_RDP_HIDE"), own, g_port, why, sizeof(why))) {
       fprintf(stderr, "orkestro: sandbox not applied: %s\n", why);
       send_log("error: the RDP helper could not be isolated (sandbox)");
       return 1;

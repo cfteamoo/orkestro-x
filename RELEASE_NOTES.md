@@ -1,5 +1,24 @@
 # Orkestro X release notes
 
+## 0.46
+
+- **"Server key / certificate changed" window: Return now means Cancel.** Before, Return
+  connected, sent the password and remembered the new key. To connect, click a button. For a
+  server seen for the first time nothing changes. (The window appears only when the server
+  check is on.)
+- **RDP: the password no longer travels in the helper's environment**, where other programs of
+  the same user could read it while the tab was open. The app hands it to the helper over the
+  private channel between them.
+- **The RDP helper gets only the environment it needs** (home and temporary folders, language,
+  connection settings), not everything the app was started with — the address of the SSH
+  agent, for one.
+- **The RDP helper's network is limited.** In its sandbox it can connect only to the port of
+  its server (and to a Kerberos server and the system's name lookup); it cannot listen or
+  talk to programs on this Mac. The sandbox tells ports apart, not addresses.
+
+The build checks the sandbox on the Mac; a whole RDP session with these limits is not checked
+on a Mac yet.
+
 ## 0.45
 
 - **The RDP helper can no longer read your files.** In 0.44 it was shut off from the

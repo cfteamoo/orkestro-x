@@ -16,7 +16,9 @@
 // do things.
 // Returns 1 when the sandbox is on, 0 with a text in err when it could not be set up.
 // On systems other than macOS: returns 1 and does nothing.
-int box_apply(const char* writable, const char* hidden, const char* own, char* err, size_t errlen);
+//   port:     the server's port — the only one (besides Kerberos' 88 and the name lookup) the helper may
+//             connect to; it may not listen at all.
+int box_apply(const char* writable, const char* hidden, const char* own, int port, char* err, size_t errlen);
 
 // Build check on the Mac: applies the sandbox and tries what must and must not work.
 // Returns the process exit code.

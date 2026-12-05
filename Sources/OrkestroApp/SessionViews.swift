@@ -113,6 +113,7 @@ struct TrustSheet: View {
     var body: some View {
         let e = ask.entry
         let tls = e.kind == .tls
+        let rememberKey: KeyboardShortcut? = ask.changed ? nil : .defaultAction
         VStack(alignment: .leading, spacing: 10) {
             Label(ask.changed ? L.t(tls ? "trust.changedCert" : "trust.changedKey") : L.t(tls ? "trust.newCert" : "trust.newKey"),
                   systemImage: ask.changed ? "exclamationmark.triangle.fill" : "questionmark.circle")
@@ -134,11 +135,23 @@ struct TrustSheet: View {
                 }
             }
             HStack {
-                Button(L.t("common.cancel")) { finish(.reject) }.keyboardShortcut(.cancelAction)
+                // A key or certificate that changed is the one case where this check protects:
+                // Return must not accept it. Then Cancel is the default button (Return), and a
+                // button that is not shown keeps Escape for it. A server seen for the first time:
+                // as before, Return remembers it.
+                Button(L.t("common.cancel")) { finish(.reject) }
+                    .keyboardShortcut(ask.changed ? .defaultAction : .cancelAction)
+                if ask.changed {
+                    Button("") { finish(.reject) }
+                        .keyboardShortcut(.cancelAction)
+                        .opacity(0)
+                        .frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
+                }
                 Spacer()
                 Button(L.t("trust.connect")) { finish(.once) }
                 Button(ask.changed ? L.t("trust.connectRemember") : L.t("trust.remember")) { finish(.remember) }
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(rememberKey)
             }
         }
         .padding(20)

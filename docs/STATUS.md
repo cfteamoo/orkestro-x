@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.45** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.46** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -58,6 +58,9 @@ and the owner has checked it.
   sends the helper those paths; `box.c` closes the home folders, `/Volumes` and the temporary
   folders. "Not checked on a Mac": pasting files and folders on a server, the notice for slow
   copies, the removal of the copies.
+- **0.46 is not checked yet.** "Not checked on a Mac": Return = Cancel in the changed-key window
+  (`TrustSheet`), an RDP session with the password sent as the first message (type 15) and the
+  network limited to the server's port (`box.c`).
 
 ## Put off (the owner's decisions)
 
