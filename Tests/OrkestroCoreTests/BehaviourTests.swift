@@ -273,3 +273,140 @@ final class LiveBehaviourTests: XCTestCase {
         conn.abort()
     }
 }
+
+/// A TCP relay to the test sshd that can stop passing bytes while keeping both connections
+/// open: to the client the server then looks as after a VPN went down — nothing is refused,
+/// nothing answers.
+final class FreezableRelay: @unchecked Sendable {
+    let port: Int
+    private let listener: Int32
+    private let target: Int
+    private let frozen = Locked(false)
+    private let stopped = Locked(false)
+
+    init?(to target: Int) {
+        self.target = target
+        listener = socket(AF_INET, sockStream, 0)
+        guard listener >= 0 else { return nil }
+        var one: Int32 = 1
+        setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
+        var addr = Self.loopback(0)
+        let bound = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        guard bound == 0, listen(listener, 8) == 0 else { return nil }
+        var got = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let named = withUnsafeMutablePointer(to: &got) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(listener, $0, &len) }
+        }
+        guard named == 0 else { return nil }
+        port = Int(UInt16(bigEndian: got.sin_port))
+        Thread.detachNewThread { [self] in acceptLoop() }
+    }
+
+    static func loopback(_ port: Int) -> sockaddr_in {
+        var a = sockaddr_in()
+        a.sin_family = sa_family_t(AF_INET)
+        a.sin_port = in_port_t(port).bigEndian
+        a.sin_addr.s_addr = inet_addr("127.0.0.1")
+        return a
+    }
+
+    func freeze() { frozen.mutate { $0 = true } }
+
+    func stop() {
+        stopped.mutate { $0 = true }
+        shutdown(listener, Int32(SHUT_RDWR))
+    }
+
+    private func acceptLoop() {
+        while !stopped.value {
+            let client = accept(listener, nil, nil)
+            guard client >= 0 else { return }
+            let server = socket(AF_INET, sockStream, 0)
+            var addr = Self.loopback(target)
+            let ok = withUnsafePointer(to: &addr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(server, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+            }
+            guard ok == 0 else { continue }
+            Thread.detachNewThread { [self] in pump(client, server) }
+        }
+    }
+
+    private func pump(_ a: Int32, _ b: Int32) {
+        var buf = [UInt8](repeating: 0, count: 65536)
+        while !stopped.value {
+            // Frozen: the bytes stay where they are, the connections stay open.
+            if frozen.value {
+                usleep(20000)
+                continue
+            }
+            var fds = [pollfd(fd: a, events: Int16(POLLIN), revents: 0), pollfd(fd: b, events: Int16(POLLIN), revents: 0)]
+            guard poll(&fds, 2, 20) >= 0 else { return }
+            for (from, to) in [(a, b), (b, a)] {
+                let i = from == a ? 0 : 1
+                guard fds[i].revents != 0, !frozen.value else { continue }
+                let n = recv(from, &buf, buf.count, 0)
+                if n <= 0 { return }
+                var sent = 0
+                while sent < n {
+                    let w = buf.withUnsafeBytes { send(to, $0.baseAddress! + sent, n - sent, Self.noSignal) }
+                    if w <= 0 { return }
+                    sent += w
+                }
+            }
+        }
+    }
+
+    #if canImport(Glibc)
+    static let noSignal = Int32(MSG_NOSIGNAL)
+    #else
+    static let noSignal: Int32 = 0
+    #endif
+}
+
+/// A server that stops answering (the VPN went down while the Mac slept): closing the file tab
+/// must not wait for it.
+final class DeadServerTests: XCTestCase {
+    var env: [String: String] { ProcessInfo.processInfo.environment }
+    let user = "orktest"
+    let password = "Test pass 1"
+
+    func connectThroughRelay() async throws -> (SftpBackend, FreezableRelay) {
+        guard let port = env["ORKX_SSH_PORT"].flatMap(Int.init) else { throw XCTSkip("no test sshd") }
+        let relay = try XCTUnwrap(FreezableRelay(to: port))
+        let b = try await SftpBackend.connect(.init(host: "127.0.0.1", port: relay.port, user: user, password: password)) { _ in true }
+        _ = try b.list(try b.home())
+        return (b, relay)
+    }
+
+    func testClosingAnIdleSftpTabDoesNotWaitForADeadServer() async throws {
+        let (b, relay) = try await connectThroughRelay()
+        defer { relay.stop() }
+        relay.freeze()
+        let start = Date()
+        b.close()
+        let took = Date().timeIntervalSince(start)
+        print("close of an idle SFTP connection to a dead server took \(took) s")
+        XCTAssertLessThan(took, 3)
+    }
+
+    func testClosingAnSftpTabWithARequestInFlightDoesNotWait() async throws {
+        let (b, relay) = try await connectThroughRelay()
+        defer { relay.stop() }
+        relay.freeze()
+        let returned = expectation(description: "the request in flight ended")
+        Thread.detachNewThread {
+            _ = try? b.list("/")
+            returned.fulfill()
+        }
+        usleep(500_000)
+        let start = Date()
+        b.close()
+        let took = Date().timeIntervalSince(start)
+        print("close of an SFTP connection with a request in flight took \(took) s")
+        XCTAssertLessThan(took, 3)
+        await fulfillment(of: [returned], timeout: 5)
+    }
+}
