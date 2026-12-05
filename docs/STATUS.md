@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.44** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.45** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -52,6 +52,12 @@ and the owner has checked it.
   after sleep was not reproduced on Linux (the tests with a relay that stops answering pass
   with the old code too); closing is now off the window's thread, and the log has sleep, wake
   and slow closes to tell what happens if it comes back.
+- **0.45 is not checked yet.** The helper reads the user's files only from the clipboard folder:
+  `ClipboardStage` (core, tested) copies what was copied in Finder into
+  `tempRoot/out-<id>/<n>/<name>`; `RdpClipboard.offerFiles` does it off the main thread and
+  sends the helper those paths; `box.c` closes the home folders, `/Volumes` and the temporary
+  folders. "Not checked on a Mac": pasting files and folders on a server, the notice for slow
+  copies, the removal of the copies.
 
 ## Put off (the owner's decisions)
 

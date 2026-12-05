@@ -219,6 +219,7 @@ extension L {
         "files.notNeeded": "Не нужно",
         "files.pasteInFinder": "Файлы в буфере обмена — вставьте в Finder (⌘V) или на другом сервере",
         "files.perSecond": "{0}/с",
+        "files.preparing": "Подготовка скопированных файлов для сервера…",
         "files.progress": "{0} из {1}",
         "files.sent": "Отправлено на сервер: {0}",
         "files.uploading": "Отправка на сервер: {0}",

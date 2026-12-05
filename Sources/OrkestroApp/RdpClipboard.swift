@@ -12,6 +12,9 @@ import SwiftUI
 /// shown gets it then (copy on one server, switch, paste on the other), never the server it
 /// came from.
 /// One kind goes to a server, in this order: files copied in Finder, text, an image.
+/// The helper is in a sandbox and reads files only from the clipboard folder (`tempRoot`), so
+/// files copied in Finder are put there first (`ClipboardStage`: a clone on the Mac's disk) and
+/// the helper gets those paths. The copies go when the clipboard holds something else.
 /// Files from a server: sets up to the size set in Settings → Notifications (10 MB at first) are
 /// downloaded at once into a temporary folder and put on the Mac clipboard; larger ones wait for
 /// Download on a card. Whether copies get a card at all, and from what size, is set there too.
@@ -64,6 +67,15 @@ final class RdpClipboard {
     @ObservationIgnored private var fromServer: (id: String, count: Int)?
     /// Per session: the change count of the Mac clipboard it was last told about.
     @ObservationIgnored private var offered: [String: Int] = [:]
+    /// The copies of the files on the Mac clipboard made for the helpers: the clipboard's change
+    /// count they belong to, their folder and the paths the helpers get.
+    @ObservationIgnored private var staged: (count: Int, dir: URL?, paths: [String])?
+    /// Copies being made now: for which change count, and the sessions that wait for them.
+    @ObservationIgnored private var staging: (count: Int, waiting: Set<String>, toast: UUID?)?
+    /// Folders of earlier copies, removed once no server is pasting from them.
+    @ObservationIgnored private var oldStages: [URL] = []
+    /// Sessions whose server is pulling files from the Mac right now.
+    @ObservationIgnored private var uploading = Set<String>()
 
     final class WeakSession {
         weak var s: RdpSession?
@@ -127,21 +139,97 @@ final class RdpClipboard {
         pendingList[s.state.id] = nil
         downloadedSet[s.state.id] = nil
         offered[s.state.id] = nil
+        uploading.remove(s.state.id)
+        staging?.waiting.remove(s.state.id)
         clearDock(s.state.id)
         cards.removeAll { $0.id == s.state.id && $0.kind != .error }
         if secretSession == s.state.id { secretSession = nil }
         if sessions.isEmpty {
             timer?.invalidate()
             timer = nil
+            // No server is left to paste: the copies made for them go.
+            if let d = staged?.dir { oldStages.append(d) }
+            staged = nil
         }
+        removeOldStages()
     }
 
     // MARK: Mac → servers
 
+    /// Remove the copies of earlier clipboard contents, unless a server is still pasting.
+    private func removeOldStages() {
+        guard !oldStages.isEmpty, uploading.isEmpty else { return }
+        let dirs = oldStages
+        oldStages = []
+        DispatchQueue.global(qos: .utility).async {
+            for d in dirs { try? FileManager.default.removeItem(at: d) }
+        }
+    }
+
+    /// Files copied on the Mac: the helpers read them from the clipboard folder only, so copies
+    /// are made there first (off the main thread; a clone on the Mac's own disk is made at
+    /// once), then the sessions get the paths of the copies.
+    private func offerFiles(_ urls: [URL], to targets: [RdpSession], count: Int) {
+        if let st = staged, st.count == count {
+            if !st.paths.isEmpty { for s in targets { s.send(RdpProtocol.filesLocal(st.paths)) } }
+            return
+        }
+        if staging?.count == count {
+            for s in targets { staging?.waiting.insert(s.state.id) }
+            return
+        }
+        if let d = staged?.dir { oldStages.append(d) }
+        staged = nil
+        if let t = staging?.toast { AppModel.shared.dismiss(toast: t) }
+        staging = (count, Set(targets.map(\.state.id)), nil)
+        let root = Self.tempRoot
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = ClipboardStage.stage(urls, in: root)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { RdpClipboard.shared.stageDone(result, count: count) }
+            }
+        }
+        // Copies from another disk take time: say so if they are not there in a moment.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            MainActor.assumeIsolated {
+                let me = RdpClipboard.shared
+                guard me.staging?.count == count, me.staging?.toast == nil else { return }
+                me.staging?.toast = AppModel.shared.toast(L.t("files.preparing"), sticky: true)
+            }
+        }
+    }
+
+    private func stageDone(_ result: ClipboardStage.Result, count: Int) {
+        guard let st = staging, st.count == count else {
+            // The clipboard has changed meanwhile: these copies are not needed.
+            if let d = result.dir { oldStages.append(d) }
+            removeOldStages()
+            return
+        }
+        staging = nil
+        if let t = st.toast { AppModel.shared.dismiss(toast: t) }
+        guard NSPasteboard.general.changeCount == count else {
+            if let d = result.dir { oldStages.append(d) }
+            removeOldStages()
+            return
+        }
+        staged = (count, result.dir, result.paths)
+        guard !result.paths.isEmpty else { return }
+        for s in live where st.waiting.contains(s.state.id) && offered[s.state.id] == count {
+            s.send(RdpProtocol.filesLocal(result.paths))
+        }
+    }
+
     private func check() {
         let pb = NSPasteboard.general
+        removeOldStages()
         guard pb.changeCount != lastCount else { return }
         lastCount = pb.changeCount
+        // Copies made for the helpers belong to what was on the clipboard before.
+        if let st = staged, st.count != pb.changeCount {
+            if let d = st.dir { oldStages.append(d) }
+            staged = nil
+        }
         if ownCounts.remove(pb.changeCount) != nil { return }
         offerToActive()
     }
@@ -152,7 +240,7 @@ final class RdpClipboard {
         localImage = nil
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             localLabel = urls.count == 1 ? urls[0].lastPathComponent : L.filesCount(urls.count)
-            for s in targets { s.send(RdpProtocol.filesLocal(urls.map(\.path))) }
+            offerFiles(urls, to: targets, count: pb.changeCount)
             return
         }
         if let text = pb.string(forType: .string) {
@@ -318,6 +406,9 @@ final class RdpClipboard {
         let id = s.state.id
         let label = upload ? localLabel : (offers[id]?.label ?? "")
         TransferProgress.shared.clipProgress(id + (upload ? ".up" : ".down"), done: done, total: total)
+        if upload {
+            if done < total { uploading.insert(id) } else { uploading.remove(id) }
+        }
         if Self.quiet(total) { return }
         if var c = cards.first(where: { $0.id == id }), c.kind == .progress, c.upload == upload {
             c.done = done
@@ -359,6 +450,7 @@ final class RdpClipboard {
 
     func filesFailed(_ code: String, in s: RdpSession) {
         // Not a failed transfer: the Mac's copied set was too big, the server has its start only.
+        uploading.remove(s.state.id)
         if code == "too-many-files" {
             AppModel.shared.toast(L.t("files.errors.too-many-files"), tone: .error)
             return

@@ -9,15 +9,18 @@
 // Put the process into the sandbox. From then on it cannot be undone.
 //   writable: the one folder the helper may write to (files copied on a server land there);
 //   hidden:   folders it may not read, separated by '\n' (the app's connections and key).
-// Besides these the profile hides ~/Library (except the cloud folders of Finder) and the
-// dot-folders of the home folder (~/.ssh and the like), forbids every other write, starting
-// programs, and asking other apps to do things.
+//   own:      the folder of the helper itself (its libraries), which stays readable.
+// Besides `hidden` the profile closes every home folder, other disks, network folders and the
+// temporary folders for reading: of the user's files the helper sees only what the app has put
+// into `writable`. It forbids every other write, starting programs, and asking other apps to
+// do things.
 // Returns 1 when the sandbox is on, 0 with a text in err when it could not be set up.
 // On systems other than macOS: returns 1 and does nothing.
-int box_apply(const char* writable, const char* hidden, char* err, size_t errlen);
+int box_apply(const char* writable, const char* hidden, const char* own, char* err, size_t errlen);
 
 // Build check on the Mac: applies the sandbox and tries what must and must not work.
 // Returns the process exit code.
-int box_selftest(const char* writable, const char* hidden_file, const char* outside_file);
+int box_selftest(const char* writable, const char* hidden_file, const char* outside_file, const char* home_file,
+                 const char* own);
 
 #endif

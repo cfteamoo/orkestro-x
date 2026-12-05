@@ -55,18 +55,19 @@ static void send_progress(int direction, UINT32 index, UINT32 count, uint64_t do
 
 static void send_error(const char* msg) { send_msg(13, msg, (uint32_t)strlen(msg)); }
 
-/** mkdir -p for the parent folders of path (path itself excluded). */
-static int make_parents(const char* path) {
+/** mkdir -p for the parent folders of path (path itself excluded). The folders above the
+    download folder exist and, in the sandbox, may answer "not permitted" instead of "exists":
+    every level is tried, and opening the file afterwards tells whether it worked. */
+static void make_parents(const char* path) {
   char buf[PATH_MAX];
   snprintf(buf, sizeof(buf), "%s", path);
   for (char* p = buf + 1; *p; p++) {
     if (*p == '/') {
       *p = 0;
-      if (mkdir(buf, 0755) != 0 && errno != EEXIST) return -1;
+      (void)mkdir(buf, 0755);
       *p = '/';
     }
   }
-  return 0;
 }
 
 // =====================================================================================

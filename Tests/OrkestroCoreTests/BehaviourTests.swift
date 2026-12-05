@@ -286,6 +286,56 @@ final class HelperSandboxTests: XCTestCase {
     }
 }
 
+/// Files copied on the Mac are copied into the clipboard folder for the sandboxed RDP helper.
+final class ClipboardStageTests: XCTestCase {
+    func testCopiesKeepNamesAndFilesFromAServerArePassedAsTheyAre() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent("orkx-stage-" + UUID().uuidString)
+        defer { try? fm.removeItem(at: base) }
+        let root = base.appendingPathComponent("clipboard")
+        let a = base.appendingPathComponent("a")
+        let b = base.appendingPathComponent("b")
+        try fm.createDirectory(at: a.appendingPathComponent("project/sub"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: b, withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("from-server"), withIntermediateDirectories: true)
+        try Data("one".utf8).write(to: a.appendingPathComponent("report.txt"))
+        try Data("two".utf8).write(to: b.appendingPathComponent("report.txt"))
+        try Data("deep".utf8).write(to: a.appendingPathComponent("project/sub/notes.txt"))
+        let sent = root.appendingPathComponent("from-server/setup.ps1")
+        try Data("script".utf8).write(to: sent)
+
+        let urls = [a.appendingPathComponent("report.txt"), b.appendingPathComponent("report.txt"),
+                    a.appendingPathComponent("project"), sent, base.appendingPathComponent("missing.txt")]
+        let r = ClipboardStage.stage(urls, in: root, id: "t")
+        let dir = try XCTUnwrap(r.dir)
+        XCTAssertEqual(dir.lastPathComponent, "out-t")
+        XCTAssertEqual(r.paths, [
+            dir.appendingPathComponent("0/report.txt").path,
+            dir.appendingPathComponent("1/report.txt").path,
+            dir.appendingPathComponent("2/project").path,
+            sent.path,
+        ])
+        XCTAssertEqual(try String(contentsOfFile: r.paths[0], encoding: .utf8), "one")
+        XCTAssertEqual(try String(contentsOfFile: r.paths[1], encoding: .utf8), "two")
+        XCTAssertEqual(try String(contentsOfFile: r.paths[2] + "/sub/notes.txt", encoding: .utf8), "deep")
+        // Every path the helper gets lies in the clipboard folder; the originals are untouched.
+        for p in r.paths { XCTAssertTrue(ClipboardStage.isInside(URL(fileURLWithPath: p), root), p) }
+        XCTAssertTrue(fm.fileExists(atPath: a.appendingPathComponent("report.txt").path))
+        XCTAssertFalse(fm.fileExists(atPath: dir.appendingPathComponent("4").path))
+    }
+
+    func testNothingToCopyMakesNoFolder() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("orkx-stage-" + UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let r = ClipboardStage.stage([root.appendingPathComponent("../nowhere/x.txt")], in: root, id: "t")
+        XCTAssertNil(r.dir)
+        XCTAssertEqual(r.paths, [])
+        XCTAssertFalse(ClipboardStage.isInside(URL(fileURLWithPath: root.path + "-other/x"), root))
+    }
+}
+
 /// A TCP relay to the test sshd that can stop passing bytes while keeping both connections
 /// open: to the client the server then looks as after a VPN went down — nothing is refused,
 /// nothing answers.

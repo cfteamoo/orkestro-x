@@ -95,27 +95,7 @@ static void add_home_subpath(Text* t, const char* home, const char* rel) {
   text_add(t, ")");
 }
 
-// The home folder as a regular expression (every character that is not a letter or a digit
-// is escaped).
-static void add_home_regex(Text* t, const char* home, const char* tail) {
-  char one[3] = {0, 0, 0};
-  text_add(t, " (regex #\"^");
-  for (const unsigned char* p = (const unsigned char*)home; *p; p++) {
-    int plain = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '/' || *p >= 0x80;
-    if (plain) {
-      one[0] = (char)*p;
-      one[1] = 0;
-    } else {
-      one[0] = '\\';
-      one[1] = (char)*p;
-    }
-    text_add(t, one);
-  }
-  text_add(t, tail);
-  text_add(t, "\")");
-}
-
-static char* build_profile(const char* writable, const char* hidden) {
+static char* build_profile(const char* writable, const char* hidden, const char* own) {
   Text t = {0};
   char home[PATH_MAX] = "";
   const char* h = getenv("HOME");
@@ -137,9 +117,9 @@ static char* build_profile(const char* writable, const char* hidden) {
   }
   text_add(&t, " (literal \"/dev/null\") (literal \"/dev/dtracehelper\"))\n");
 
-  // Reading: not the app's connections and key, not ~/Library (settings, keychains, browser and
-  // mail data), not the dot-folders of the home folder (~/.ssh and the like).
-  // The cloud folders Finder shows stay readable: files copied there can be pasted on a server.
+  // Reading: nothing of the user's. The home folders (the user's and everyone else's), other
+  // disks and network folders, the temporary folders and the system keychains are closed; what
+  // the app names in `hidden` is closed wherever it lies.
   text_add(&t, "(deny file-read*");
   if (hidden) {
     char line[PATH_MAX];
@@ -155,25 +135,33 @@ static char* build_profile(const char* writable, const char* hidden) {
       if (*p == '\n') p++;
     }
   }
-  if (home[0]) {
-    add_home_subpath(&t, home, "Library");
-    add_home_regex(&t, home, "/\\.[^/]+");
+  if (home[0]) add_subpath(&t, home);
+  char tmp[PATH_MAX] = "";
+  if (confstr(_CS_DARWIN_USER_TEMP_DIR, tmp, sizeof(tmp)) > 1) {
+    size_t n = strlen(tmp);
+    if (n > 1 && tmp[n - 1] == '/') tmp[n - 1] = 0;
+    add_subpath(&t, tmp);
   }
-  text_add(&t, " (subpath \"/private/var/db/sudo\"))\n");
+  text_add(&t, " (subpath \"/Users\") (subpath \"/Volumes\") (subpath \"/Network\") (subpath \"/net\")"
+               " (subpath \"/private/tmp\") (subpath \"/private/var/tmp\") (subpath \"/Library/Keychains\")"
+               " (subpath \"/private/var/db/sudo\"))\n");
+  // Open again: the clipboard folder (the app puts copies of the files copied on the Mac there,
+  // files from a server land there), the helper's own folder with its libraries, FreeRDP's
+  // folder, and two things system frameworks read at start.
+  text_add(&t, "(allow file-read*");
+  if (writable && writable[0]) add_subpath(&t, writable);
+  if (own && own[0]) add_subpath(&t, own);
+  if (cache[0]) add_subpath(&t, cache);
   if (home[0]) {
-    text_add(&t, "(allow file-read*");
-    add_home_subpath(&t, home, "Library/Mobile Documents");
-    add_home_subpath(&t, home, "Library/CloudStorage");
     add_home_subpath(&t, home, ".config/freerdp");
-    add_home_subpath(&t, home, ".Trash");
     add_home_subpath(&t, home, "Library/Audio");
-    // CoreFoundation reads this one at start.
     char cf[PATH_MAX];
     snprintf(cf, sizeof(cf), "%s/.CFUserTextEncoding", home);
     text_add(&t, " (literal ");
     text_add_quoted(&t, cf);
-    text_add(&t, "))\n");
+    text_add(&t, ")");
   }
+  text_add(&t, ")\n");
 
   // No other programs, no requests to other apps, no keychain.
   text_add(&t,
@@ -188,8 +176,8 @@ static char* build_profile(const char* writable, const char* hidden) {
   return t.s;
 }
 
-int box_apply(const char* writable, const char* hidden, char* err, size_t errlen) {
-  char* profile = build_profile(writable, hidden);
+int box_apply(const char* writable, const char* hidden, const char* own, char* err, size_t errlen) {
+  char* profile = build_profile(writable, hidden, own);
   if (!profile) {
     snprintf(err, errlen, "out of memory");
     return 0;
@@ -216,7 +204,8 @@ static int can_open(const char* path, const char* mode) {
   return f != NULL;
 }
 
-int box_selftest(const char* writable, const char* hidden_file, const char* outside_file) {
+int box_selftest(const char* writable, const char* hidden_file, const char* outside_file, const char* home_file,
+                 const char* own) {
   char err[512] = "";
   char hidden_dir[PATH_MAX];
   snprintf(hidden_dir, sizeof(hidden_dir), "%s", hidden_file);
@@ -225,7 +214,8 @@ int box_selftest(const char* writable, const char* hidden_file, const char* outs
 
   int bad = 0;
   bad += check("the hidden file is readable before the sandbox", can_open(hidden_file, "r"));
-  if (!box_apply(writable, hidden_dir, err, sizeof(err))) {
+  bad += check("a file in the home folder is readable before the sandbox", can_open(home_file, "r"));
+  if (!box_apply(writable, hidden_dir, own, err, sizeof(err))) {
     fprintf(stderr, "box selftest: sandbox not applied: %s\n", err);
     return 1;
   }
@@ -238,7 +228,14 @@ int box_selftest(const char* writable, const char* hidden_file, const char* outs
   bad += check("a hidden folder cannot be read", !can_open(hidden_file, "r"));
   bad += check("~/Library cannot be read", !can_open(prefs, "r"));
   bad += check("~/.ssh cannot be listed", access(ssh, R_OK) != 0);
-  bad += check("an ordinary file can be read", can_open("/etc/hosts", "r"));
+  bad += check("a file in the home folder cannot be read", !can_open(home_file, "r"));
+  bad += check("a system file can be read", can_open("/etc/hosts", "r"));
+  char staged[PATH_MAX];
+  snprintf(staged, sizeof(staged), "%s/staged", writable);
+  bad += check("a file put into the clipboard folder can be read", can_open(staged, "r"));
+  char self[PATH_MAX];
+  snprintf(self, sizeof(self), "%s/ork-rdp-helper", own);
+  bad += check("the helper's own folder can be read", can_open(self, "r"));
   bad += check("the clipboard folder can be written", can_open(inside, "w"));
   bad += check("nothing else can be written", !can_open(outside_file, "w"));
   pid_t child = fork();
@@ -255,15 +252,19 @@ int box_selftest(const char* writable, const char* hidden_file, const char* outs
 
 #else
 
-int box_apply(const char* writable, const char* hidden, char* err, size_t errlen) {
+int box_apply(const char* writable, const char* hidden, const char* own, char* err, size_t errlen) {
   (void)writable;
   (void)hidden;
+  (void)own;
   (void)err;
   (void)errlen;
   return 1;
 }
 
-int box_selftest(const char* writable, const char* hidden_file, const char* outside_file) {
+int box_selftest(const char* writable, const char* hidden_file, const char* outside_file, const char* home_file,
+                 const char* own) {
+  (void)home_file;
+  (void)own;
   (void)writable;
   (void)hidden_file;
   (void)outside_file;

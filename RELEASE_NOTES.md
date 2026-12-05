@@ -1,5 +1,22 @@
 # Orkestro X release notes
 
+## 0.45
+
+- **The RDP helper can no longer read your files.** In 0.44 it was shut off from the
+  connections, the key and `~/Library`, but could still read Documents, Downloads, the Desktop
+  and other disks — it needed that to paste files copied on the Mac. Now the app itself puts
+  copies of the files you copy in Finder into the temporary clipboard folder, and that folder
+  is the only place of yours the helper can read: the home folders, other disks, network
+  folders and the temporary folders are closed to it.
+  - Copy in Finder, paste on the server — as before. On the Mac's own disk the copy is made at
+    once and takes no room; it is removed when the clipboard holds something else.
+  - Files from another disk or a network folder are really copied first: a notice "Preparing
+    the copied files for the server…" is shown, paste when it is gone.
+  - A link inside a copied folder that points outside of it is not pasted.
+
+  The build checks the sandbox on the Mac. Pasting files and folders on a server this way is
+  not checked on a Mac yet.
+
 ## 0.44
 
 - **The RDP helper is isolated.** The helper is the separate program that talks to an RDP

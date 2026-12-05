@@ -16,10 +16,13 @@ ${CC:-clang} -O1 -g -Wall -Wno-deprecated-declarations -o build/test_clip test_c
 # The sandbox (macOS only), with the helper just built: what it must and must not be able to do.
 if [ "$(uname)" = "Darwin" ] && [ -x build/ork-rdp-helper ]; then
   BOX="$(mktemp -d)"
-  trap 'rm -rf "$BOX"' EXIT
+  INHOME="$HOME/orkestro-x-sandbox-test-$$.txt"
+  trap 'rm -rf "$BOX" "$INHOME"' EXIT
   mkdir -p "$BOX/clipboard" "$BOX/private"
   echo secret > "$BOX/private/key"
-  ./build/ork-rdp-helper --boxtest "$BOX/clipboard" "$BOX/private/key" "$BOX/outside"
+  echo staged > "$BOX/clipboard/staged"
+  echo mine > "$INHOME"
+  ./build/ork-rdp-helper --boxtest "$BOX/clipboard" "$BOX/private/key" "$BOX/outside" "$INHOME"
   [ ! -e "$BOX/outside" ]
   echo "sandbox test passed"
 fi

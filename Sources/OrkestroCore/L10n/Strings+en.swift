@@ -219,6 +219,7 @@ extension L {
         "files.notNeeded": "Not Needed",
         "files.pasteInFinder": "Files are on the clipboard — paste in Finder (⌘V) or on another server",
         "files.perSecond": "{0}/s",
+        "files.preparing": "Preparing the copied files for the server…",
         "files.progress": "{0} of {1}",
         "files.sent": "Sent to the server: {0}",
         "files.uploading": "Sending to the server: {0}",

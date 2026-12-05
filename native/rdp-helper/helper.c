@@ -1145,8 +1145,12 @@ int main(int argc, char** argv) {
   else dup2(STDERR_FILENO, STDOUT_FILENO);
 
   if (argc == 2 && strcmp(argv[1], "--selftest") == 0) return selftest(argv[0]);
-  // Build check of the sandbox: --boxtest <writable folder> <hidden file> <file outside>.
-  if (argc == 5 && strcmp(argv[1], "--boxtest") == 0) return box_selftest(argv[2], argv[3], argv[4]);
+  // The helper's own folder (its libraries are next to it).
+  static char own[PATH_MAX];
+  char exe[PATH_MAX];
+  if (realpath(argv[0], exe)) snprintf(own, sizeof(own), "%s", dirname(exe));
+  // Build check of the sandbox: --boxtest <writable folder> <hidden file> <file outside> <file in home>.
+  if (argc == 6 && strcmp(argv[1], "--boxtest") == 0) return box_selftest(argv[2], argv[3], argv[4], argv[5], own);
   setup_openssl(argv[0]);
 
   if (argc < 7) {
@@ -1170,7 +1174,7 @@ int main(int argc, char** argv) {
   const char* box = getenv("ORK_RDP_BOX");
   if (box && box[0]) {
     char why[512] = "";
-    if (!box_apply(box, getenv("ORK_RDP_HIDE"), why, sizeof(why))) {
+    if (!box_apply(box, getenv("ORK_RDP_HIDE"), own, why, sizeof(why))) {
       fprintf(stderr, "orkestro: sandbox not applied: %s\n", why);
       send_log("error: the RDP helper could not be isolated (sandbox)");
       return 1;
