@@ -373,6 +373,7 @@ typedef struct {
 static LocalEntry* g_loc = NULL;
 static FILEDESCRIPTORW* g_loc_fd = NULL;
 static UINT32 g_loc_n = 0, g_loc_cap = 0;
+static BOOL g_loc_cut = FALSE; // the list was cut at MAX_LOCAL entries
 static uint64_t g_up_total = 0, g_up_done = 0, g_up_reported = 0;
 
 static void clear_local_locked(void) {
@@ -385,11 +386,15 @@ static void clear_local_locked(void) {
   g_loc = NULL;
   g_loc_fd = NULL;
   g_loc_n = g_loc_cap = 0;
+  g_loc_cut = FALSE;
   g_up_total = g_up_done = g_up_reported = 0;
 }
 
 static BOOL add_entry_locked(const char* abs, const char* rel, BOOL dir, uint64_t size) {
-  if (g_loc_n >= MAX_LOCAL) return FALSE;
+  if (g_loc_n >= MAX_LOCAL) {
+    g_loc_cut = TRUE;
+    return FALSE;
+  }
   if (g_loc_n == g_loc_cap) {
     UINT32 cap = g_loc_cap ? g_loc_cap * 2 : 32;
     LocalEntry* l = (LocalEntry*)realloc(g_loc, cap * sizeof(LocalEntry));
@@ -459,7 +464,10 @@ BOOL cf_set_local_files(const char* lines, size_t len) {
     free(buf);
   }
   BOOL have = g_loc_n > 0;
+  BOOL cut = g_loc_cut;
   pthread_mutex_unlock(&g_lock);
+  // More than MAX_LOCAL files and folders: the server gets the first ones only, and the app says so.
+  if (cut) send_error("too-many-files");
   return have;
 }
 

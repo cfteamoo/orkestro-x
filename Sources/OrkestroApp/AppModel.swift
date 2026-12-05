@@ -384,7 +384,18 @@ final class AppModel {
             n.name = n.isFolder ? L.t("tree.newFolderName") : (n.host.isEmpty ? L.t("common.unnamed") : n.host)
         }
         if !n.isFolder && editingPasswordChanged {
-            n.password = editingPassword.isEmpty ? nil : try? store.encrypt(editingPassword)
+            if editingPassword.isEmpty {
+                n.password = nil
+            } else {
+                // Not encrypted = not saved: say so and keep the window open (it used to close
+                // as if all was well, with the connection left without a password).
+                do {
+                    n.password = try store.encrypt(editingPassword)
+                } catch {
+                    toast(L.t("toast.passwordNotSaved", message(error)), tone: .error, sticky: true)
+                    return
+                }
+            }
         }
         if let i = nodes.firstIndex(where: { $0.id == n.id }) {
             nodes[i] = n

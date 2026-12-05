@@ -647,15 +647,25 @@ struct SecuritySettings: View {
         }
     }
 
+    /// With backups on, a new one is made right after the key changes (how many are kept): the
+    /// earlier ones can't be opened any more.
+    private var backupKeepNow: Int? {
+        model.settings.bool("backupEnabled") ? model.settings.int("backupKeep") : nil
+    }
+
     private func turnOn() {
         guard newPassword == repeatPassword else { error = L.t("settings.mismatch"); return }
-        guard newPassword.count >= 4 else { error = L.t("settings.tooShort"); return }
+        guard newPassword.count >= VaultStore.minMasterPassword else {
+            error = L.t("settings.tooShort", VaultStore.minMasterPassword)
+            return
+        }
         do {
-            try model.store.enableMasterPassword(newPassword)
+            try model.store.enableMasterPassword(newPassword, backupKeep: backupKeepNow)
             model.settings = model.store.settings
             newPassword = ""
             repeatPassword = ""
             error = nil
+            reload()
         } catch { self.error = model.message(error) }
     }
 
@@ -666,8 +676,9 @@ struct SecuritySettings: View {
         a.addButton(withTitle: L.t("common.cancel"))
         guard a.runModal() == .alertFirstButtonReturn else { return }
         do {
-            try model.store.disableMasterPassword()
+            try model.store.disableMasterPassword(backupKeep: backupKeepNow)
             model.settings = model.store.settings
+            reload()
         } catch { model.toast(model.message(error), tone: .error) }
     }
 

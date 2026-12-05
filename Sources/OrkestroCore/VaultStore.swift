@@ -154,6 +154,15 @@ public final class VaultStore {
 
     public func lock() { if file?.kdf != nil { key = nil } }
 
+    /// Is this the master password? (Asked again before an export of passwords.)
+    public func isMasterPassword(_ password: String) -> Bool {
+        guard let f = file, let kdf = f.kdf, let k = try? VaultCrypto.deriveKey(password: password, params: kdf) else { return false }
+        return VaultCrypto.checkKey(f.sentinel, key: k)
+    }
+
+    /// Shortest master password accepted.
+    public static let minMasterPassword = 4
+
     private func requireUnlocked() throws {
         guard file != nil else { throw VaultError.notOpen }
         guard key != nil else { throw VaultError.locked }
@@ -201,7 +210,9 @@ public final class VaultStore {
     // MARK: Master password
 
     /// New key from the password, every secret re-encrypted, key file deleted.
-    public func enableMasterPassword(_ password: String) throws {
+    /// `backupKeep`: make a backup right away (keeping that many): the backups made before can no
+    /// longer be opened — they need the key that is replaced here.
+    public func enableMasterPassword(_ password: String, backupKeep: Int? = nil) throws {
         try requireUnlocked()
         let kdf = VaultCrypto.KdfParams.new()
         let newKey = try VaultCrypto.deriveKey(password: password, params: kdf)
@@ -210,10 +221,11 @@ public final class VaultStore {
         file!.settings.masterPassword = true
         try write()
         try? FileManager.default.removeItem(at: paths.keyFile)
+        if let keep = backupKeep { _ = try? backup(label: "auto", keep: keep) }
     }
 
-    /// Random key in the key file, every secret re-encrypted.
-    public func disableMasterPassword() throws {
+    /// Random key in the key file, every secret re-encrypted. `backupKeep`: as above.
+    public func disableMasterPassword(backupKeep: Int? = nil) throws {
         try requireUnlocked()
         let newKey = VaultCrypto.newKey()
         try writeAtomic(Data(newKey.base64EncodedString().utf8), to: paths.keyFile, permissions: 0o600)
@@ -221,6 +233,7 @@ public final class VaultStore {
         file!.kdf = nil
         file!.settings.masterPassword = false
         try write()
+        if let keep = backupKeep { _ = try? backup(label: "auto", keep: keep) }
     }
 
     private func rekey(_ newKey: Data) throws {

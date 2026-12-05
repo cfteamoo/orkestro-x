@@ -57,11 +57,15 @@ final class SshSession: NSObject, TerminalViewDelegate {
             try c.connect(host: n.host, port: n.port, timeout: timeout, password: creds.password)
             return c.hostKey
         }
+        let on = n.onOff("hostKeyCheck") ?? AppModel.shared.settings.bool("sshHostKeyCheck")
         if let key {
             let entry = TrustEntry(kind: .ssh, host: n.host, port: n.port, fingerprint: key.fingerprint, keyType: key.type,
                                    savedAt: ISO8601DateFormatter().string(from: Date()))
-            let on = n.onOff("hostKeyCheck") ?? AppModel.shared.settings.bool("sshHostKeyCheck")
             guard await Sessions.shared.checkTrust(entry, enabled: on, session: state.id) else { throw SshError.hostKeyRejected }
+        } else if on {
+            // The check is on and the server's key could not be read: there is nothing to check,
+            // so no connection (it used to go on unchecked).
+            throw SshError.hostKeyRejected
         }
         let (cols, rows) = (self.cols, self.rows)
         let sh = SshShell(conn: c)

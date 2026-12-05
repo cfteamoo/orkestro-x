@@ -115,7 +115,16 @@ public struct HostKey: Equatable, Sendable {
 /// One SSH connection (libssh2). All libssh2 calls run on its own serial queue.
 public final class SshConnection: @unchecked Sendable {
     public let queue: DispatchQueue
-    private(set) var fd: Int32 = -1
+    /// The socket. abort() runs on another thread than the connection's queue, so the descriptor
+    /// is read and changed under a lock: abort() must never shut down a descriptor that
+    /// closeNow() has closed meanwhile (the number may already belong to another connection).
+    private let fdLock = NSLock()
+    private var socketFd: Int32 = -1
+    var fd: Int32 {
+        fdLock.lock()
+        defer { fdLock.unlock() }
+        return socketFd
+    }
     private(set) var session: OpaquePointer?
     private var kbd: Unmanaged<KbdBox>?
     public private(set) var hostKey: HostKey?
@@ -131,7 +140,10 @@ public final class SshConnection: @unchecked Sendable {
 
     /// TCP + SSH handshake; then `verify` decides on the host key (false = reject).
     public func connect(host: String, port: Int, timeout: TimeInterval, password: String) throws {
-        fd = try tcpConnect(host: host, port: port, timeout: timeout)
+        let s = try tcpConnect(host: host, port: port, timeout: timeout)
+        fdLock.lock()
+        socketFd = s
+        fdLock.unlock()
         kbd = Unmanaged.passRetained(KbdBox(password))
         session = libssh2_session_init_ex(nil, nil, nil, kbd!.toOpaque())
         guard let session else { throw SshError.handshake("init") }
@@ -152,7 +164,9 @@ public final class SshConnection: @unchecked Sendable {
 
     /// Unblock a call that waits on the network (from another thread); the connection is dead after it.
     public func abort() {
-        if fd >= 0 { shutdown(fd, Int32(SHUT_RDWR)) }
+        fdLock.lock()
+        if socketFd >= 0 { shutdown(socketFd, Int32(SHUT_RDWR)) }
+        fdLock.unlock()
     }
 
     static func readHostKey(_ session: OpaquePointer) -> HostKey? {
@@ -201,7 +215,11 @@ public final class SshConnection: @unchecked Sendable {
             libssh2_session_free(session)
             self.session = nil
         }
-        if fd >= 0 { close(fd); fd = -1 }
+        fdLock.lock()
+        let s = socketFd
+        socketFd = -1
+        fdLock.unlock()
+        if s >= 0 { close(s) }
         kbd?.release()
         kbd = nil
     }
@@ -214,7 +232,14 @@ public final class SshShell: @unchecked Sendable {
     private let lock = NSLock()
     private var outbox: [Data] = []
     private var pendingSize: (Int, Int)?
+    /// Set by run() on the connection's queue and by stop() on another thread: under `lock`.
     private var running = false
+    private var stopRequested = false
+    private var isRunning: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return running
+    }
 
     public var onData: (@Sendable (Data) -> Void)?
     public var onClose: (@Sendable (String?) -> Void)?
@@ -252,11 +277,14 @@ public final class SshShell: @unchecked Sendable {
     public func run() {
         guard let session = conn.session, let channel else { return }
         libssh2_session_set_blocking(session, 0)
-        running = true
+        // stop() before the loop has started still stops it.
+        lock.lock()
+        running = !stopRequested
+        lock.unlock()
         var buf = [CChar](repeating: 0, count: 32768)
         var lastKeepalive = Date()
         var closeReason: String?
-        loop: while running {
+        loop: while isRunning {
             var p = pollfd(fd: conn.fd, events: Int16(POLLIN), revents: 0)
             _ = poll(&p, 1, 30)
             // Read everything available.
@@ -287,7 +315,7 @@ public final class SshShell: @unchecked Sendable {
             for d in out {
                 var offset = 0
                 let bytes = [UInt8](d)
-                while offset < bytes.count && running {
+                while offset < bytes.count && isRunning {
                     let n = bytes.withUnsafeBufferPointer { ptr -> Int in
                         ptr.baseAddress!.advanced(by: offset).withMemoryRebound(to: CChar.self, capacity: bytes.count - offset) {
                             libssh2_channel_write_ex(channel, 0, $0, bytes.count - offset)
@@ -302,13 +330,20 @@ public final class SshShell: @unchecked Sendable {
                 lastKeepalive = Date()
             }
         }
+        lock.lock()
         let wasRunning = running
         running = false
+        lock.unlock()
         libssh2_session_set_blocking(session, 1)
         libssh2_channel_free(channel)
         self.channel = nil
         if wasRunning { onClose?(closeReason) }
     }
 
-    public func stop() { running = false }
+    public func stop() {
+        lock.lock()
+        stopRequested = true
+        running = false
+        lock.unlock()
+    }
 }

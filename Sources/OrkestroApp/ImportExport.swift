@@ -100,6 +100,9 @@ final class ImportExport {
     // MARK: export
 
     func export(format: Format, folderIds: [String]?) {
+        // With a master password, an export of passwords asks for it again: the app may have
+        // been left open.
+        guard confirmMasterPassword() else { return }
         guard let ids = folderIds, let first = ids.first, let folder = model.node(first) else {
             model.exportFlow = ExportFlow(format: format, folderIds: nil, name: "Orkestro X")
             return
@@ -140,10 +143,31 @@ final class ImportExport {
             try Data(text.utf8).write(to: url, options: .atomic)
             let saved = format == .share ? L.t("rdm.savedShare", count)
                 : rdmPasswords ? L.t("rdm.saved", count) : L.t("rdm.savedNoPasswords")
-            notice(L.t("rdm.exportDone"), [saved], style: .informational)
+            var lines = [saved]
+            // An .rdm has no FTP/SFTP connections: say how many were left out.
+            let skipped = format == .rdm ? Rdm.exportSkipped(nodes, folders: sel) : 0
+            if skipped > 0 { lines.append(L.t("rdm.ftpSkipped", skipped)) }
+            notice(L.t("rdm.exportDone"), lines, style: skipped > 0 ? .warning : .informational)
         } catch {
             notice(L.t("rdm.exportFailed"), [model.message(error)], style: .critical)
         }
+    }
+
+    /// True without a master password, or when it was typed right.
+    private func confirmMasterPassword() -> Bool {
+        guard model.store.hasMasterPassword else { return true }
+        let a = NSAlert()
+        a.messageText = L.t("rdm.masterTitle")
+        a.informativeText = L.t("rdm.masterText")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        a.accessoryView = field
+        a.addButton(withTitle: L.t("common.ok"))
+        a.addButton(withTitle: L.t("common.cancel"))
+        a.window.initialFirstResponder = field
+        guard a.runModal() == .alertFirstButtonReturn else { return false }
+        if model.store.isMasterPassword(field.stringValue) { return true }
+        notice(L.t("rdm.exportFailed"), [L.t("vault.wrongMaster")], style: .warning)
+        return false
     }
 
     private func notice(_ title: String, _ lines: [String], style: NSAlert.Style) {
@@ -295,6 +319,12 @@ struct ImportSheet: View {
         }
     }
 
+    /// "DC01 (10.0.0.5), web (web.example.test) and 3 more".
+    private func updateNames(_ nodes: [Node]) -> String {
+        let shown = nodes.prefix(8).map { $0.host.isEmpty ? $0.name : "\($0.name) (\($0.host))" }.joined(separator: ", ")
+        return nodes.count > 8 ? shown + " " + L.t("rdm.andMore", nodes.count - 8) : shown
+    }
+
     private func chooseStep(_ file: ImportFile) -> some View {
         let c = file.counts
         return VStack(alignment: .leading, spacing: 12) {
@@ -315,6 +345,17 @@ struct ImportSheet: View {
                     if !all { FolderChecklist(items: items(file), checked: $checked) }
                 }
                 .padding(6)
+            }
+            // Connections already in the tree that the file would change (same name and address
+            // in the same folder): shown before anything is imported.
+            let updates = Rdm.updates(all ? file : file.selecting(checked), in: model.nodes, target: target)
+            if !updates.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L.t("rdm.willUpdate", updates.count)).font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(updateNames(updates)).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             HStack {
                 Spacer()

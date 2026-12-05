@@ -111,6 +111,8 @@ public struct ImportResult: Sendable {
     public var ftp = 0
     /// Existing connections updated.
     public var updated = 0
+    /// Their ids.
+    public var updatedIds: [String] = []
     public var passwordsImported = 0
     /// Passwords that could not be decoded.
     public var passwordsFailed = 0
@@ -246,6 +248,22 @@ public enum Rdm {
     /// domain, password, port), everything else of it is kept.
     public static func build(_ file: ImportFile, into existing: [Node], target: String?,
                              encrypt: (String) throws -> Secret) throws -> ImportResult {
+        try build(file, into: existing, target: target, preview: false, encrypt: encrypt)
+    }
+
+    /// The existing connections an import would change (same kind, name and address in the same
+    /// folder): the username, port, password and settings of each would come from the file.
+    /// For showing them before the import.
+    public static func updates(_ file: ImportFile, in existing: [Node], target: String?) -> [Node] {
+        let noSecret: (String) throws -> Secret = { _ in Secret(ct: "", iv: "", tag: "") }
+        guard let r = try? build(file, into: existing, target: target, preview: true, encrypt: noSecret) else { return [] }
+        let ids = Set(r.updatedIds)
+        return existing.filter { ids.contains($0.id) }
+    }
+
+    /// `preview`: only find out what would happen (no password is decoded or encrypted).
+    static func build(_ file: ImportFile, into existing: [Node], target: String?, preview: Bool,
+                      encrypt: (String) throws -> Secret) throws -> ImportResult {
         var res = ImportResult(nodes: existing)
         func same(_ a: String, _ b: String) -> Bool {
             a.trimmingCharacters(in: .whitespaces).lowercased() == b.trimmingCharacters(in: .whitespaces).lowercased()
@@ -265,7 +283,7 @@ public enum Rdm {
             return parent
         }
         func password(_ e: ImportedEntry) throws -> Secret? {
-            if e.kind == .folder { return nil }
+            if e.kind == .folder || preview { return nil }
             if let p = e.plainPassword {
                 res.passwordsImported += 1
                 return try encrypt(p)
@@ -304,6 +322,7 @@ public enum Rdm {
                 if !e.raw.isEmpty { n.raw["foreign"] = foreign(n.raw["foreign"], rdm: e.raw) }
                 res.nodes[i] = n
                 res.updated += 1
+                res.updatedIds.append(n.id)
                 continue
             }
             var n = Node(kind: e.kind, name: e.name, parentId: parent, order: Tree.nextOrder(res.nodes, parentId: parent))
@@ -474,6 +493,15 @@ public enum Rdm {
         XmlTree.element("Version", .string("2"), indent: 1, into: &out)
         out += "</RDMExport>\n"
         return (out, written)
+    }
+
+    /// FTP/SFTP connections an export of the tree (or of these folders) leaves out.
+    public static func exportSkipped(_ nodes: [Node], folders: Set<String>?) -> Int {
+        nodes.filter { n in
+            guard n.kind == .ftp else { return false }
+            guard let sel = folders else { return true }
+            return n.parentId.map(sel.contains) ?? false
+        }.count
     }
 
     /// For a connection: the parent folders' path; for a folder: including itself. Exporting part

@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.41** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.42** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -35,16 +35,20 @@ and the owner has checked it.
 - 0.3 – 0.9: menus, tree, Home, the dark icon, the system sidebar, the Properties layout, tabs,
   notifications, server-to-server file copy, Dock progress, the compact toolbar, the open
   connection's icon, "Session ended" (RDP / files), the app icon, the VPN dot.
-- 0.39 and 0.40: every item of both builds (5 Dec 2026).
-- **0.41 is not checked yet.** Its changes to windows (the question sheets shown in turn, the
-  notice that stays, the export window, the backups list) and the FTPS key pinning with the
-  system libcurl of macOS are "not checked on a Mac" until the owner confirms them.
+- 0.39, 0.40 and 0.41: every item of the builds (5 Dec 2026). Not covered by that check of
+  0.41: FTPS with the certificate check on (key pinning with the system libcurl of macOS) and
+  the notice that stays after a failed save.
+- **0.42 is not checked yet.** "Not checked on a Mac": the list of connections an import will
+  change, the master password question before an export, the notice about more than 4096
+  copied files, the FTPS certificate read without a login (system libcurl of macOS).
 
 ## Put off (the owner's decisions)
 
 - Server checks (SSH key, FTPS and RDP certificates) stay off by default.
 - Later: rewriting the commit history (real names in old commits); locking with the master
   password (manual, on sleep), changing it; Developer ID signature and notarization; a licence;
-  a sandbox for the RDP helper; FreeRDP built from pinned sources; the key in the Keychain.
+  a sandbox for the RDP helper; limits on the SSH output and RDP frame queues; FreeRDP built from pinned sources; the key in the Keychain.
 - Not taken: quarantine for downloaded files, the SSH loop's polling, a clipboard per RDP
-  session, the terminal's clipboard write (OSC 52) as a setting, uploads through a temporary name.
+  session, the terminal's clipboard write (OSC 52) as a setting, uploads through a temporary
+  name, TLS only when NLA is off (old servers), binding each encrypted password to its
+  connection (changes the file format).

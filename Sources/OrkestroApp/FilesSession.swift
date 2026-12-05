@@ -66,7 +66,8 @@ final class FilesSession {
                 let b = try await SftpBackend.connect(
                     .init(host: host, port: port, user: creds.user, password: creds.password, startDir: startDir, timeout: timeout)
                 ) { key in
-                    guard let key else { return true }
+                    // The check is on and the key could not be read: no connection.
+                    guard let key else { return !check }
                     let entry = TrustEntry(kind: .ssh, host: host, port: port, fingerprint: key.fingerprint, keyType: key.type,
                                            savedAt: ISO8601DateFormatter().string(from: Date()))
                     return await Sessions.shared.checkTrust(entry, enabled: check, session: sid)

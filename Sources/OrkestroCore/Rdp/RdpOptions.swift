@@ -109,10 +109,14 @@ public enum RdpConfig {
     /// The helper's options (ORK_RDP_OPTS).
     public static func helperOptions(gfx: String, perf: [PerfKey: Bool], geometry: RdpGeometry?, display: RdpDisplay?,
                                      retry: Bool) -> String {
-        var parts = ["gfx=\(gfx)"] + PerfKey.allCases.map { "\($0.rawValue)=\(perf[$0] == true ? 1 : 0)" }
+        // gfx and sound come from the connections file as text: only the known values go into the
+        // option string (anything else could add options of its own, or make the string too
+        // long for the helper).
+        let mode = GfxMode(rawValue: gfx)?.rawValue ?? GfxMode.auto.rawValue
+        var parts = ["gfx=\(mode)"] + PerfKey.allCases.map { "\($0.rawValue)=\(perf[$0] == true ? 1 : 0)" }
         if let g = geometry, g.desktopScale > 100 { parts += ["dsf=\(g.desktopScale)", "devsf=\(g.deviceScale)"] }
         if let d = display {
-            parts += ["bpp=\(d.colorDepth)", "clip=\(d.clipboard ? 1 : 0)", "snd=\(d.sound)", "nla=\(d.nla ? 1 : 0)"]
+            parts += ["bpp=\(d.colorDepth)", "clip=\(d.clipboard ? 1 : 0)", "snd=\(RdpSound(rawValue: d.sound)?.rawValue ?? RdpSound.local.rawValue)", "nla=\(d.nla ? 1 : 0)"]
             if d.console { parts.append("console=1") }
             if d.certCheck { parts.append("cert=1") }
         }

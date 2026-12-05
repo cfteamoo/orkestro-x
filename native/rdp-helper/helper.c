@@ -107,9 +107,12 @@ typedef struct {
 
 static Options g_opt = {"auto", 1, 1, 1, 1, 1, 1, 100, 100, 32, 1, "local", 1, 0, 0, 0};
 
-static void parse_options(const char* s) {
-  if (!s) return;
+// Returns 0 for a string that doesn't fit: cut short, it would lose the options at its end
+// (the certificate check is the last one), so the helper refuses to start with it.
+static int parse_options(const char* s) {
+  if (!s) return 1;
   char buf[512];
+  if (strlen(s) >= sizeof(buf)) return 0;
   snprintf(buf, sizeof(buf), "%s", s);
   for (char* tok = strtok(buf, ";"); tok; tok = strtok(NULL, ";")) {
     char* eq = strchr(tok, '=');
@@ -137,6 +140,7 @@ static void parse_options(const char* s) {
     else if (!strcmp(k, "cert")) g_opt.cert = on;
     else if (!strcmp(k, "retry")) g_opt.retry = on;
   }
+  return 1;
 }
 
 // ---- output to the parent (binary, length-prefixed) ----
@@ -1153,7 +1157,10 @@ int main(int argc, char** argv) {
   g_width = atoi(argv[5]);
   g_height = atoi(argv[6]);
   g_pw = getenv("ORK_RDP_PW");
-  parse_options(getenv("ORK_RDP_OPTS"));
+  if (!parse_options(getenv("ORK_RDP_OPTS"))) {
+    send_log("error: the connection options are too long");
+    return 2;
+  }
   g_want_dsf = g_sent_dsf = (UINT32)g_opt.dsf;
   g_want_devsf = (UINT32)g_opt.devsf;
 

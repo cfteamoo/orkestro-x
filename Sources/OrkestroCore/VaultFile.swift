@@ -85,6 +85,14 @@ extension VaultFile {
         }
         // 1.19–1.20 had "⌘ → Control" for SSH (removed in 1.21).
         s.raw["sshCmdKey"] = nil
+        // 0.42: uploading over a file of the same name asks first (it used to replace silently).
+        // A file keeps every setting, changed by the user or not, so the old default can't be
+        // told from a choice: every file saved before this change gets "ask" once. A choice
+        // made after that stays.
+        if (saved["defaultsVersion"]?.intValue ?? 0) < 1 {
+            if saved["filesConflict"]?.stringValue == "replace" { s.set("filesConflict", "ask") }
+            s.set("defaultsVersion", 1)
+        }
         // Toolbars saved before the current version get the new buttons appended once.
         let savedVersion = saved["toolbarVersion"]?.intValue ?? 1
         if let savedToolbar = saved["toolbar"]?.arrayValue?.compactMap({ $0.stringValue }),

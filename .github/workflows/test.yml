@@ -52,9 +52,13 @@ jobs:
           allow_anon_ssl=NO
           force_local_logins_ssl=NO
           force_local_data_ssl=NO
-          require_ssl_reuse=YES'
-          printf '%s\nlisten=YES\nlisten_port=2121\npasv_min_port=30000\npasv_max_port=30019\n' "$common" | sed 's/^ *//' > /etc/vsftpd-plain.conf
-          printf '%s\nlisten=YES\nlisten_port=9990\nimplicit_ssl=YES\npasv_min_port=30020\npasv_max_port=30039\n' "$common" | sed 's/^ *//' > /etc/vsftpd-implicit.conf
+          require_ssl_reuse=YES
+          xferlog_enable=YES
+          xferlog_std_format=NO
+          log_ftp_protocol=YES'
+          # Every FTP command goes into the server's log: a test reads there what a connection sent.
+          printf '%s\nlisten=YES\nlisten_port=2121\npasv_min_port=30000\npasv_max_port=30019\nvsftpd_log_file=/var/log/vsftpd-plain.log\n' "$common" | sed 's/^ *//' > /etc/vsftpd-plain.conf
+          printf '%s\nlisten=YES\nlisten_port=9990\nimplicit_ssl=YES\npasv_min_port=30020\npasv_max_port=30039\nvsftpd_log_file=/var/log/vsftpd-implicit.log\n' "$common" | sed 's/^ *//' > /etc/vsftpd-implicit.conf
           /usr/sbin/vsftpd /etc/vsftpd-plain.conf
           /usr/sbin/vsftpd /etc/vsftpd-implicit.conf
           sleep 1
@@ -63,4 +67,5 @@ jobs:
           ORKX_SSH_PORT: "2222"
           ORKX_FTP_PORT: "2121"
           ORKX_FTPS_PORT: "9990"
+          ORKX_FTP_LOGS: "/var/log/vsftpd-plain.log:/var/log/vsftpd-implicit.log"
         run: swift test --parallel

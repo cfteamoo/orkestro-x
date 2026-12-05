@@ -1,5 +1,39 @@
 # Orkestro X release notes
 
+## 0.42
+
+More from the code review.
+
+- **Uploading a file over one with the same name asks first** (Replace / Skip). It used to
+  replace silently. Every connections file saved before this version gets "Ask" once, whatever
+  it held; Settings → Files → "A file with the same name" changes it back, and that choice stays.
+- **Import:** before anything is imported, the window lists the connections already in the tree
+  that the file will change (same name and address in the same folder) — their username, port,
+  password and settings come from the file.
+- **Export to .rdm** says how many FTP/SFTP connections were left out (RDM has its own format
+  for them).
+- **With a master password, an export asks for it again** (.rdm and .orkestro-share): the app
+  may have been left open.
+- **Master password:** "At least 4 characters" instead of "Password is too short". With backups
+  on, a new backup is made right after the master password is turned on or off — the earlier
+  ones need the old key and can't be restored.
+- **A password that could not be encrypted is not lost silently:** the connection's window stays
+  open and says why. The same for a remembered server key or certificate that could not be saved.
+- **Downloading a folder** no longer goes into links to folders inside it: a link leading back up
+  made the download go round until the path was too long. A link you pick yourself is still
+  downloaded as a folder.
+- **RDP clipboard:** copying more than 4096 files and folders at once says that only the first
+  4096 will be pasted on the server (before, the rest was dropped silently).
+- **FTPS with the certificate check on:** the certificate is read from the TLS handshake alone.
+  The connection no longer starts with a login attempt as "anonymous" (a failed login in the
+  server's log each time).
+- **SSH and SFTP with the key check on:** if the server's key can't be read, there is no
+  connection (it used to go on unchecked).
+- **RDP:** the graphics mode and sound setting reach the helper only as one of their known
+  values; the helper refuses a list of options too long to read whole.
+- **SSH:** the socket and the terminal loop's stop flag are shared between threads safely
+  (closing a tab at the wrong moment could act on a socket that was already closed).
+
 ## 0.41
 
 Security and reliability fixes after a review of the code. Nothing in everyday use looks different

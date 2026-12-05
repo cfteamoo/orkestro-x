@@ -319,13 +319,35 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
         return FtpBackend(opts: opts, browse: conn, entry: entry, certificate: cert ?? found)
     }
 
+    /// The server's certificate from a TLS handshake alone, on a throwaway connection: a key no
+    /// server has is "pinned", so curl ends the connection as soon as the certificate has arrived
+    /// — before any FTP login. (The probe used to log in as "anonymous": a failed login in the
+    /// server's log at every connection, which a server guarding against password guessing may
+    /// answer by blocking the address.)
+    static func probeCertificate(_ opts: Options) throws -> TlsCertificate {
+        let c = CurlConn()
+        var probe = opts
+        // Never sent when the handshake stops as meant; not ours in any case.
+        probe.user = "anonymous"
+        probe.password = "guest"
+        probe.pinnedKey = Data(repeating: 0, count: 32).base64EncodedString()
+        c.reset(probe, url: rootURL(probe))
+        c.set(CURLOPT_NOBODY, 1)
+        let rc = c.perform()
+        if let cert = c.certificate { return cert }
+        if rc != CURLE_SSL_PINNEDPUBKEYNOTMATCH { throw rc == CURLE_OK ? FtpError.tls("") : mapConnect(rc, c) }
+        // This TLS library keeps no certificate of a handshake it refused: the older way.
+        return try probeWithLogin(opts)
+    }
+
     /// TLS handshake without our password: anonymous login on a throwaway connection, whatever
     /// its outcome; only the certificate is kept.
-    static func probeCertificate(_ opts: Options) throws -> TlsCertificate {
+    static func probeWithLogin(_ opts: Options) throws -> TlsCertificate {
         let c = CurlConn()
         var probe = opts
         probe.user = "anonymous"
         probe.password = "guest"
+        probe.pinnedKey = nil
         c.reset(probe, url: rootURL(probe))
         c.set(CURLOPT_NOBODY, 1)
         let rc = c.perform()

@@ -245,7 +245,11 @@ struct RememberedRow: View {
             EditorRow(label: L.t("conn.remembered", Self.date(e.savedAt)), hint: e.fingerprint, end: true) {
                 Button(L.t("conn.forget")) {
                     let rest = model.store.trust().filter { !($0.kind == kind && $0.host.lowercased() == host.lowercased() && $0.port == port) }
-                    try? model.store.save(trust: rest)
+                    do {
+                        try model.store.save(trust: rest)
+                    } catch {
+                        model.toast(L.t("trust.notSaved", model.message(error)), tone: .error, sticky: true)
+                    }
                     tick += 1
                 }
             }

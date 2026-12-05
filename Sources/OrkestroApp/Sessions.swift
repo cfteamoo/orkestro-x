@@ -304,7 +304,14 @@ final class Sessions {
         case .remember:
             var all = model.store.trust().filter { !($0.kind == entry.kind && $0.host == entry.host && $0.port == entry.port) }
             all.append(entry)
-            try? model.store.save(trust: all)
+            // Connected either way; if the choice could not be written, the user is told that the
+            // question will come again.
+            do {
+                try model.store.save(trust: all)
+            } catch {
+                acceptedOnce.insert(entry.fingerprint + entry.host)
+                model.toast(L.t("trust.notSaved", model.message(error)), tone: .error, sticky: true)
+            }
             return true
         }
     }

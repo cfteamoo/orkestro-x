@@ -268,6 +268,10 @@ public final class FilesEngine: @unchecked Sendable {
                             throw FilesError.local(error.localizedDescription)
                         }
                         for c in try b.list(remote) {
+                            // A link to a folder inside the folder is not followed: it can lead
+                            // back up, and the download would go round and round until the
+                            // path is too long. (A link picked by the user itself is followed.)
+                            if c.kind == .link && c.isDirLike { continue }
                             try walk(RemotePath.join(remote, c.name), localPath.appendingPathComponent(RemoteFiles.safeLocalName(c.name)), c)
                         }
                     } else {

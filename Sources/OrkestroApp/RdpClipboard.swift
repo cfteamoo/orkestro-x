@@ -320,6 +320,11 @@ final class RdpClipboard {
     }
 
     func filesFailed(_ code: String, in s: RdpSession) {
+        // Not a failed transfer: the Mac's copied set was too big, the server has its start only.
+        if code == "too-many-files" {
+            AppModel.shared.toast(L.t("files.errors.too-many-files"), tone: .error)
+            return
+        }
         let key = "files.errors.\(code)"
         let text = L.t(key) == key ? code : L.t(key)
         show(Card(id: s.state.id, kind: .error, label: offers[s.state.id]?.label ?? "", detail: text), image: code.hasPrefix("image-"))
