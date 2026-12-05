@@ -215,9 +215,13 @@ final class Sessions {
         tasks[id] = nil
         // A question this tab was waiting on (password, server identity) goes with it.
         AppModel.shared.dropAsks(session: id)
+        let start = Date()
         ssh[id]?.close()
         files[id]?.close()
         rdp[id]?.close()
+        // Closing must not hold the window: if it ever does, the log says where.
+        let took = Date().timeIntervalSince(start)
+        if took > 0.5 { Log.shared.warn("session \(id.prefix(8)): closing took \(String(format: "%.1f", took)) s") }
     }
 
     func close(_ id: String) {

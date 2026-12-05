@@ -274,6 +274,18 @@ final class LiveBehaviourTests: XCTestCase {
     }
 }
 
+final class HelperSandboxTests: XCTestCase {
+    func testFoldersHiddenFromTheRdpHelper() {
+        let home = URL(fileURLWithPath: "/Users/testuser")
+        XCTAssertEqual(VaultPaths.privateFolders(home: home), [
+            "/Users/testuser/Documents/Orkestro X",
+            "/Users/testuser/Library/Application Support/Orkestro X",
+            "/Users/testuser/Documents/Orkestro",
+            "/Users/testuser/Library/Application Support/Orkestro",
+        ])
+    }
+}
+
 /// A TCP relay to the test sshd that can stop passing bytes while keeping both connections
 /// open: to the client the server then looks as after a VPN went down — nothing is refused,
 /// nothing answers.

@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.43** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.44** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -45,6 +45,13 @@ and the owner has checked it.
   server of the tab on screen (`RdpClipboard.offerToActive`, told by `MainView` on a tab
   change) — a paste right after switching tabs must find it; the helper's file list with long
   names. The SSH loop sleeping in poll() with a wake pipe is covered by a test against sshd.
+- **0.44 is not checked yet.** The RDP helper's sandbox (`native/rdp-helper/box.c`, applied in
+  `main` before the connection; folders from `VaultPaths.privateFolders` and
+  `RdpClipboard.tempRoot`): the build runs `--boxtest` on the Mac, but a whole RDP session in
+  the sandbox (sound, NLA, clipboard files both ways) is "not checked on a Mac". The freeze
+  after sleep was not reproduced on Linux (the tests with a relay that stops answering pass
+  with the old code too); closing is now off the window's thread, and the log has sleep, wake
+  and slow closes to tell what happens if it comes back.
 
 ## Put off (the owner's decisions)
 

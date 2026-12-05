@@ -115,7 +115,13 @@ final class SshSession: NSObject, TerminalViewDelegate {
 
     func close() {
         shell?.stop()
-        if let c = conn { c.queue.async { c.closeNow() } }
+        // The goodbye to the server waits a second at most (it may be gone with its VPN).
+        if let c = conn {
+            c.queue.async {
+                c.setTimeout(1)
+                c.closeNow()
+            }
+        }
         shell = nil
         conn = nil
     }

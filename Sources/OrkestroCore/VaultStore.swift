@@ -39,6 +39,14 @@ public struct VaultPaths: Sendable {
             documents: home.appendingPathComponent("Documents/Orkestro"),
             support: home.appendingPathComponent("Library/Application Support/Orkestro"))
     }
+
+    /// The folders with connections, backups and keys of Orkestro X and Orkestro: what the RDP
+    /// helper's sandbox hides from it.
+    public static func privateFolders(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [String] {
+        [standard(home: home), orkestro(home: home)].flatMap {
+            [$0.vault.deletingLastPathComponent().path, $0.keyFile.deletingLastPathComponent().path]
+        }
+    }
 }
 
 public enum VaultStatus: Equatable, Sendable { case locked, unlocked }

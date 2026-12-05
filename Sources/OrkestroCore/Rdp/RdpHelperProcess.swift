@@ -19,9 +19,13 @@ public final class RdpHelperProcess: @unchecked Sendable {
         public var height: Int
         /// ORK_RDP_OPTS.
         public var options: String
+        /// The helper's sandbox (macOS): the one folder it may write to, and the folders it may
+        /// not read (the connections, the key). nil: no sandbox.
+        public var writable: String?
+        public var hidden: [String]
 
         public init(executable: URL, host: String, port: Int, user: String, domain: String, password: String,
-                    width: Int, height: Int, options: String) {
+                    width: Int, height: Int, options: String, writable: String? = nil, hidden: [String] = []) {
             self.executable = executable
             self.host = host
             self.port = port
@@ -31,6 +35,8 @@ public final class RdpHelperProcess: @unchecked Sendable {
             self.width = width
             self.height = height
             self.options = options
+            self.writable = writable
+            self.hidden = hidden
         }
     }
 
@@ -71,6 +77,8 @@ public final class RdpHelperProcess: @unchecked Sendable {
         // The password stays out of argv (ps shows argv).
         env["ORK_RDP_PW"] = l.password
         env["ORK_RDP_OPTS"] = l.options
+        env["ORK_RDP_BOX"] = l.writable
+        env["ORK_RDP_HIDE"] = l.writable == nil ? nil : l.hidden.joined(separator: "\n")
         env["WLOG_LEVEL"] = "INFO"
         process.environment = env
         process.standardInput = input

@@ -80,6 +80,7 @@
 #include <winpr/synch.h>
 #include <winpr/user.h>
 
+#include "box.h"
 #include "clipfiles.h"
 #include "inbuf.h"
 #include "proto.h"
@@ -1144,6 +1145,8 @@ int main(int argc, char** argv) {
   else dup2(STDERR_FILENO, STDOUT_FILENO);
 
   if (argc == 2 && strcmp(argv[1], "--selftest") == 0) return selftest(argv[0]);
+  // Build check of the sandbox: --boxtest <writable folder> <hidden file> <file outside>.
+  if (argc == 5 && strcmp(argv[1], "--boxtest") == 0) return box_selftest(argv[2], argv[3], argv[4]);
   setup_openssl(argv[0]);
 
   if (argc < 7) {
@@ -1160,6 +1163,19 @@ int main(int argc, char** argv) {
   if (!parse_options(getenv("ORK_RDP_OPTS"))) {
     send_log("error: the connection options are too long");
     return 2;
+  }
+  // Before anything is read from the server the helper shuts itself in (box.h): it cannot read
+  // the app's connections and key, write outside the clipboard folder or start programs.
+  // The app names the folders. Without the sandbox there is no connection.
+  const char* box = getenv("ORK_RDP_BOX");
+  if (box && box[0]) {
+    char why[512] = "";
+    if (!box_apply(box, getenv("ORK_RDP_HIDE"), why, sizeof(why))) {
+      fprintf(stderr, "orkestro: sandbox not applied: %s\n", why);
+      send_log("error: the RDP helper could not be isolated (sandbox)");
+      return 1;
+    }
+    fprintf(stderr, "orkestro: sandbox on\n");
   }
   g_want_dsf = g_sent_dsf = (UINT32)g_opt.dsf;
   g_want_devsf = (UINT32)g_opt.devsf;

@@ -12,3 +12,14 @@ ${CC:-clang} -O1 -g -Wall -o build/test_inbuf test_inbuf.c inbuf.c
 ${CC:-clang} -O1 -g -Wall -Wno-deprecated-declarations -o build/test_clip test_clip.c clipfiles.c inbuf.c \
   $(pkg-config --cflags --libs $PKGS)
 ./build/test_clip
+
+# The sandbox (macOS only), with the helper just built: what it must and must not be able to do.
+if [ "$(uname)" = "Darwin" ] && [ -x build/ork-rdp-helper ]; then
+  BOX="$(mktemp -d)"
+  trap 'rm -rf "$BOX"' EXIT
+  mkdir -p "$BOX/clipboard" "$BOX/private"
+  echo secret > "$BOX/private/key"
+  ./build/ork-rdp-helper --boxtest "$BOX/clipboard" "$BOX/private/key" "$BOX/outside"
+  [ ! -e "$BOX/outside" ]
+  echo "sandbox test passed"
+fi

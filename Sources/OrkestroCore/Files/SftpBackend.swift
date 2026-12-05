@@ -451,14 +451,26 @@ public final class SftpBackend: FileBackend, @unchecked Sendable {
         lostLock.lock()
         lostReported = true
         lostLock.unlock()
-        // Unblock whatever waits on the network; running transfers close their own link on the way out.
+        // Cut every socket first: whatever waits on the network returns, and nothing below
+        // talks to a server that may be gone (a VPN that went down while the Mac slept).
+        // Running transfers close their own link on the way out.
         browse.conn.abort()
         for l in running { l.conn.abort() }
-        // With the sockets cut, a browse call in progress returns at once.
-        lock.lock()
-        browse.close()
-        lock.unlock()
-        for l in spare { l.close() }
+        for l in spare { l.conn.abort() }
+        // Freeing the sessions is done away from the caller — the window's thread closes a tab
+        // with this — and may wait a second at most: the window never waits for the network.
+        let browse = self.browse
+        let lock = self.lock
+        DispatchQueue.global(qos: .utility).async {
+            lock.lock()
+            browse.conn.setTimeout(1)
+            browse.close()
+            lock.unlock()
+            for l in spare {
+                l.conn.setTimeout(1)
+                l.close()
+            }
+        }
     }
 
     deinit { keepalive?.cancel() }

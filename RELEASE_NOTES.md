@@ -1,5 +1,30 @@
 # Orkestro X release notes
 
+## 0.44
+
+- **The RDP helper is isolated.** The helper is the separate program that talks to an RDP
+  server. Before it connects it now shuts itself into a macOS sandbox, so that a server that
+  managed to break into it could not reach the rest:
+  - it cannot read the connections file, its backups and the key (Orkestro X's and Orkestro's
+    folders), `~/Library` (settings, keychains, browser and mail data) or the hidden folders of
+    the home folder (`~/.ssh` and the like);
+  - it can write only into the temporary folder for files copied on a server;
+  - it cannot start programs, ask other apps to do things, or use the keychain and the Mac
+    clipboard on its own.
+
+  Files in the other folders stay readable, so copying files from the Mac to a server works as
+  before (iCloud Drive and other cloud folders of Finder included). Files that lie inside the
+  hidden folders can no longer be pasted on a server. If the sandbox cannot be set up, the
+  connection is refused with an error. The build checks the sandbox on the Mac; RDP sessions
+  inside it are not checked on a Mac yet.
+- **Closing a tab never makes the window wait for the server.** With an SFTP tab open through
+  a VPN, after the Mac slept and the VPN went down, the window could freeze for about a minute.
+  Connections are now cut at once and tidied up in the background, with a wait of a second at
+  most. The log notes when the Mac goes to sleep and wakes, and any close that takes longer
+  than half a second.
+- A connection that has gone away can no longer end the app with a "broken pipe" signal when
+  no RDP tab had been opened before.
+
 ## 0.43
 
 - **An open SSH tab no longer wakes the Mac 33 times a second.** The terminal now sleeps until

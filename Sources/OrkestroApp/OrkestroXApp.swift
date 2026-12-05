@@ -41,6 +41,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // A connection that has gone away must be an error, not a signal that ends the app.
+        ProcessSignals.ignoreBrokenPipe()
+        // Sleep and wake go into the log: what happens to open connections afterwards can then
+        // be told apart by time.
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
+            Log.shared.info("the Mac goes to sleep")
+        }
+        workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            Log.shared.info("the Mac woke up")
+        }
         AppModel.shared.start()
         // Ready before the first property sheet opens.
         VpnController.shared.loadServices()

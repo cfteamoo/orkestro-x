@@ -84,8 +84,13 @@ final class RdpSession {
         }
         do {
             let (user, domain) = Self.splitUser(creds.user, domain: creds.domain)
+            // The helper shuts itself in a sandbox before it connects: it may write only into the
+            // clipboard folder and cannot read the connections and keys.
+            let box = RdpClipboard.tempRoot
+            try? FileManager.default.createDirectory(at: box, withIntermediateDirectories: true)
             try h.start(.init(executable: Self.helperURL, host: n.host, port: n.port, user: user, domain: domain,
-                              password: creds.password, width: g.width, height: g.height, options: options))
+                              password: creds.password, width: g.width, height: g.height, options: options,
+                              writable: box.path, hidden: VaultPaths.privateFolders()))
         } catch {
             helper = nil
             throw ConnectError(message: L.t("main.helperStartFailed", error.localizedDescription))
