@@ -286,22 +286,21 @@ final class FreezableRelay: @unchecked Sendable {
 
     init?(to target: Int) {
         self.target = target
-        listener = socket(AF_INET, sockStream, 0)
-        guard listener >= 0 else { return nil }
+        let fd = socket(AF_INET, sockStream, 0)
+        listener = fd
         var one: Int32 = 1
-        setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
         var addr = Self.loopback(0)
         let bound = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
-        guard bound == 0, listen(listener, 8) == 0 else { return nil }
         var got = sockaddr_in()
         var len = socklen_t(MemoryLayout<sockaddr_in>.size)
         let named = withUnsafeMutablePointer(to: &got) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(listener, $0, &len) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) }
         }
-        guard named == 0 else { return nil }
         port = Int(UInt16(bigEndian: got.sin_port))
+        guard fd >= 0, bound == 0, named == 0, listen(fd, 8) == 0 else { return nil }
         Thread.detachNewThread { [self] in acceptLoop() }
     }
 
