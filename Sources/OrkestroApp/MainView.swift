@@ -22,6 +22,9 @@ struct MainView: View {
             }
         }
         .background(WindowAccessor())
+        // The RDP server of the tab that comes on screen learns what is on the Mac clipboard
+        // (the servers in the other tabs are not told).
+        .onChange(of: model.activeTabId) { _, id in RdpClipboard.shared.tabActivated(id) }
         // The theme for the whole app (Settings, property sheets and menus too), not only
         // this window.
         .onChange(of: model.settings.string("theme"), initial: true) { _, theme in

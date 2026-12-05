@@ -170,8 +170,9 @@ BOOL cf_on_data_response(const CLIPRDR_FORMAT_DATA_RESPONSE* resp) {
 
   g_rem = (RemoteEntry*)calloc(count ? count : 1, sizeof(RemoteEntry));
   g_rem_n = g_rem ? count : 0;
-  size_t cap = 256 + (size_t)g_rem_n * 300, used = 0;
-  char* text = (char*)malloc(cap);
+  // The list is sized from the names themselves: a name of 259 characters outside Latin takes
+  // up to three bytes each in UTF-8, and a line that did not fit used to be left out.
+  size_t cap = 256, used = 0;
   for (UINT32 i = 0; i < g_rem_n; i++) {
     const FILEDESCRIPTORW* fd = &arr[i];
     RemoteEntry* e = &g_rem[i];
@@ -179,6 +180,12 @@ BOOL cf_on_data_response(const CLIPRDR_FORMAT_DATA_RESPONSE* resp) {
     e->dir = (fd->dwFlags & FD_ATTRIBUTES) && (fd->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
     e->haveSize = (fd->dwFlags & FD_FILESIZE) != 0;
     e->size = ((uint64_t)fd->nFileSizeHigh << 32) | fd->nFileSizeLow;
+    // "<0|1>\t<size, up to 20 digits>\t<name>\n"
+    if (e->rel) cap += strlen(e->rel) + 32;
+  }
+  char* text = (char*)malloc(cap);
+  for (UINT32 i = 0; i < g_rem_n; i++) {
+    const RemoteEntry* e = &g_rem[i];
     if (text && e->rel) {
       int n = snprintf(text + used, cap - used, "%d\t%llu\t%s\n", e->dir ? 1 : 0, (unsigned long long)e->size, e->rel);
       if (n > 0 && (size_t)n < cap - used) used += (size_t)n;

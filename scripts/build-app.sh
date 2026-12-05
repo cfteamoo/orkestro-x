@@ -70,7 +70,9 @@ codesign --verify --deep "$APP"
 mkdir -p dist
 DMG="dist/Orkestro-X-${SHORT}-arm64.dmg"
 rm -f "$DMG"
+# The folder the image is made from is removed afterwards, also when a step fails.
 STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -volname "Orkestro X ${SHORT}" -srcfolder "$STAGE" -ov -format UDZO "$DMG"

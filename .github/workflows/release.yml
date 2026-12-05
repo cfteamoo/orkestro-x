@@ -84,18 +84,27 @@ jobs:
           xcodebuild -version
           swift --version
 
-      # Installed once on the Mac; only what is missing gets installed (no Homebrew update).
+      # Every build takes the newest FreeRDP, libssh2 and OpenSSL that Homebrew has: these read
+      # what servers send, so their fixes matter. The versions go into the release text.
+      # (HOMEBREW_NO_AUTO_UPDATE only stops the implicit update; this one is asked for.)
       - name: Libraries
         run: |
-          for f in libssh2 freerdp pkg-config; do brew list --versions "$f" >/dev/null || brew install "$f"; done
-          brew list --versions libssh2 freerdp
+          brew update
+          for f in libssh2 freerdp openssl@3 pkg-config; do brew list --versions "$f" >/dev/null || brew install "$f"; done
+          for f in libssh2 freerdp openssl@3; do
+            if brew outdated --quiet "$f" | grep -q .; then brew upgrade "$f"; fi
+          done
+          mkdir -p dist
+          v() { brew list --versions "$1" | awk '{print $NF}'; }
+          echo "FreeRDP $(v freerdp), libssh2 $(v libssh2), OpenSSL $(v openssl@3)" > dist/libraries.txt
+          cat dist/libraries.txt
 
       # The RDP helper is Orkestro's (native/rdp-helper), built against Homebrew's FreeRDP 3.
       # A FreeRDP version other than native/rdp-helper/FREERDP_VERSION is only a warning here.
       - name: RDP helper
         run: |
           EXPECTED="$(tr -d '[:space:]' < native/rdp-helper/FREERDP_VERSION)"
-          ACTUAL="$(brew list --versions freerdp | awk '{print $2}')"
+          ACTUAL="$(brew list --versions freerdp | awk '{print $NF}')"
           echo "FreeRDP: expected $EXPECTED, Homebrew has $ACTUAL"
           [ "$ACTUAL" = "$EXPECTED" ] || echo "::warning::FreeRDP in Homebrew is $ACTUAL, not $EXPECTED: check its release notes and update native/rdp-helper/FREERDP_VERSION."
           export PKG_CONFIG_PATH="$(brew --prefix freerdp)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
@@ -112,7 +121,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: orkestro-x-dmg
-          path: dist/*.dmg
+          path: |
+            dist/*.dmg
+            dist/libraries.txt
           retention-days: 7
 
   # Publishing runs on GitHub's Linux machine (the Mac only builds; it has no gh), and only
@@ -138,6 +149,17 @@ jobs:
           PRERELEASE: ${{ needs.check.outputs.prerelease }}
         run: |
           awk '/^## /{n++} n==1' RELEASE_NOTES.md > notes.md
+          # What the build was made with, and the checksum to compare a downloaded file against
+          # (Terminal: shasum -a 256 <file>).
+          {
+            echo
+            echo "Libraries in this build: $(cat dist/libraries.txt)."
+            echo
+            echo "SHA-256 of the .dmg:"
+            echo
+            for f in dist/*.dmg; do echo "\`$(sha256sum "$f" | cut -d' ' -f1)\`  $(basename "$f")"; done
+          } >> notes.md
+          cat notes.md
           PRE=""
           [ "$PRERELEASE" = "true" ] && PRE="--prerelease"
           gh release create "$TAG" dist/*.dmg $PRE \

@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.42** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.43** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -41,6 +41,10 @@ and the owner has checked it.
 - **0.42 is not checked yet.** "Not checked on a Mac": the list of connections an import will
   change, the master password question before an export, the notice about more than 4096
   copied files, the FTPS certificate read without a login (system libcurl of macOS).
+- **0.43 is not checked yet.** "Not checked on a Mac": the Mac clipboard going only to the RDP
+  server of the tab on screen (`RdpClipboard.offerToActive`, told by `MainView` on a tab
+  change) — a paste right after switching tabs must find it; the helper's file list with long
+  names. The SSH loop sleeping in poll() with a wake pipe is covered by a test against sshd.
 
 ## Put off (the owner's decisions)
 

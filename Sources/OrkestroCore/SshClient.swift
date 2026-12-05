@@ -225,6 +225,39 @@ public final class SshConnection: @unchecked Sendable {
     }
 }
 
+// The shell's loop sleeps in poll() until there is something to do. Besides the socket it watches
+// a pipe: write(), resize() and stop() put a byte into it from other threads, which wakes the loop
+// at once. (These three are free functions: inside SshShell, `write` is the shell's own method.)
+
+/// A pipe for waking the loop: (read end, write end), both non-blocking; nil if none can be made.
+private func makeWakePipe() -> (Int32, Int32)? {
+    var fds: [Int32] = [-1, -1]
+    guard pipe(&fds) == 0 else { return nil }
+    for fd in fds {
+        _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+        _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+    }
+    return (fds[0], fds[1])
+}
+
+/// One byte into the pipe. A full pipe means the loop is about to wake anyway.
+private func signalWake(_ fd: Int32) {
+    guard fd >= 0 else { return }
+    var one: UInt8 = 1
+    _ = write(fd, &one, 1)
+}
+
+/// Empty the pipe, so that the next poll() sleeps again.
+private func drainWake(_ fd: Int32) {
+    guard fd >= 0 else { return }
+    var buf = [UInt8](repeating: 0, count: 64)
+    while read(fd, &buf, buf.count) > 0 {}
+}
+
+private func closeDescriptor(_ fd: Int32) {
+    if fd >= 0 { _ = close(fd) }
+}
+
 /// An interactive shell with a pty. Data arrives on `onData` (on the connection queue).
 public final class SshShell: @unchecked Sendable {
     public let conn: SshConnection
@@ -232,6 +265,16 @@ public final class SshShell: @unchecked Sendable {
     private let lock = NSLock()
     private var outbox: [Data] = []
     private var pendingSize: (Int, Int)?
+    /// Wakes the loop from another thread (-1: no pipe could be made, the loop then looks every 30 ms).
+    private let wakeRead: Int32
+    private let wakeWrite: Int32
+    /// How many times the loop has gone round (for the test that an idle shell sleeps).
+    private var turns = 0
+    var loopTurns: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return turns
+    }
     /// Set by run() on the connection's queue and by stop() on another thread: under `lock`.
     private var running = false
     private var stopRequested = false
@@ -244,7 +287,17 @@ public final class SshShell: @unchecked Sendable {
     public var onData: (@Sendable (Data) -> Void)?
     public var onClose: (@Sendable (String?) -> Void)?
 
-    public init(conn: SshConnection) { self.conn = conn }
+    public init(conn: SshConnection) {
+        self.conn = conn
+        let made = makeWakePipe()
+        wakeRead = made?.0 ?? -1
+        wakeWrite = made?.1 ?? -1
+    }
+
+    deinit {
+        closeDescriptor(wakeRead)
+        closeDescriptor(wakeWrite)
+    }
 
     /// Open the channel, request the pty and start the shell (blocking; call on conn.queue).
     public func open(cols: Int, rows: Int, term: String = "xterm-256color") throws {
@@ -265,15 +318,20 @@ public final class SshShell: @unchecked Sendable {
         lock.lock()
         outbox.append(data)
         lock.unlock()
+        signalWake(wakeWrite)
     }
 
     public func resize(cols: Int, rows: Int) {
         lock.lock()
         pendingSize = (cols, rows)
         lock.unlock()
+        signalWake(wakeWrite)
     }
 
     /// The read/write loop (non-blocking libssh2 + poll). Runs on conn.queue until closed.
+    /// It sleeps until the server sends something, a key is typed, the window is resized or
+    /// the shell is stopped — and wakes by itself only for the keepalive, every 10 seconds.
+    /// (It used to look every 30 ms, 33 times a second for every open tab.)
     public func run() {
         guard let session = conn.session, let channel else { return }
         libssh2_session_set_blocking(session, 0)
@@ -285,8 +343,18 @@ public final class SshShell: @unchecked Sendable {
         var lastKeepalive = Date()
         var closeReason: String?
         loop: while isRunning {
-            var p = pollfd(fd: conn.fd, events: Int16(POLLIN), revents: 0)
-            _ = poll(&p, 1, 30)
+            // libssh2 may have something of its own left to send (a window adjustment, a new
+            // key): then the socket becoming writable is a reason to wake too.
+            var events = Int16(POLLIN)
+            if libssh2_session_block_directions(session) & LIBSSH2_SESSION_BLOCK_OUTBOUND != 0 { events |= Int16(POLLOUT) }
+            var fds = [pollfd(fd: conn.fd, events: events, revents: 0), pollfd(fd: wakeRead, events: Int16(POLLIN), revents: 0)]
+            let untilKeepalive = 10 - Date().timeIntervalSince(lastKeepalive)
+            let timeout: Int32 = wakeRead >= 0 ? Int32(max(0, min(10, untilKeepalive)) * 1000) + 1 : 30
+            _ = poll(&fds, 2, timeout)
+            drainWake(wakeRead)
+            lock.lock()
+            turns += 1
+            lock.unlock()
             // Read everything available.
             while true {
                 let n = libssh2_channel_read_ex(channel, 0, &buf, buf.count)
@@ -345,5 +413,6 @@ public final class SshShell: @unchecked Sendable {
         stopRequested = true
         running = false
         lock.unlock()
+        signalWake(wakeWrite)
     }
 }

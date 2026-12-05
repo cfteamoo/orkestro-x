@@ -6,15 +6,18 @@ import SwiftUI
 
 /// Clipboard between the Mac and RDP sessions: text, files and images (Orkestro's clipboard.ts).
 ///
-/// While sessions are connected the Mac clipboard is checked twice a second. What one server
-/// copies goes to the Mac and on to the other sessions, never back to where it came from.
-/// One kind goes to the servers, in this order: files copied in Finder, text, an image.
+/// While sessions are connected the Mac clipboard is checked twice a second. Only the server of
+/// the active tab is told what is on it: a server in a background tab never sees what is copied
+/// on the Mac or on another server. What one server copies goes to the Mac; the next tab that is
+/// shown gets it then (copy on one server, switch, paste on the other), never the server it
+/// came from.
+/// One kind goes to a server, in this order: files copied in Finder, text, an image.
 /// Files from a server: sets up to the size set in Settings → Notifications (10 MB at first) are
-/// downloaded at once into a temporary folder, put on the Mac clipboard and offered to the other
-/// sessions (paste on another server); larger ones wait for Download on a card. Whether copies get
-/// a card at all, and from what size, is set there too. Copies also move the Dock bar.
-/// A password copied in Orkestro X goes only to the session of the active tab, and is taken back
-/// when the Mac clipboard is cleared.
+/// downloaded at once into a temporary folder and put on the Mac clipboard; larger ones wait for
+/// Download on a card. Whether copies get a card at all, and from what size, is set there too.
+/// Copies also move the Dock bar.
+/// A password copied in Orkestro X is taken back from a server when its tab is left or the Mac
+/// clipboard is cleared.
 @MainActor
 @Observable
 final class RdpClipboard {
@@ -56,6 +59,11 @@ final class RdpClipboard {
     @ObservationIgnored private var downloadedSet: [String: (list: String, count: Int)] = [:]
     /// Mac → server: label of the files offered.
     @ObservationIgnored private var localLabel = ""
+    /// The session that put the current content on the Mac clipboard, and the clipboard's change
+    /// count then (it is not offered its own copy back).
+    @ObservationIgnored private var fromServer: (id: String, count: Int)?
+    /// Per session: the change count of the Mac clipboard it was last told about.
+    @ObservationIgnored private var offered: [String: Int] = [:]
 
     final class WeakSession {
         weak var s: RdpSession?
@@ -64,6 +72,12 @@ final class RdpClipboard {
 
     private var live: [RdpSession] {
         sessions.values.compactMap(\.s).filter { $0.ready && $0.display.clipboard }
+    }
+
+    /// The connected session of the tab on screen, if it is an RDP one with the clipboard on.
+    private var active: RdpSession? {
+        let id = AppModel.shared.activeTabId
+        return live.first { $0.state.id == id }
     }
 
     static var tempRoot: URL {
@@ -80,8 +94,31 @@ final class RdpClipboard {
                 MainActor.assumeIsolated { RdpClipboard.shared.check() }
             }
         }
-        // What is on the Mac clipboard now is offered to the new session too.
-        if s.display.clipboard { offerCurrent(to: [s]) }
+        // What is on the Mac clipboard now is offered to the new session, if its tab is on screen.
+        offerToActive()
+    }
+
+    /// Another tab is on screen (MainView tells): its server learns what is on the Mac clipboard
+    /// now. Sent at once, so that a paste right after the switch finds it.
+    func tabActivated(_ id: String) {
+        // A password given to the tab that was left is taken back from it.
+        if let old = secretSession, old != id, let s = sessions[old]?.s {
+            if let m = RdpProtocol.clipboard("") { s.send(m) }
+            offered[old] = nil
+            secretSession = nil
+        }
+        offerToActive()
+    }
+
+    /// Tell the active tab's server what is on the Mac clipboard, unless it knows already or
+    /// the content is its own.
+    private func offerToActive() {
+        guard let s = active else { return }
+        let count = NSPasteboard.general.changeCount
+        if offered[s.state.id] == count { return }
+        offered[s.state.id] = count
+        if let f = fromServer, f.id == s.state.id, f.count == count { return }
+        offerCurrent(to: [s])
     }
 
     func sessionGone(_ s: RdpSession) {
@@ -89,6 +126,7 @@ final class RdpClipboard {
         offers[s.state.id] = nil
         pendingList[s.state.id] = nil
         downloadedSet[s.state.id] = nil
+        offered[s.state.id] = nil
         clearDock(s.state.id)
         cards.removeAll { $0.id == s.state.id && $0.kind != .error }
         if secretSession == s.state.id { secretSession = nil }
@@ -105,7 +143,7 @@ final class RdpClipboard {
         guard pb.changeCount != lastCount else { return }
         lastCount = pb.changeCount
         if ownCounts.remove(pb.changeCount) != nil { return }
-        offerCurrent(to: live)
+        offerToActive()
     }
 
     private func offerCurrent(to targets: [RdpSession]) {
@@ -145,21 +183,25 @@ final class RdpClipboard {
 
     // MARK: servers → Mac
 
-    private func write(_ fill: (NSPasteboard) -> Void) {
+    /// Put what `source` copied on the Mac clipboard. The other servers are not told now: each
+    /// learns of it when its tab is shown.
+    private func write(from source: RdpSession, _ fill: (NSPasteboard) -> Void) {
         let pb = NSPasteboard.general
         pb.clearContents()
         fill(pb)
         ownCounts.insert(pb.changeCount)
         lastCount = pb.changeCount
+        fromServer = (source.state.id, pb.changeCount)
+        offered[source.state.id] = pb.changeCount
     }
 
     func serverText(_ text: String, from source: RdpSession) {
         guard source.display.clipboard else { return }
-        write { $0.setString(text, forType: .string) }
+        write(from: source) { $0.setString(text, forType: .string) }
         localImage = nil
-        if let m = RdpProtocol.clipboard(text) {
-            for s in live where s !== source { s.send(m) }
-        }
+        // Copied in a background tab (a script running there, say) while another RDP tab is on
+        // screen: that one is told, as for anything else that lands on the Mac clipboard.
+        offerToActive()
     }
 
     func serverImage(_ data: Data, dib: Bool, from source: RdpSession) {
@@ -169,9 +211,9 @@ final class RdpClipboard {
             show(Card(id: source.state.id, kind: .error, label: "", detail: L.t("files.errors.image-unreadable")), image: true)
             return
         }
-        write { $0.setData(png, forType: .png) }
+        write(from: source) { $0.setData(png, forType: .png) }
         localImage = png
-        for s in live where s !== source { s.send(RdpProtocol.imageOffer()) }
+        offerToActive()
     }
 
     func imageRequested(dib: Bool, by s: RdpSession) {
@@ -304,13 +346,9 @@ final class RdpClipboard {
             show(Card(id: id, kind: .error, label: o?.label ?? "", detail: L.t("files.errors.not-downloaded")))
             return
         }
-        write { $0.writeObjects(urls.map { $0 as NSURL }) }
+        write(from: s) { $0.writeObjects(urls.map { $0 as NSURL }) }
         if let list = pendingList.removeValue(forKey: id) { downloadedSet[id] = (list, NSPasteboard.general.changeCount) }
-        let others = live.filter { $0 !== s }
-        if !others.isEmpty {
-            localLabel = urls.count == 1 ? urls[0].lastPathComponent : L.filesCount(urls.count)
-            for t in others { t.send(RdpProtocol.filesLocal(urls.map(\.path))) }
-        }
+        offerToActive()
         if o?.quiet == true {
             cards.removeAll { $0.id == id }
         } else {

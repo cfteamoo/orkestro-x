@@ -198,6 +198,55 @@ final class LiveBehaviourTests: XCTestCase {
         }
     }
 
+    /// An open shell with nothing going on sleeps: it used to wake 33 times a second. Typing
+    /// and a resize still get through at once, and stop() ends the loop without waiting.
+    func testIdleShellSleepsAndWakesForInput() throws {
+        guard let port = env["ORKX_SSH_PORT"].flatMap(Int.init) else { throw XCTSkip("no test sshd") }
+        let conn = SshConnection()
+        try conn.connect(host: "127.0.0.1", port: port, timeout: 5, password: password)
+        try conn.authenticate(user: user, password: password)
+        let shell = SshShell(conn: conn)
+        try shell.open(cols: 80, rows: 24)
+        let buffer = Locked("")
+        shell.onData = { d in buffer.mutate { $0 += String(decoding: d, as: UTF8.self) } }
+        let ended = expectation(description: "loop ended")
+        conn.queue.async {
+            shell.run()
+            ended.fulfill()
+        }
+        func waitFor(_ text: String, within seconds: Double) -> Double? {
+            let start = Date()
+            while Date().timeIntervalSince(start) < seconds {
+                if buffer.value.contains(text) { return Date().timeIntervalSince(start) }
+                usleep(5000)
+            }
+            return nil
+        }
+        shell.write(Data("echo ready-$((40+2))\n".utf8))
+        XCTAssertNotNil(waitFor("ready-42", within: 10))
+        // Let the prompt settle, then count the loop's turns over two idle seconds.
+        usleep(1_500_000)
+        let before = shell.loopTurns
+        usleep(2_000_000)
+        let idle = shell.loopTurns - before
+        XCTAssertLessThanOrEqual(idle, 5, "an idle shell went round \(idle) times in 2 s")
+
+        // A key typed after the sleep is sent at once (the loop is woken, it doesn't wait).
+        shell.write(Data("echo woke-$((7*6))\n".utf8))
+        let took = try XCTUnwrap(waitFor("woke-42", within: 5))
+        XCTAssertLessThan(took, 1.0)
+        // So is a resize: the shell's own idea of its width changes.
+        shell.resize(cols: 132, rows: 40)
+        shell.write(Data("stty size\n".utf8))
+        XCTAssertNotNil(waitFor("40 132", within: 5))
+
+        let stopped = Date()
+        shell.stop()
+        wait(for: [ended], timeout: 3)
+        XCTAssertLessThan(Date().timeIntervalSince(stopped), 1.0)
+        conn.queue.sync { conn.closeNow() }
+    }
+
     /// stop() before the loop has started still stops it, and abort() after the socket is
     /// closed touches nothing.
     func testShellStopBeforeRunAndAbortAfterClose() throws {

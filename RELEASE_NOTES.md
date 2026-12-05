@@ -1,5 +1,23 @@
 # Orkestro X release notes
 
+## 0.43
+
+- **An open SSH tab no longer wakes the Mac 33 times a second.** The terminal now sleeps until
+  the server sends something, a key is pressed or the window is resized, and wakes by itself
+  once in 10 seconds to keep the connection alive. Nothing changes in how it types or scrolls;
+  open terminals cost less battery.
+- **RDP clipboard: only the server of the tab on screen is told what is on the Mac clipboard.**
+  Before, every connected server learned of everything copied on the Mac or on another server.
+  Copying from one server to another works as before: copy on the first, switch to the second
+  tab, paste — text, pictures and files. Not checked on a Mac.
+- **Files copied on an RDP server:** long names in other alphabets no longer fall out of the
+  list (which also shifted the names of the files after them).
+- **Every build now takes the newest FreeRDP, libssh2 and OpenSSL from Homebrew**; the versions
+  are listed under each release.
+- The checksum (SHA-256) of the .dmg is listed under each release. To compare a downloaded
+  file: `shasum -a 256 <file>` in Terminal.
+- The build removes the temporary folder it made the disk image from.
+
 ## 0.42
 
 More from the code review.
