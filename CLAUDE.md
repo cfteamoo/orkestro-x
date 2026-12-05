@@ -12,6 +12,10 @@ The spec is Orkestro's behaviour: `docs/FEATURES.md` lists every feature that 1.
 - Without the owner's explicit "делай" — no code, commits, pushes or builds. A list of planned work
   is not a go-ahead. If a message looks like a go-ahead but has no "делай", ask first.
 - Never enter passwords or credentials.
+- **Only made-up names, addresses and logins** in tests, examples, fixtures, docs, code comments,
+  commit messages and release notes: never a real client, company, server, VPN, IP address, host
+  name or username, also not "as an example from a real Mac". Use Acme, Ромашка, `example.test`,
+  10.0.0.x / 192.0.2.x, `admin`, `testuser`. The repository is public.
 - Claude has no Mac. `OrkestroCore` (no AppKit) builds and is tested on Linux (`swift test`, also in
   the Tests workflow). The app target builds only on macOS (Release workflow). Anything that depends
   on macOS window behaviour (drag areas, focus, menus, keys, system windows) is marked

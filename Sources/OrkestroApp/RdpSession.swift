@@ -18,6 +18,8 @@ final class RdpSession {
     @ObservationIgnored private var helper: RdpHelperProcess?
     @ObservationIgnored private var waiter: CheckedContinuation<Void, Error>?
     @ObservationIgnored private var helperError: String?
+    /// `helperError` is FreeRDP's own text (not one of our messages): say it in plain words.
+    @ObservationIgnored private var helperErrorRaw = false
     let canvas: RdpCanvasView
     /// The view size the last resize request was for.
     @ObservationIgnored private var lastRequest: RdpGeometry?
@@ -63,6 +65,7 @@ final class RdpSession {
         helper = h
         ready = false
         helperError = nil
+        helperErrorRaw = false
         info = [:]
         let tid = state.id
         h.onEvent = { [weak self, weak h] e in
@@ -131,6 +134,7 @@ final class RdpSession {
                 VpnController.shared.retrying(state.id)
             } else if text.hasPrefix("error:") {
                 helperError = String(text.dropFirst(6)).trimmingCharacters(in: .whitespaces)
+                helperErrorRaw = true
             }
         case .cursorNew(let id, let w, let hgt, let hx, let hy, let rgba):
             canvas.addCursor(id: id, width: w, height: hgt, hotX: hx, hotY: hy, rgba: rgba)
@@ -161,6 +165,7 @@ final class RdpSession {
         let cert = TlsCertificate(chain: chain)
         let name = host.isEmpty ? node.host : host
         let p = port == 0 ? node.port : port
+        let sid = state.id
         Task { @MainActor in
             var ok = false
             if !chain.isEmpty {
@@ -168,12 +173,17 @@ final class RdpSession {
                     ok = true
                 } else {
                     let entry = TrustEntry(kind: .tls, host: name, port: p, fingerprint: cert.fingerprint,
-                                           subject: Self.subject(chain[0]), issuer: nil, validTo: FilesSession.validTo(cert),
+                                           subject: Self.subject(chain[0]), issuer: X509Info(der: chain[0])?.issuerName,
+                                           validTo: FilesSession.validTo(cert),
                                            savedAt: ISO8601DateFormatter().string(from: Date()))
-                    ok = await Sessions.shared.checkTrust(entry, enabled: true)
+                    ok = await Sessions.shared.checkTrust(entry, enabled: true, session: sid,
+                                                          why: TrustReason(der: chain[0], host: name, rdp: true))
                 }
             }
-            if !ok { helperError = L.t("trust.declined") }
+            if !ok {
+                helperError = L.t("trust.declined")
+                helperErrorRaw = false
+            }
             h.send(RdpProtocol.certAnswer(ok))
         }
     }
@@ -211,11 +221,18 @@ final class RdpSession {
         if !wasReady {
             let head = helperError ?? L.t("main.helperExited", String(status))
             let text = helperError != nil ? head : ([head, ""] + log.suffix(12)).joined(separator: "\n")
-            resolveWaiter(ConnectError(message: text, noAnswer: Self.looksLikeNoAnswer(helperError ?? log.joined(separator: " "))))
+            let noAnswer = Self.looksLikeNoAnswer(helperError ?? log.joined(separator: " "))
+            // A known FreeRDP error in plain words ("Wrong username or password"), as in
+            // Orkestro; FreeRDP's own text goes under it.
+            if helperErrorRaw, let plain = ErrorExplain.text(helperError) {
+                resolveWaiter(ConnectError(message: plain, noAnswer: noAnswer, details: text))
+            } else {
+                resolveWaiter(ConnectError(message: text, noAnswer: noAnswer))
+            }
             return
         }
         Log.shared.info("rdp session \(tab.prefix(8)) ended (\(status))\(helperError.map { ": \($0)" } ?? "")")
-        Sessions.shared.ended(tab, error: helperError)
+        Sessions.shared.ended(tab, error: helperError, explain: helperErrorRaw)
     }
 
     /// The server gave no answer at all (worth one more try after a fresh VPN).

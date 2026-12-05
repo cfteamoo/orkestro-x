@@ -805,8 +805,15 @@ static BOOL ork_pre_connect(freerdp* instance) {
   freerdp_settings_set_bool(s, FreeRDP_RemoteConsoleAudio, !strcmp(g_opt.snd, "remote"));
   freerdp_settings_set_bool(s, FreeRDP_AudioCapture, FALSE);
   freerdp_settings_set_bool(s, FreeRDP_DeviceRedirection, local); // rdpsnd rides on device redirection
+  // NLA on: NLA and nothing else, like FreeRDP's own /sec:nla. With TLS and RDP security left
+  // on (FreeRDP's defaults), whoever sits between the Mac and the server could answer "TLS
+  // only": the client would agree and send the password in the open part of the logon.
   // NLA off: plain TLS / RDP security for old servers.
   freerdp_settings_set_bool(s, FreeRDP_NlaSecurity, g_opt.nla ? TRUE : FALSE);
+  if (g_opt.nla) {
+    freerdp_settings_set_bool(s, FreeRDP_TlsSecurity, FALSE);
+    freerdp_settings_set_bool(s, FreeRDP_RdpSecurity, FALSE);
+  }
   // Console (admin) session, like mstsc /admin.
   freerdp_settings_set_bool(s, FreeRDP_ConsoleSession, g_opt.console ? TRUE : FALSE);
 

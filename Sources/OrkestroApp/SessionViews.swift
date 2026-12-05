@@ -6,7 +6,6 @@ import SwiftUI
 /// Connecting screen shared by RDP, SSH and files: VPN step, server step, then the error.
 struct ConnectingOverlay: View {
     let state: SessionState
-    @State private var showDetails = false
 
     var body: some View {
         let vpnStep = VpnController.shared.steps[state.id]
@@ -28,6 +27,13 @@ struct ConnectingOverlay: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
                     .textSelection(.enabled)
+                // The library's own words, small, for diagnosis (as on an ended session).
+                if let d = state.details, !d.isEmpty {
+                    Text(d).font(.system(size: 11)).foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 420)
+                        .textSelection(.enabled)
+                }
                 HStack {
                     Button(L.t("session.reconnect")) { Sessions.shared.reconnect(state.id) }
                         .keyboardShortcut(.defaultAction)
@@ -94,7 +100,7 @@ struct CredentialSheet: View {
     }
 
     private func finish(_ v: (String, String, String)?) {
-        model.credentialAsk = nil
+        model.credentialAnswered()
         ask.continuation.resume(returning: v.map { (user: $0.0, password: $0.1, domain: $0.2) })
     }
 }
@@ -112,8 +118,9 @@ struct TrustSheet: View {
                   systemImage: ask.changed ? "exclamationmark.triangle.fill" : "questionmark.circle")
                 .font(.headline)
                 .foregroundStyle(ask.changed ? .orange : .primary)
-            Text(ask.changed ? (tls ? L.t("trust.certRenewed") : L.t("trust.keyChanged")) : (tls ? L.t("trust.untrusted") : L.t("trust.firstKey")))
+            Text(ask.changed ? (tls ? L.t("trust.certRenewed") : L.t("trust.keyChanged")) : (tls ? whyUntrusted : L.t("trust.firstKey")))
                 .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
                 GridRow { Text(L.t("trust.address")).foregroundStyle(.secondary); Text("\(e.host):\(e.port)") }
                 if let t = e.keyType { GridRow { Text(L.t("trust.keyType")).foregroundStyle(.secondary); Text(t) } }
@@ -138,8 +145,17 @@ struct TrustSheet: View {
         .frame(width: 520)
     }
 
+    /// Why a new certificate needs a look, as in Orkestro: issued by the server itself (usual
+    /// for RDP) or by an authority macOS doesn't know, and whether its name fits the address.
+    private var whyUntrusted: String {
+        var parts = [L.t(ask.why.selfIssued ? "trust.selfSigned" : "trust.untrusted")]
+        if ask.why.selfIssued && ask.why.rdp { parts.append(L.t("trust.windowsMakesIt")) }
+        if ask.why.mismatch { parts.append(L.t("trust.mismatch")) }
+        return parts.joined(separator: " ")
+    }
+
     private func finish(_ a: TrustAnswer) {
-        model.trustAsk = nil
+        model.trustAnswered()
         ask.continuation.resume(returning: a)
     }
 }

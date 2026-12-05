@@ -44,10 +44,30 @@ struct CredentialAsk: Identifiable {
 /// A server certificate or key to accept (new or changed).
 struct TrustAsk: Identifiable {
     let id = UUID()
+    /// The tab that asks (its question goes away with it).
+    var session: String?
     var entry: TrustEntry
     var changed: Bool
     var previous: String?
+    /// Why a certificate is not trusted by itself (shown for a new one).
+    var why = TrustReason()
     var continuation: CheckedContinuation<TrustAnswer, Never>
+}
+
+/// What is known about a certificate macOS doesn't trust: the server issued it to itself, its
+/// name doesn't match the address, it is an RDP server's (Windows makes such certificates).
+struct TrustReason {
+    var selfIssued = false
+    var mismatch = false
+    var rdp = false
+
+    /// From the server's certificate (DER) and the address the connection goes to.
+    init(der: Data? = nil, host: String = "", rdp: Bool = false) {
+        self.rdp = rdp
+        guard let der, let info = X509Info(der: der) else { return }
+        selfIssued = info.selfIssued
+        mismatch = !info.matches(host: host)
+    }
 }
 
 enum TrustAnswer { case reject, once, remember }
@@ -107,9 +127,11 @@ final class Sessions {
                 fresh = r.fresh
             }
             guard let creds = await credentials(st) else {
-                fail(st, L.t("vpn.canceled"))
+                // Cancelled by the user — or the tab was closed / reconnects (then nothing to say).
+                if !Task.isCancelled { fail(st, L.t("vpn.canceled")) }
                 return
             }
+            if Task.isCancelled { return }
             st.serverStep = true
             do {
                 try await open(st, creds: creds, sftp: sftp, quickFail: fresh)
@@ -122,10 +144,10 @@ final class Sessions {
                     try await open(st, creds: creds, sftp: sftp, quickFail: false)
                     st.status = .ready
                 } catch {
-                    fail(st, describe(error))
+                    if !Task.isCancelled { fail(st, describe(error), details: (error as? ConnectError)?.details) }
                 }
             } catch {
-                if !Task.isCancelled { fail(st, describe(error)) }
+                if !Task.isCancelled { fail(st, describe(error), details: (error as? ConnectError)?.details) }
             }
         }
     }
@@ -149,10 +171,12 @@ final class Sessions {
         }
     }
 
-    private func fail(_ st: SessionState, _ text: String) {
+    /// `details`: the library's own words under the plain text (as after a dropped session).
+    private func fail(_ st: SessionState, _ text: String, details: String? = nil) {
         st.status = .error
         st.error = text
-        Log.shared.warn("session \(st.id.prefix(8)) \(st.node.host): \(text)")
+        st.details = details
+        Log.shared.warn("session \(st.id.prefix(8)) \(st.node.host): \(details ?? text)")
     }
 
     func describe(_ error: Error) -> String {
@@ -171,9 +195,9 @@ final class Sessions {
         let needUser = user.isEmpty && !anonymousFtp
         if (needUser || password == nil) && !anonymousFtp {
             let answer: (user: String, password: String, domain: String)? = await withCheckedContinuation { cont in
-                model.credentialAsk = CredentialAsk(
+                model.ask(CredentialAsk(
                     id: st.id, name: n.name, kind: n.kind, username: user, domain: domain, needUser: needUser,
-                    continuation: cont)
+                    continuation: cont))
             }
             guard let answer else { return nil }
             user = answer.user
@@ -189,6 +213,8 @@ final class Sessions {
     func disconnect(_ id: String) {
         tasks[id]?.cancel()
         tasks[id] = nil
+        // A question this tab was waiting on (password, server identity) goes with it.
+        AppModel.shared.dropAsks(session: id)
         ssh[id]?.close()
         files[id]?.close()
         rdp[id]?.close()
@@ -222,7 +248,9 @@ final class Sessions {
     /// The session ended by itself (server closed it, network dropped). A drop is told in plain
     /// words — and when the connection's VPN is no longer up, that it was the VPN; the library's
     /// own text goes under it. The VPN is asked before the session lets go of it (which may stop it).
-    func ended(_ id: String, error: String?) {
+    /// `explain`: the error is a library's raw text (FreeRDP's) — say it in plain words when it
+    /// is a known one ("The session was taken over by another connection").
+    func ended(_ id: String, error: String?, explain: Bool = false) {
         // Already ended and told why (e.g. its VPN went down): the late report changes nothing.
         guard let st = states[id], st.status != .error, st.status != .closed else { return }
         guard let error else {
@@ -231,7 +259,7 @@ final class Sessions {
             return
         }
         st.status = .error
-        st.error = L.t("session.dropped")
+        st.error = (explain ? ErrorExplain.text(error) : nil) ?? L.t("session.dropped")
         st.details = error
         guard let vpn = Tree.vpn(for: st.node, in: AppModel.shared.nodes) else {
             VpnController.shared.sessionEnded(id)
@@ -256,14 +284,16 @@ final class Sessions {
     func showInfo(_ id: String) { rdp[id]?.showInfo = true }
 
     /// Server identity check (TLS certificate or SSH key): remembered → ok; else ask the user.
-    func checkTrust(_ entry: TrustEntry, enabled: Bool) async -> Bool {
+    /// `session`: the tab that asks; `why`: what is known about an untrusted certificate.
+    func checkTrust(_ entry: TrustEntry, enabled: Bool, session: String? = nil, why: TrustReason = TrustReason()) async -> Bool {
         guard enabled else { return true }
         let model = AppModel.shared
         let known = model.store.trust().filter { $0.kind == entry.kind && $0.host == entry.host && $0.port == entry.port }
         if known.contains(where: { $0.fingerprint == entry.fingerprint }) { return true }
         if acceptedOnce.contains(entry.fingerprint + entry.host) { return true }
         let answer: TrustAnswer = await withCheckedContinuation { cont in
-            model.trustAsk = TrustAsk(entry: entry, changed: !known.isEmpty, previous: known.first?.fingerprint, continuation: cont)
+            model.ask(TrustAsk(session: session, entry: entry, changed: !known.isEmpty, previous: known.first?.fingerprint,
+                               why: why, continuation: cont))
         }
         switch answer {
         case .reject:
@@ -293,5 +323,7 @@ struct ConnectError: Error {
     var message: String
     /// The server never answered (timeout, no route): worth one more try after a fresh VPN.
     var noAnswer = false
+    /// The library's own text, when `message` says it in plain words.
+    var details: String?
 }
 #endif

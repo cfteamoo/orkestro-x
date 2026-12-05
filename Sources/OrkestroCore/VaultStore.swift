@@ -50,6 +50,8 @@ public enum VaultError: Error, Equatable {
     case locked
     case masterNotOn
     case invalidBackup
+    /// A backup made with another key (another Mac, or before the master password was turned on).
+    case backupOtherKey
     case io(String)
 
     public var message: String {
@@ -60,6 +62,7 @@ public enum VaultError: Error, Equatable {
         case .locked: return L.t("vault.locked")
         case .masterNotOn: return L.t("vault.masterNotOn")
         case .invalidBackup: return L.t("vault.damagedObject")
+        case .backupOtherKey: return L.t("vault.backupOtherKey")
         case .io(let s): return s
         }
     }
@@ -67,11 +70,16 @@ public enum VaultError: Error, Equatable {
 
 public struct BackupInfo: Equatable, Sendable {
     public enum Kind: String, Sendable { case auto, manual, restore, update }
+    /// Can it be opened here: with the key file, with its master password, not at all (made with
+    /// another key), or the file is damaged. As in Orkestro.
+    public enum Access: String, Sendable { case key, master, otherKey, damaged }
     public var name: String
     public var time: Date
     public var size: Int64
     public var kind: Kind
     public var version: String?
+    /// Filled by listBackups(checkAccess: true); `.key` otherwise.
+    public var access: Access = .key
 }
 
 /// Atomic write: a temp file next to the target, flushed to disk, then renamed over it.
@@ -124,6 +132,12 @@ public final class VaultStore {
         let data = try Data(contentsOf: paths.vault)
         file = try VaultFile.parse(data)
         key = nil
+        // Before 0.41 an imported .rdm left RDM's own copy of every password in the file, readable
+        // without the key. It is removed here, from the file and from the backups made of it.
+        if Rdm.scrubForeign(&file!.nodes) {
+            try? write()
+            scrubBackups()
+        }
         if file!.kdf == nil {
             guard let k = readKeyFile(), VaultCrypto.checkKey(file!.sentinel, key: k) else { throw VaultError.noKey }
             key = k
@@ -265,7 +279,9 @@ public final class VaultStore {
             try writeAtomic(Data(k.base64EncodedString().utf8), to: paths.keyFile, permissions: 0o600)
         }
         if exists { _ = try backup(label: "before-copy") }
-        try writeAtomic(parsed.serialized(), to: paths.vault)
+        var clean = parsed
+        Rdm.scrubForeign(&clean.nodes)
+        try writeAtomic(clean.serialized(), to: paths.vault)
         try open()
     }
 
@@ -353,8 +369,29 @@ public final class VaultStore {
         return dest
     }
 
-    /// Backups, newest first.
-    public func listBackups() -> [BackupInfo] {
+    /// Take RDM's passwords out of the backups too (see open()). A file that can't be read or
+    /// written stays as it is.
+    func scrubBackups() {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: paths.backupDir.path) else { return }
+        for name in names where name.hasSuffix(".orkestro") {
+            let url = paths.backupDir.appendingPathComponent(name)
+            guard let data = try? Data(contentsOf: url), let clean = Rdm.scrubFile(data) else { continue }
+            try? writeAtomic(clean, to: url)
+        }
+    }
+
+    /// Can this backup be opened here? `keyFile` is the key in the key file, if there is one.
+    private func backupAccess(_ url: URL, keyFile: Data?) -> BackupInfo.Access {
+        guard let data = try? Data(contentsOf: url), let f = try? VaultFile.parse(data) else { return .damaged }
+        if f.kdf != nil { return .master }
+        guard let k = keyFile, VaultCrypto.checkKey(f.sentinel, key: k) else { return .otherKey }
+        return .key
+    }
+
+    /// Backups, newest first. With `checkAccess` each file is read to see whether it can be
+    /// opened here (for the list in Settings).
+    public func listBackups(checkAccess: Bool = false) -> [BackupInfo] {
         let fm = FileManager.default
         guard let names = try? fm.contentsOfDirectory(atPath: paths.backupDir.path) else { return [] }
         var out: [BackupInfo] = []
@@ -377,6 +414,12 @@ public final class VaultStore {
                 if label.hasPrefix("before-") { kind = .update; version = String(label.dropFirst(7)) }
             }
             out.append(BackupInfo(name: name, time: time, size: size, kind: kind, version: version))
+        }
+        if checkAccess {
+            let k = readKeyFile()
+            for i in out.indices {
+                out[i].access = backupAccess(paths.backupDir.appendingPathComponent(out[i].name), keyFile: k)
+            }
         }
         return out.sorted { $0.time > $1.time }
     }
@@ -405,7 +448,10 @@ public final class VaultStore {
         return copy
     }
 
-    /// Restore a backup: the current file is backed up first, then replaced and reopened.
+    /// Restore a backup: the current file is backed up first, then replaced and reopened
+    /// (locked when the backup has a master password). A backup that can't be opened here —
+    /// damaged, or made with another key — is refused before anything is changed, so the
+    /// current file stays as it was (as in Orkestro 1.29).
     @discardableResult
     public func restoreBackup(_ name: String) throws -> VaultStatus {
         let range = NSRange(name.startIndex..., in: name)
@@ -414,7 +460,10 @@ public final class VaultStore {
         }
         let src = paths.backupDir.appendingPathComponent(name)
         let data = try Data(contentsOf: src)
-        _ = try VaultFile.parse(data)
+        let parsed = try VaultFile.parse(data)
+        if parsed.kdf == nil {
+            guard let k = readKeyFile(), VaultCrypto.checkKey(parsed.sentinel, key: k) else { throw VaultError.backupOtherKey }
+        }
         if exists { try backup(label: "restore") }
         try writeAtomic(data, to: paths.vault)
         return try open()

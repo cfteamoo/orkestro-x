@@ -19,6 +19,70 @@ public enum Share {
     static let baseKeys: Set<String> = ["id", "kind", "name", "parentId", "order", "host", "port", "username", "domain",
                                         "password", "collapsed"]
 
+    // MARK: settings a shared file may bring
+
+    /// What a shared file may set on a folder or connection besides its name, address, port,
+    /// username, domain and password: the known settings only, each with a value of its kind.
+    /// Everything else in `extra` is dropped — a file must not be able to change an existing
+    /// connection's address (and so send its saved password elsewhere) or plant unknown fields.
+    /// A file can turn a server check on for a connection, never off.
+    static func cleanExtra(_ extra: [String: JSONValue], kind: NodeKind) -> [String: JSONValue] {
+        func oneOf<E: RawRepresentable>(_ v: JSONValue, _: E.Type, orDefault: Bool = false) -> Bool where E.RawValue == String {
+            guard let s = v.stringValue else { return false }
+            return (orDefault && s == "default") || E(rawValue: s) != nil
+        }
+        func onOff(_ v: JSONValue) -> Bool { v.stringValue == "on" || v.stringValue == "off" }
+        func plainText(_ v: JSONValue, max: Int) -> Bool {
+            guard let s = v.stringValue, s.count <= max else { return false }
+            return !RemotePath.hasControlCharacters(s)
+        }
+        func table(_ v: JSONValue, keys: Set<String>, value: (JSONValue) -> Bool) -> JSONValue? {
+            guard let o = v.objectValue else { return nil }
+            return .object(o.filter { keys.contains($0.key) && value($0.value) })
+        }
+        var out: [String: JSONValue] = [:]
+        for (k, v) in extra {
+            switch (k, kind) {
+            case ("vpn", _):
+                if plainText(v, max: 256) { out[k] = v }
+            case ("gfx", .folder), ("gfx", .rdp):
+                if oneOf(v, GfxMode.self, orDefault: true) { out[k] = v }
+            case ("vpnMode", .rdp), ("vpnMode", .ssh), ("vpnMode", .ftp):
+                if oneOf(v, VpnMode.self) { out[k] = v }
+            case ("highDpi", .rdp), ("clipboard", .rdp), ("nla", .rdp):
+                if onOff(v) { out[k] = v }
+            case ("certCheck", .rdp), ("certCheck", .ftp), ("hostKeyCheck", .ssh), ("hostKeyCheck", .ftp):
+                if v.stringValue == "on" { out[k] = v }
+            case ("resolution", .rdp):
+                if oneOf(v, RdpResolution.self) { out[k] = v }
+            case ("sound", .rdp):
+                if oneOf(v, RdpSound.self) { out[k] = v }
+            case ("input", .rdp):
+                if oneOf(v, RdpInputMode.self) { out[k] = v }
+            case ("colorDepth", .rdp):
+                if let n = v.intValue, rdpColorDepths.contains(n) { out[k] = v }
+            case ("zoom", .rdp), ("scale", .rdp):
+                // "scale" is Orkestro's older name (before 1.12); opening the file converts it.
+                if let n = v.intValue, (50...400).contains(n) { out[k] = v }
+            case ("console", .rdp):
+                if v.boolValue != nil { out[k] = v }
+            case ("perf", .rdp):
+                out[k] = table(v, keys: Set(PerfKey.allCases.map(\.rawValue)), value: onOff)
+            case ("mods", .rdp):
+                out[k] = table(v, keys: Set(ModKey.allCases.map(\.rawValue))) { oneOf($0, ModTarget.self) }
+            case ("termTheme", .ssh):
+                if oneOf(v, TermTheme.self, orDefault: true) { out[k] = v }
+            case ("encryption", .ftp):
+                if oneOf(v, FtpEncryption.self) { out[k] = v }
+            case ("startDir", .ftp):
+                if plainText(v, max: 1024) { out[k] = v }
+            default:
+                break
+            }
+        }
+        return out
+    }
+
     /// Entries for the whole tree (folderIds nil) or for these folders and the connections in them.
     /// A folder whose parent is not exported starts at the top. Passwords in plain text.
     public static func entries(_ nodes: [Node], folderIds: Set<String>?, decrypt: (Secret) throws -> String) rethrows -> [JSONValue] {
@@ -44,6 +108,10 @@ public enum Share {
         for n in sorted {
             var extra: [String: JSONValue] = [:]
             for (k, v) in n.raw where !baseKeys.contains(k) && !v.isNull { extra[k] = v }
+            // The copy of an imported RDM record goes along without RDM's passwords.
+            if let f = extra["foreign"]?.objectValue, let rdm = f["rdm"]?.objectValue {
+                extra["foreign"] = Rdm.foreign(.object(f), rdm: rdm)
+            }
             var e: [String: JSONValue] = [
                 "kind": .string(n.kind.rawValue), "path": .array(pathOf(n).map { .string($0) }),
                 "name": .string(n.name), "extra": .object(extra)
@@ -80,6 +148,7 @@ public enum Share {
         guard let o = (try? JSONValue.parse(text))?.objectValue, o["app"]?.stringValue == "orkestro-share",
               o["version"]?.intValue == 1, let kdf = VaultCrypto.KdfParams(json: o["kdf"]), let data = Secret(json: o["data"])
         else { throw ShareError.notShareFile }
+        guard kdf.isValid else { throw ShareError.notShareFile }
         let key = try VaultCrypto.deriveKey(password: password, params: kdf)
         let json: String
         do {
@@ -100,7 +169,7 @@ public enum Share {
             parentPath: (o["path"]?.arrayValue ?? []).compactMap(\.stringValue),
             name: o["name"]?.stringValue ?? "",
             host: o["host"]?.stringValue,
-            port: o["port"]?.intValue,
+            port: o["port"]?.intValue.flatMap { (1...65535).contains($0) ? $0 : nil },
             username: o["username"]?.stringValue,
             domain: o["domain"]?.stringValue,
             safePassword: nil,

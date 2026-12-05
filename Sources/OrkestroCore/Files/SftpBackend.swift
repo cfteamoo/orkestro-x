@@ -117,7 +117,7 @@ final class SftpLink: @unchecked Sendable {
             let hasTime = a.flags & UInt(LIBSSH2_SFTP_ATTR_ACMODTIME) != 0
             out.append(RemoteEntry(
                 name: filename, kind: kind,
-                size: a.flags & UInt(LIBSSH2_SFTP_ATTR_SIZE) != 0 ? Int64(a.filesize) : 0,
+                size: a.flags & UInt(LIBSSH2_SFTP_ATTR_SIZE) != 0 ? Int64(clamping: a.filesize) : 0,
                 mtime: hasTime && a.mtime > 0 ? Date(timeIntervalSince1970: TimeInterval(a.mtime)) : nil,
                 perms: hasPerms ? RemoteFiles.modeString(mode) : nil,
                 owner: RemoteFiles.owner(fromLongname: longname)))

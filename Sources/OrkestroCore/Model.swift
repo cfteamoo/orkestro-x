@@ -120,7 +120,9 @@ public struct Node: Identifiable, Equatable, Sendable {
         set { raw["parentId"] = newValue.map { .string($0) } ?? .null }
     }
     public var order: Int {
-        get { raw["order"]?.intValue ?? Int(raw["order"]?.doubleValue ?? 0) }
+        // A damaged or hostile file can hold any number here: kept within a range where
+        // "the next position" (max + 1) can't overflow.
+        get { Swift.max(-1_000_000_000, Swift.min(1_000_000_000, raw["order"]?.doubleValue?.safeInt ?? 0)) }
         set { raw["order"] = .number(Double(newValue)) }
     }
 

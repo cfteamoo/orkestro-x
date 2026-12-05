@@ -38,6 +38,16 @@ public enum VaultCrypto {
             self.init(memoryCost: m, timeCost: t, parallelism: p, salt: s)
         }
 
+        /// Parameters come from files (the vault, a shared file) and go into C code as unsigned
+        /// numbers: only what a real file can hold is accepted. Memory 8 MiB – 1 GiB, 1–10 passes,
+        /// 1–8 lanes, a salt of at least 8 bytes (Argon2's own minimum).
+        public var isValid: Bool {
+            guard (8 * 1024...1024 * 1024).contains(memoryCost), (1...10).contains(timeCost), (1...8).contains(parallelism),
+                  let s = Data(base64Encoded: salt)
+            else { return false }
+            return s.count >= 8 && s.count <= 1024
+        }
+
         public var json: JSONValue {
             .object([
                 "memoryCost": .number(Double(memoryCost)), "timeCost": .number(Double(timeCost)),
@@ -61,7 +71,7 @@ public enum VaultCrypto {
 
     /// Argon2id, raw 32-byte output (same as @node-rs/argon2 hashRaw in Orkestro).
     public static func deriveKey(password: String, params: KdfParams) throws -> Data {
-        guard let salt = Data(base64Encoded: params.salt) else { throw CryptoError.badData }
+        guard params.isValid, let salt = Data(base64Encoded: params.salt) else { throw CryptoError.badData }
         let pwd = Array(password.utf8)
         let saltBytes = Array(salt)
         var out = [UInt8](repeating: 0, count: keyLength)

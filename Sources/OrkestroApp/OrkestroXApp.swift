@@ -69,6 +69,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
         }
         Sessions.shared.closeAll()
+        // A password copied from the tree doesn't outlive the app on the clipboard.
+        model.clearCopiedPassword()
         Task { @MainActor in
             await VpnController.shared.quit()
             NSApp.reply(toApplicationShouldTerminate: true)

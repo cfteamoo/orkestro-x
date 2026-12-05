@@ -61,7 +61,7 @@ final class SshSession: NSObject, TerminalViewDelegate {
             let entry = TrustEntry(kind: .ssh, host: n.host, port: n.port, fingerprint: key.fingerprint, keyType: key.type,
                                    savedAt: ISO8601DateFormatter().string(from: Date()))
             let on = n.onOff("hostKeyCheck") ?? AppModel.shared.settings.bool("sshHostKeyCheck")
-            guard await Sessions.shared.checkTrust(entry, enabled: on) else { throw SshError.hostKeyRejected }
+            guard await Sessions.shared.checkTrust(entry, enabled: on, session: state.id) else { throw SshError.hostKeyRejected }
         }
         let (cols, rows) = (self.cols, self.rows)
         let sh = SshShell(conn: c)
@@ -89,7 +89,8 @@ final class SshSession: NSObject, TerminalViewDelegate {
         }
         if endedBar { terminal.feed(text: "\r\n" + L.t("session.reconnectedLine") + "\r\n") }
         endedBar = false
-        if let dir = state.startDir {
+        // Never typed with a control character in it (see FilesSession.openTerminal).
+        if let dir = state.startDir, !RemotePath.hasControlCharacters(dir) {
             // Single quotes keep spaces and $ as they are; a ' inside becomes '\''.
             let quoted = "'" + dir.replacingOccurrences(of: "'", with: "'\\''") + "'"
             sh.write(Data("cd \(quoted)\n".utf8))

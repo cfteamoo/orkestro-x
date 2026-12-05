@@ -1,5 +1,57 @@
 # Orkestro X release notes
 
+## 0.41
+
+Security and reliability fixes after a review of the code. Nothing in everyday use looks different
+except the lines marked "visible".
+
+- **Import from Remote Desktop Manager.** The copy of each imported RDM record that Orkestro X
+  keeps (so that an export back to .rdm loses nothing) no longer contains RDM's own form of the
+  passwords or the password history: RDM protects them with a key that is the same for everyone,
+  so they could be read from the connections file without its key. Records imported earlier are
+  cleaned when the file is opened, and so are the backups. Passwords themselves, and export to
+  .rdm, work as before.
+- **FTPS, with the certificate check on.** The accepted certificate's key is now required in the
+  TLS handshake of every connection — login, transfers, reconnects — before the username and
+  password are sent. Before, the check came after the login. If the certificate can't be read,
+  there is no connection.
+- **Files from another Orkestro X (.orkestro-share).** Only known settings are taken from the
+  file. The address, port and username come only from their own fields, so a file can no longer
+  move an existing connection to another address while keeping its saved password. A file can
+  turn a server check on for a connection, never off.
+- **No more crashes on damaged data:** made-up numbers in a shared file, in the connections file,
+  in file sizes from a server and in a picture from an RDP server's clipboard.
+- **Backups (visible).** A backup made with another key — for example before the master password
+  was turned on — is marked "another encryption key" in Settings → Security and can't be
+  restored; before, restoring it replaced the connections file and then failed. A damaged backup
+  is marked too.
+- **RDP with NLA on** accepts NLA only. Before, a server (or someone in between) could answer
+  "TLS without NLA" and get the password. A very old server without NLA now needs NLA turned
+  off in the connection's properties.
+- **Connection counts (visible).** With Home off and nothing open, the page says how many
+  connections there are by type ("48 connections · RDP 30 · SSH 10 · SFTP 5 · FTP 3") instead of
+  "No open connections". Home shows the same line: SFTP apart from FTP, no folder count.
+- **Two questions at once (visible).** When two connections ask for a password or about a server
+  key at the same moment, the questions are shown one after the other. Before, the second replaced
+  the first and the first tab stayed "connecting" for good. Closing a tab takes its question away.
+- **RDP errors in plain words (visible):** "Wrong username or password", "The password has
+  expired", "The account is locked" and so on; FreeRDP's own text is shown small under it.
+- **Certificate window (visible)** says why the certificate needs a look: issued by the server
+  itself (usual for RDP) or by an unknown authority, and whether its name matches the address.
+- **A failed save of the connections file (visible)** stays on screen until it is closed or a
+  later save works, and is written to the log. Before, the notice disappeared after 6 seconds.
+- **A copied password** stays on this Mac (it is not handed to your other devices through
+  Universal Clipboard) and is removed from the clipboard when Orkestro X quits, not only after
+  60 seconds.
+- **Names from a server with line breaks or other control characters** are refused in "Open in
+  Terminal" and in FTP commands: such a name could run a command of its own.
+- **Export to .rdm (visible)** asks whether to include passwords, and says that an .rdm file keeps
+  them in a form anyone with the file can read. A folder exported from the tree goes through the
+  same window.
+- Build: a release is published only when the tests pass; the build stops if a library the app
+  needs is missing; only the publishing step may write to the repository.
+- Tests, comments and notes use made-up names only.
+
 ## 0.40
 
 - The company label on a tab is shown only where it tells tabs apart: when another open tab has
@@ -34,7 +86,7 @@
   the tree while connected, grey and dimmed once the session has ended.
 - Tabs have a second line with the company (the connection's folder). Settings → Appearance →
   Tabs: on or off, how long the company may be (short, medium, long, in full), with or without
-  the bracketed tail ("LFB (CF-3, 11)" → "LFB").
+  the bracketed tail ("Acme (AB-3, 11)" → "Acme").
 - File → Reopen Closed Tab (⇧⌘T) opens the connection of the tab closed last.
 - The sidebar keeps its width between launches: only a width set by dragging the divider (or the
   double click) is saved, and it is set outright at launch.

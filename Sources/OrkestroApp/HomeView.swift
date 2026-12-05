@@ -91,21 +91,10 @@ struct HomeView: View {
         return path.isEmpty ? host : "\(host) — \(path)"
     }
 
-    /// "12 connections · RDP 5 · SSH 6 · FTP 1 · 3 folders" (FTP only when there is any).
+    /// "48 connections  ·  RDP 30  ·  SSH 10  ·  SFTP 5  ·  FTP 3" (no folders; types without
+    /// any are left out) — the same line as the empty page when Home is off.
     private var totals: some View {
-        let conns = model.nodes.filter { !$0.isFolder }
-        let count = { (k: NodeKind) in conns.filter { $0.kind == k }.count }
-        let folders = model.nodes.filter(\.isFolder).count
-        var parts = [L.t("home.total", conns.count), "RDP \(count(.rdp))", "SSH \(count(.ssh))"]
-        if count(.ftp) > 0 { parts.append("FTP \(count(.ftp))") }
-        parts.append(L.t("home.folders", folders))
-        return VStack(spacing: 6) {
-            if model.nodes.isEmpty {
-                Text(L.t("home.noConnections")).foregroundStyle(.secondary)
-            } else {
-                Text(parts.joined(separator: " · ")).foregroundStyle(.secondary)
-            }
-        }
+        Text(L.connectionStats(model.nodes)).foregroundStyle(.secondary)
     }
 
     private var statusLine: some View {
@@ -157,8 +146,17 @@ struct NotificationStack: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
             ForEach(model.toasts) { t in
-                Text(t.text)
-                    .font(.system(size: 12, weight: .medium))
+                HStack(alignment: .top, spacing: 8) {
+                    Text(t.text)
+                        .font(.system(size: 12, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                    // A notice that stays until it is closed (as the file cards' cross).
+                    if t.sticky {
+                        Button { model.dismiss(toast: t.id) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                            .buttonStyle(.borderless)
+                            .help(L.t("common.close"))
+                    }
+                }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(DialogColors.notice, in: RoundedRectangle(cornerRadius: 9))

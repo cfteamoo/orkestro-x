@@ -15,7 +15,8 @@ struct ImportFlow: Identifiable {
     var target: String?
 }
 
-/// Export: what to write (whole tree / checked folders) and, for .orkestro-share, a password.
+/// Export: what to write (whole tree / checked folders); for .orkestro-share, a password; for
+/// .rdm, with or without the connections' passwords.
 struct ExportFlow: Identifiable {
     enum Format { case rdm, share }
     let id = UUID()
@@ -103,18 +104,16 @@ final class ImportExport {
             model.exportFlow = ExportFlow(format: format, folderIds: nil, name: "Orkestro X")
             return
         }
-        // A folder from the tree: with every folder inside it.
+        // A folder from the tree: with every folder inside it. Both formats go through the sheet:
+        // .orkestro-share asks for a password, .rdm whether the passwords go into the file.
         let inside = Tree.descendantIds(model.nodes, of: folder.id).filter { model.node($0)?.isFolder == true }
         let all = [folder.id] + Array(inside)
-        if format == .rdm {
-            write(format: .rdm, folderIds: all, password: nil, name: folder.name)
-        } else {
-            model.exportFlow = ExportFlow(format: .share, folderIds: all, name: folder.name)
-        }
+        model.exportFlow = ExportFlow(format: format, folderIds: all, name: folder.name)
     }
 
-    /// Save panel, then the file. folderIds nil = the whole tree.
-    func write(format: Format, folderIds: [String]?, password: String?, name: String) {
+    /// Save panel, then the file. folderIds nil = the whole tree. `rdmPasswords`: an .rdm with the
+    /// connections' passwords (in RDM's own, readable form) or without them.
+    func write(format: Format, folderIds: [String]?, password: String?, name: String, rdmPasswords: Bool = true) {
         model.exportFlow = nil
         let panel = NSSavePanel()
         let ext = format == .rdm ? "rdm" : Share.fileExtension
@@ -130,7 +129,7 @@ final class ImportExport {
             let text: String
             let count: Int
             if format == .rdm {
-                let r = try Rdm.export(nodes, folders: sel, decrypt: { try store.decrypt($0) })
+                let r = try Rdm.export(nodes, folders: sel, passwords: rdmPasswords, decrypt: { try store.decrypt($0) })
                 text = r.xml
                 count = r.passwords
             } else {
@@ -139,7 +138,9 @@ final class ImportExport {
                 count = entries.filter { $0["password"] != nil }.count
             }
             try Data(text.utf8).write(to: url, options: .atomic)
-            notice(L.t("rdm.exportDone"), [L.t(format == .rdm ? "rdm.saved" : "rdm.savedShare", count)], style: .informational)
+            let saved = format == .share ? L.t("rdm.savedShare", count)
+                : rdmPasswords ? L.t("rdm.saved", count) : L.t("rdm.savedNoPasswords")
+            notice(L.t("rdm.exportDone"), [saved], style: .informational)
         } catch {
             notice(L.t("rdm.exportFailed"), [model.message(error)], style: .critical)
         }
@@ -335,6 +336,8 @@ struct ExportSheet: View {
     @State private var checked = Set<String>()
     @State private var password = ""
     @State private var again = ""
+    /// .rdm: write the connections' passwords into the file.
+    @State private var rdmPasswords = true
 
     private var share: Bool { flow.format == .share }
 
@@ -386,13 +389,30 @@ struct ExportSheet: View {
                     }
                     Text(L.t("rdm.shareHint")).font(.caption).foregroundStyle(.secondary)
                 }
+            } else {
+                // An .rdm keeps passwords in a form anyone with the file can read: say so, and
+                // offer the file without them.
+                GroupBox(L.t("rdm.exportPasswords")) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("", selection: $rdmPasswords) {
+                            Text(L.t("rdm.withPasswords")).tag(true)
+                            Text(L.t("rdm.withoutPasswords")).tag(false)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        Text(L.t("rdm.exportWarn")).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(6)
+                }
             }
             HStack {
                 Spacer()
                 Button(L.t("common.cancel")) { model.exportFlow = nil }.keyboardShortcut(.cancelAction)
                 Button(L.t("rdm.exportButton")) {
                     let ids = flow.folderIds ?? (all ? nil : Array(checked))
-                    ImportExport.shared.write(format: flow.format, folderIds: ids, password: share ? password : nil, name: flow.name)
+                    ImportExport.shared.write(format: flow.format, folderIds: ids, password: share ? password : nil, name: flow.name,
+                                              rdmPasswords: rdmPasswords)
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(passwordError != nil || (flow.folderIds == nil && !all && checked.isEmpty))

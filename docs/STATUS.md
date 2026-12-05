@@ -1,52 +1,50 @@
 # Status
 
-Kept up to date for the owner and for future sessions. Spec: `docs/FEATURES.md`.
+Kept up to date for the owner and for future sessions. Spec: `docs/FEATURES.md`; what each build
+changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-- **0.1** (2.12.2026, pre-release): first build that compiles; nothing checked on a Mac yet.
+Pre-releases **0.1 – 0.41** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+and the owner has checked it.
 
-## Done
+## What is there
 
-- **Core (`OrkestroCore`, tested on Linux):** JSON model that keeps unknown fields;
-  Orkestro's schema-2 vault (AES-256-GCM, Argon2id master password — key derivation checked
-  against Orkestro's own output), migrations, atomic writes, backups (auto/manual/update/restore),
-  copy from Orkestro on first launch, merge; tree operations; UI strings en/ru (generated from
-  Orkestro's tables, `tools/gen-strings.cjs`); VPN parsers and engine (same behaviour as Orkestro's
-  vpn.ts, tested with fake system ops); SSH client on libssh2 (TCP with timeout, host key SHA256,
-  password + keyboard-interactive, pty shell loop) tested against a real sshd in CI.
-- **Files core:** SFTP on libssh2 (browse connection + one connection per running transfer, cancel
-  cuts the socket, keepalive, lost-connection report); FTP/FTPS on the system libcurl (explicit and
-  implicit TLS, TLS session reuse, MLSD → `LIST -a` → `LIST`, certificate fetched before the
-  password is sent when the check is on, one retry on a fresh connection when a transfer breaks
-  before the first byte); listing parsers (MLSD, Unix, Windows/IIS); `FilesEngine` (folder-aware
-  transfers, combined progress, 1–4 at a time, cancel, free local names, open/edit with upload-back
-  by watching the file). Live tests against sshd and vsftpd (plain, explicit, implicit TLS) in CI.
-- **Import/export core:** .rdm with RDM's built-in key (Triple DES in plain Swift, tables checked
-  against OpenSSL; real RDM fixtures from Orkestro), XML ⇄ JSON in Orkestro's shape (`foreign.rdm`),
-  merge (folders reused, connections updated), checked folders, export in RDM's element order;
-  `.orkestro-share` (Argon2id + AES-256-GCM).
-- **RDP core:** helper protocol both ways (frame reader without quadratic copying), display
-  settings with inheritance, High DPI geometry and helper options, Mac key codes → scancodes
-  (ISO swap), modifier mapping, wheel notches, helper process wrapper (tested with a stand-in).
-  `native/rdp-helper` is Orkestro's helper (owner's C code on FreeRDP 3), built, tested and bundled
-  into `Contents/Helpers` by the Release workflow.
-- **App (`OrkestroApp`, macOS only, compiles since 0.1, not checked on a Mac yet):**
-  window with tabs in the title bar, sidebar tree, toolbar, Home, editors, Settings, unlock,
-  first-launch copy offer, toasts, concealed password copy, menus, VPN controller, update check,
-  log, sessions, SSH terminal tab (SwiftTerm, ⌘F find bar), **file tab** (table, history,
-  breadcrumbs, menus, drag from Finder, sheets, clashes, transfers panel, Dock/Finder progress,
-  cards, Open in Terminal), **import/export sheets**, **RDP tab** (helper session, picture, keys,
-  mouse, trackpad, cursors, clipboard text/images/files, certificate check, Connection Info).
-- **CI:** Tests (Linux: sshd + two vsftpd). Release builds on the owner's Mac (self-hosted runner
-  `orkestro-mac`, Xcode 26 or newer — it has 27; Homebrew libssh2, freerdp, pkg-config installed
-  once) and publishes from a Linux job (only when VERSION is new and RELEASE_NOTES.md has its
-  section). Retry release build is left from the GitHub-machine days (harmless).
+- **Core (`OrkestroCore`, no AppKit, tested on Linux):** JSON model that keeps unknown fields;
+  Orkestro's schema-2 vault (AES-256-GCM, Argon2id master password), migrations, atomic writes,
+  backups and safe restore, copy from Orkestro on first launch; tree operations; UI strings en/ru;
+  VPN parsers and engine; SSH on libssh2; files: SFTP on libssh2, FTP/FTPS on the system libcurl
+  with the accepted certificate's key pinned, `FilesEngine`; import/export: .rdm (RDM's built-in
+  key) and `.orkestro-share`; RDP: helper protocol, display settings, key codes; plain words for
+  raw connection errors; a small X.509 reader for the trust check.
+- **App (`OrkestroApp`, macOS only):** AppKit life cycle with its own menu bar; one window with a
+  compact system toolbar, icons and tabs in a title bar accessory (`WindowStrip`); sidebar tree,
+  Home, editors, Settings; SSH terminal tab (SwiftTerm); file tab; RDP tab (helper session, Metal
+  or Core Graphics picture, clipboard text/images/files, certificate check); VPN controller;
+  notifications; update check; log.
+- **RDP helper (`native/rdp-helper`):** Orkestro's helper (C on FreeRDP 3), a separate process.
+- **CI:** Tests on Linux against a real sshd and two vsftpd — for every push to a working branch,
+  and as a job of Release for a push to main. Release builds on the owner's Mac (self-hosted
+  runner) and publishes from a Linux job only when VERSION is new, RELEASE_NOTES.md has its
+  section and the tests pass.
 
-## Next
+## Checked by the owner on a Mac
 
-1. The owner tries 0.1; fix what he reports.
-2. Go through `docs/FEATURES.md` item by item.
+- 0.1 / 0.2: launch and copy from Orkestro, SSH, SFTP, FTP, VPN, .rdm import, tab dragging, the
+  terminal cursor, RDP with DOMAIN\user, the Settings button.
+- 0.3 – 0.9: menus, tree, Home, the dark icon, the system sidebar, the Properties layout, tabs,
+  notifications, server-to-server file copy, Dock progress, the compact toolbar, the open
+  connection's icon, "Session ended" (RDP / files), the app icon, the VPN dot.
+- 0.39 and 0.40: every item of both builds (5 Dec 2026).
+- **0.41 is not checked yet.** Its changes to windows (the question sheets shown in turn, the
+  notice that stays, the export window, the backups list) and the FTPS key pinning with the
+  system libcurl of macOS are "not checked on a Mac" until the owner confirms them.
 
-Everything about windows, focus, menus, keys, the clipboard and the RDP picture is not checked
-on a Mac.
+## Put off (the owner's decisions)
+
+- Server checks (SSH key, FTPS and RDP certificates) stay off by default.
+- Later: rewriting the commit history (real names in old commits); locking with the master
+  password (manual, on sleep), changing it; Developer ID signature and notarization; a licence;
+  a sandbox for the RDP helper; FreeRDP built from pinned sources; the key in the Keychain.
+- Not taken: quarantine for downloaded files, the SSH loop's polling, a clipboard per RDP
+  session, the terminal's clipboard write (OSC 52) as a setting, uploads through a temporary name.

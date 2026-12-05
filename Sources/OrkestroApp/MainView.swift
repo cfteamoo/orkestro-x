@@ -123,12 +123,15 @@ struct TabContent: View {
     }
 }
 
-/// Home hidden and no connection open (as in Orkestro): an empty page that moves the window.
+/// Home hidden and no connection open (as in Orkestro): a page that moves the window and says
+/// how many connections there are, by type — the same line as on Home.
 struct NoTabsView: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
         ZStack {
             WindowDragArea()
-            Text(L.t("home.noTabs"))
+            Text(L.connectionStats(model.nodes))
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .allowsHitTesting(false)

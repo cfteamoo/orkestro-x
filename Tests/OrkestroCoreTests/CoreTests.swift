@@ -113,10 +113,10 @@ final class VaultFileTests: XCTestCase {
 
 final class TreeTests: XCTestCase {
     func testPlainName() {
-        XCTAssertEqual(Tree.plainName("ЛФБ (CF-3, 11)"), "ЛФБ")
-        XCTAssertEqual(Tree.plainName("Катран, Родис( CF-2, 11)"), "Катран, Родис")
-        XCTAssertEqual(Tree.plainName("Два настроения ОФИС"), "Два настроения ОФИС")
-        XCTAssertEqual(Tree.plainName("(CF-1)"), "(CF-1)")
+        XCTAssertEqual(Tree.plainName("Ромашка (AB-3, 11)"), "Ромашка")
+        XCTAssertEqual(Tree.plainName("Василёк, Лютик( AB-2, 11)"), "Василёк, Лютик")
+        XCTAssertEqual(Tree.plainName("Ромашка ОФИС"), "Ромашка ОФИС")
+        XCTAssertEqual(Tree.plainName("(AB-1)"), "(AB-1)")
         XCTAssertEqual(Tree.plainName("A (x) b"), "A (x) b")
     }
 

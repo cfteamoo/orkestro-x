@@ -181,7 +181,8 @@ public final class FilesEngine: @unchecked Sendable {
             let progress = Throttle(info)
             do {
                 let items = try plan(backend, &info)
-                info.total = items.reduce(0) { $0 + $1.size }
+                // Sizes are the server's word: a sum that can't overflow, negative ones count as 0.
+                info.total = items.reduce(0) { $0.addingClamped(Swift.max(0, $1.size)) }
                 info.state = .running
                 emit(info)
                 // The progress events carry this state and total (made before, they said
@@ -190,8 +191,8 @@ public final class FilesEngine: @unchecked Sendable {
                 for it in items {
                     if flag.isCancelled { throw FilesError.canceled }
                     let before = info.done
-                    try copy(backend, it, flag) { n in progress.update(before + n, emit) }
-                    info.done = before + it.size
+                    try copy(backend, it, flag) { n in progress.update(before.addingClamped(n), emit) }
+                    info.done = before.addingClamped(Swift.max(0, it.size))
                     progress.set(info.done)
                 }
                 info.state = .done

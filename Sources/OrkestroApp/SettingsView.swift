@@ -622,7 +622,9 @@ struct SecuritySettings: View {
                         }
                         Spacer()
                         Text(L.bytes(bk.size)).foregroundStyle(.secondary).font(.caption)
+                        // A backup that can't be opened here says why, and can't be restored.
                         Button(L.t("backup.restore")) { restore(bk) }
+                            .disabled(bk.access == .otherKey || bk.access == .damaged)
                     }
                 }
             }
@@ -631,11 +633,18 @@ struct SecuritySettings: View {
         .onAppear(perform: reload)
     }
 
-    private func reload() { backups = model.store.listBackups() }
+    private func reload() { backups = model.store.listBackups(checkAccess: true) }
 
+    /// "Automatic", and for a backup that needs a word about opening it: "Automatic · another
+    /// encryption key — cannot be opened on this Mac" (as in Orkestro).
     private func kindText(_ b: BackupInfo) -> String {
-        if b.kind == .update { return L.t("backup.beforeVersion", b.version ?? "") }
-        return L.t("backup.kinds.\(b.kind.rawValue)")
+        let kind = b.kind == .update ? L.t("backup.beforeVersion", b.version ?? "") : L.t("backup.kinds.\(b.kind.rawValue)")
+        switch b.access {
+        case .key: return kind
+        case .master: return kind + " · " + L.t("backup.withMaster")
+        case .otherKey: return kind + " · " + L.t("backup.otherKey")
+        case .damaged: return kind + " · " + L.t("backup.damaged")
+        }
     }
 
     private func turnOn() {
@@ -677,7 +686,15 @@ struct SecuritySettings: View {
                 model.nodes = model.store.nodes
             }
             model.toast(L.t("backup.restored"))
-        } catch { model.toast(L.t("backup.restoreFailed"), tone: .error) }
+        } catch {
+            // Nothing was changed; the reason is said (a backup made with another key, a damaged file).
+            let why = NSAlert()
+            why.alertStyle = .warning
+            why.messageText = L.t("backup.restoreFailed")
+            why.informativeText = model.message(error)
+            why.addButton(withTitle: L.t("common.ok"))
+            why.runModal()
+        }
         reload()
     }
 }

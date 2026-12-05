@@ -473,6 +473,39 @@ final class LiveFilesTests: XCTestCase {
         }
     }
 
+    /// With the certificate accepted, its key is pinned: a connection whose server shows another
+    /// key ends in the TLS handshake — before the username and password are sent. (Here the pin
+    /// is a made-up one and the password is wrong: "wrong password" would mean it was sent.)
+    func testFtpsPinnedKeyIsCheckedBeforeLogin() async throws {
+        guard let port = env["ORKX_FTP_PORT"].flatMap(Int.init), let ftps = env["ORKX_FTPS_PORT"].flatMap(Int.init) else {
+            throw XCTSkip("no test ftp")
+        }
+        for (p, enc) in [(port, FtpBackend.Encryption.explicit), (ftps, FtpBackend.Encryption.implicit)] {
+            var o = FtpBackend.Options(host: "127.0.0.1", port: p, user: user, password: "not the password", encryption: enc)
+            o.pinnedKey = Data(repeating: 7, count: 32).base64EncodedString()
+            do {
+                _ = try await FtpBackend.connect(o, trust: nil)
+                XCTFail("connected to a server with another key")
+            } catch {
+                XCTAssertEqual(error as? FtpError, .certRejected, "\(enc)")
+            }
+        }
+        // The accepted certificate's own key lets the same server through, transfers included.
+        let b = try await FtpBackend.connect(.init(host: "127.0.0.1", port: port, user: user, password: password, encryption: .explicit)) { _ in true }
+        XCTAssertNotNil(b.opts.pinnedKey)
+        XCTAssertEqual(b.opts.pinnedKey, b.certificate?.chain.first.flatMap { X509Info(der: $0) }?.publicKeyPin)
+        try await roundTrip(b, label: "ftpes-pinned")
+        // A pin can't be kept on a connection without TLS: nothing is sent.
+        var plainFtp = FtpBackend.Options(host: "127.0.0.1", port: port, user: user, password: password, encryption: .none)
+        plainFtp.pinnedKey = b.opts.pinnedKey
+        do {
+            _ = try await FtpBackend.connect(plainFtp, trust: nil)
+            XCTFail("a pinned key without TLS")
+        } catch {
+            XCTAssertEqual(error as? FtpError, .certRejected)
+        }
+    }
+
     func testFtpsImplicit() async throws {
         guard let port = env["ORKX_FTPS_PORT"].flatMap(Int.init) else { throw XCTSkip("no test ftps") }
         let b = try await FtpBackend.connect(.init(host: "127.0.0.1", port: port, user: user, password: password, encryption: .implicit), trust: nil)

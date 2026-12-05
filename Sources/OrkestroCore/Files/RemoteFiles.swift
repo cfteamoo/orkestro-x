@@ -41,6 +41,13 @@ public enum RemoteSortKey: String, Sendable, CaseIterable {
 }
 
 public enum RemotePath {
+    /// Line breaks, escape and the other control characters (below U+0020, and U+007F). A name
+    /// with one must never be typed into a terminal or put into an FTP command as it is: what
+    /// follows the character would run as a command of its own.
+    public static func hasControlCharacters(_ s: String) -> Bool {
+        s.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
+    }
+
     /// Remote paths are POSIX: always "/" and absolute.
     public static func join(_ dir: String, _ name: String) -> String {
         if dir.isEmpty || dir == "/" { return "/" + name }
@@ -116,7 +123,7 @@ public enum RemoteFiles {
     /// A file or folder name the user typed: no slashes, not "." or "..".
     public static func validName(_ name: String) -> Bool {
         let n = name.trimmingCharacters(in: .whitespaces)
-        return !n.isEmpty && n != "." && n != ".." && !n.contains("/") && !n.contains("\0")
+        return !n.isEmpty && n != "." && n != ".." && !n.contains("/") && !RemotePath.hasControlCharacters(n)
     }
 
     /// POSIX mode → "drwxr-xr-x" (setuid/setgid/sticky shown as s/S, t/T like ls).

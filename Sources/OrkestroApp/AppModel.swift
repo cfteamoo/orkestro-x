@@ -78,13 +78,21 @@ final class AppModel {
     var focusSearch = 0
     var aboutVisible = false
     var toasts: [Toast] = []
+    /// The question on screen now (one sheet of each kind at a time); see `ask`.
     var credentialAsk: CredentialAsk?
     var trustAsk: TrustAsk?
+    /// Asked while another one of its kind is on screen: shown after it, in the order asked.
+    @ObservationIgnored private var credentialQueue: [CredentialAsk] = []
+    @ObservationIgnored private var trustQueue: [TrustAsk] = []
     var importFlow: ImportFlow?
     var exportFlow: ExportFlow?
     var backupError: String?
 
     private var clipboardClear: Task<Void, Never>?
+    /// The clipboard's change count right after a password was copied (nil: none is there).
+    @ObservationIgnored private var copiedPasswordCount: Int?
+    /// The "not saved" notice on screen, if any.
+    @ObservationIgnored private var saveErrorToast: UUID?
     /// SwiftUI's own way to open the Settings window (set by the main view).
 
     private init() {}
@@ -181,11 +189,58 @@ final class AppModel {
 
     // MARK: Saving
 
+    /// A failed save stays on screen until it is closed (or until a later save works) and goes
+    /// into the log: missed, it would mean working on with changes that exist only in memory.
     func save() {
         do {
             try store.save(nodes: nodes, settings: settings)
+            if let id = saveErrorToast {
+                saveErrorToast = nil
+                dismiss(toast: id)
+            }
         } catch {
-            toast(message(error), tone: .error)
+            let why = message(error)
+            Log.shared.warn("connections file not saved: \(why)")
+            if let id = saveErrorToast, toasts.contains(where: { $0.id == id }) { return }
+            saveErrorToast = toast(L.t("toast.saveFailed", why), tone: .error, sticky: true)
+        }
+    }
+
+    // MARK: Questions (password, server identity)
+
+    /// Show the question, or put it in line behind the one on screen. Two connections that ask
+    /// at the same moment each get their answer (one slot used to lose the first question, and
+    /// its tab stayed "connecting" for good).
+    func ask(_ a: CredentialAsk) {
+        if credentialAsk == nil { credentialAsk = a } else { credentialQueue.append(a) }
+    }
+
+    func ask(_ a: TrustAsk) {
+        if trustAsk == nil { trustAsk = a } else { trustQueue.append(a) }
+    }
+
+    /// The question on screen was answered: the next one in line takes its place.
+    func credentialAnswered() {
+        credentialAsk = credentialQueue.isEmpty ? nil : credentialQueue.removeFirst()
+    }
+
+    func trustAnswered() {
+        trustAsk = trustQueue.isEmpty ? nil : trustQueue.removeFirst()
+    }
+
+    /// A tab was closed or connects anew: its questions are answered "no" and leave the line.
+    func dropAsks(session id: String) {
+        for a in credentialQueue where a.id == id { a.continuation.resume(returning: nil) }
+        credentialQueue.removeAll { $0.id == id }
+        for a in trustQueue where a.session == id { a.continuation.resume(returning: .reject) }
+        trustQueue.removeAll { $0.session == id }
+        if let a = credentialAsk, a.id == id {
+            credentialAnswered()
+            a.continuation.resume(returning: nil)
+        }
+        if let a = trustAsk, a.session == id {
+            trustAnswered()
+            a.continuation.resume(returning: .reject)
         }
     }
 
@@ -377,20 +432,29 @@ final class AppModel {
         toast(L.t("toast.copiedWhat", what))
     }
 
-    /// A password to the clipboard: concealed, cleared after 60 s.
+    /// A password to the clipboard: concealed, for this Mac only (not handed to the user's other
+    /// devices by Universal Clipboard), cleared after 60 s and when the app quits.
     func copyPasswordText(_ pw: String) {
         guard !pw.isEmpty else { toast(L.t("toast.noPassword")); return }
         let pb = NSPasteboard.general
-        pb.clearContents()
+        pb.prepareForNewContents(with: .currentHostOnly)
         pb.setString(pw, forType: .string)
         pb.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         let count = pb.changeCount
+        copiedPasswordCount = count
         clipboardClear?.cancel()
         clipboardClear = Task { @MainActor in
             try? await Task.sleep(for: .seconds(60))
-            if !Task.isCancelled, NSPasteboard.general.changeCount == count { NSPasteboard.general.clearContents() }
+            if !Task.isCancelled, self.copiedPasswordCount == count { self.clearCopiedPassword() }
         }
         toast(L.t("toast.passwordCopied"))
+    }
+
+    /// Remove a copied password that is still on the clipboard (after 60 s, and on quit).
+    func clearCopiedPassword() {
+        guard let count = copiedPasswordCount else { return }
+        copiedPasswordCount = nil
+        if NSPasteboard.general.changeCount == count { NSPasteboard.general.clearContents() }
     }
 
     // MARK: View
@@ -424,14 +488,22 @@ final class AppModel {
 
     // MARK: Toasts
 
-    func toast(_ text: String, tone: Toast.Tone = .info) {
-        let t = Toast(text: text, tone: tone)
+    /// A notice in the corner: gone by itself after 2.5 s (errors 6 s), or — `sticky` — only when
+    /// the user closes it.
+    @discardableResult
+    func toast(_ text: String, tone: Toast.Tone = .info, sticky: Bool = false) -> UUID {
+        let t = Toast(text: text, tone: tone, sticky: sticky)
         toasts.append(t)
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(tone == .error ? 6 : 2.5))
-            self.toasts.removeAll { $0.id == t.id }
+        if !sticky {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(tone == .error ? 6 : 2.5))
+                self.toasts.removeAll { $0.id == t.id }
+            }
         }
+        return t.id
     }
+
+    func dismiss(toast id: UUID) { toasts.removeAll { $0.id == id } }
 
     // MARK: Tabs
 
@@ -551,6 +623,8 @@ struct Toast: Identifiable, Equatable {
     let id = UUID()
     var text: String
     var tone: Tone
+    /// Stays until the user closes it.
+    var sticky = false
 }
 
 /// WindowStrip's place in the window and the sidebar's right edge (window coordinates; edge 0 =

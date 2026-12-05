@@ -11,6 +11,11 @@ import Foundation
 //   RDP:  Url (address, port after ':'), RDP/UserName, RDP/Domain, RDP/SafePassword
 //   SSH:  Terminal/Host, Terminal/Port, Terminal/Username, Terminal/SafePassword
 //   MetaInformation/PasswordHistory — not imported, not written back.
+//
+// The rest of a Connection is kept with the node (`foreign.rdm`) so that an export back loses
+// nothing — but never RDM's passwords: SafePassword is encrypted with a key that is the same in
+// every copy of RDM, so anyone could read it from the connections file. Passwords live only in
+// the node's own encrypted `password`.
 
 /// One entry of a file, before it becomes a tree node.
 public struct ImportedEntry: Sendable, Equatable {
@@ -24,7 +29,7 @@ public struct ImportedEntry: Sendable, Equatable {
     public var domain: String?
     /// RDM's SafePassword, as in the file.
     public var safePassword: String?
-    /// The whole RDM Connection, kept for a lossless export back.
+    /// The whole RDM Connection (build() keeps it without its passwords, for an export back).
     public var raw: [String: JSONValue]
     /// .orkestro-share: the password in plain text (the file itself is encrypted).
     public var plainPassword: String?
@@ -275,10 +280,12 @@ public enum Rdm {
         }
 
         for e in file.entries {
+            // Settings from a shared file: only the known ones, with values of the right kind.
+            let extra = Share.cleanExtra(e.extra ?? [:], kind: e.kind)
             if e.kind == .folder {
                 let id = ensureFolder(e.parentPath + [e.name])
-                if let extra = e.extra, let id, let i = res.nodes.firstIndex(where: { $0.id == id }) {
-                    for (k, v) in extra where !Self.identityKeys.contains(k) { res.nodes[i].raw[k] = v }
+                if let id, let i = res.nodes.firstIndex(where: { $0.id == id }) {
+                    for (k, v) in extra { res.nodes[i].raw[k] = v }
                 }
                 continue
             }
@@ -289,7 +296,7 @@ public enum Rdm {
                 $0.kind == e.kind && $0.parentId == parent && same($0.name, e.name) && same($0.host, host)
             }) {
                 var n = res.nodes[i]
-                for (k, v) in e.extra ?? [:] where !Self.identityKeys.contains(k) { n.raw[k] = v }
+                for (k, v) in extra { n.raw[k] = v }
                 n.username = e.username ?? ""
                 if let p = e.port { n.port = p }
                 if let secret { n.password = secret }
@@ -300,7 +307,7 @@ public enum Rdm {
                 continue
             }
             var n = Node(kind: e.kind, name: e.name, parentId: parent, order: Tree.nextOrder(res.nodes, parentId: parent))
-            for (k, v) in e.extra ?? [:] where !Self.identityKeys.contains(k) { n.raw[k] = v }
+            for (k, v) in extra { n.raw[k] = v }
             n.host = host
             n.username = e.username ?? ""
             n.password = secret
@@ -322,21 +329,93 @@ public enum Rdm {
         return res
     }
 
-    /// Fields a shared file may not overwrite (they belong to this tree).
-    static let identityKeys: Set<String> = ["id", "kind", "name", "parentId", "order", "collapsed"]
-
     static func foreign(_ old: JSONValue?, rdm: [String: JSONValue]) -> JSONValue {
         var f = old?.objectValue ?? [:]
-        f["rdm"] = .object(rdm)
+        f["rdm"] = .object(scrubbed(rdm))
         return .object(f)
+    }
+
+    // MARK: no RDM passwords in the connections file
+
+    /// An RDM Connection as it may be kept in the connections file: without MetaInformation
+    /// (password history) and without any field that holds a password, passphrase or private key
+    /// (SafePassword and its relatives, at any depth). On/off settings with such a name stay.
+    static func scrubbed(_ rdm: [String: JSONValue]) -> [String: JSONValue] {
+        var out: [String: JSONValue] = [:]
+        for (k, v) in rdm {
+            if k == "MetaInformation" { continue }
+            let name = k.lowercased()
+            if name.contains("password") || name.contains("passphrase") || name.contains("privatekey") {
+                guard isFlag(v) else { continue }
+            }
+            out[k] = scrubbedValue(v)
+        }
+        return out
+    }
+
+    private static func scrubbedValue(_ v: JSONValue) -> JSONValue {
+        switch v {
+        case .object(let o): return .object(scrubbed(o))
+        case .array(let a): return .array(a.map { scrubbedValue($0) })
+        default: return v
+        }
+    }
+
+    /// true / false, as RDM writes its switches ("AllowPasswordSaving": "true").
+    private static func isFlag(_ v: JSONValue) -> Bool {
+        switch v {
+        case .bool: return true
+        case .string(let s): return ["true", "false"].contains(s.lowercased())
+        default: return false
+        }
+    }
+
+    /// Remove RDM's passwords from nodes imported before 0.41 (they were kept in `foreign.rdm`).
+    /// Returns whether anything changed.
+    @discardableResult
+    public static func scrubForeign(_ nodes: inout [Node]) -> Bool {
+        var changed = false
+        for i in nodes.indices {
+            guard var f = nodes[i].raw["foreign"]?.objectValue, let rdm = f["rdm"]?.objectValue else { continue }
+            let clean = scrubbed(rdm)
+            if clean != rdm {
+                f["rdm"] = .object(clean)
+                nodes[i].raw["foreign"] = .object(f)
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    /// The same for a connections file as text (a backup): the new text, or nil when the file
+    /// had nothing to remove or can't be read. Nothing else in the file is touched.
+    public static func scrubFile(_ data: Data) -> Data? {
+        guard var obj = (try? JSONValue.parse(data))?.objectValue, obj["app"]?.stringValue == "orkestro",
+              let list = obj["nodes"]?.arrayValue
+        else { return nil }
+        var changed = false
+        let cleaned: [JSONValue] = list.map { item in
+            guard var node = item.objectValue, var f = node["foreign"]?.objectValue, let rdm = f["rdm"]?.objectValue else { return item }
+            let clean = scrubbed(rdm)
+            if clean == rdm { return item }
+            f["rdm"] = .object(clean)
+            node["foreign"] = .object(f)
+            changed = true
+            return .object(node)
+        }
+        guard changed else { return nil }
+        obj["nodes"] = .array(cleaned)
+        return JSONValue.object(obj).data(pretty: true)
     }
 
     // MARK: export
 
     /// The tree (or these folders with the connections directly in them) as a file RDM opens
     /// without a password. FTP connections are left out: RDM has its own FTP format.
-    /// Returns the XML and how many passwords were written.
-    public static func export(_ nodes: [Node], folders: Set<String>?, decrypt: (Secret) throws -> String,
+    /// Passwords go in RDM's own form, which anyone with the file can read — or not at all
+    /// (`passwords: false`). Returns the XML and how many passwords were written.
+    public static func export(_ nodes: [Node], folders: Set<String>?, passwords: Bool = true,
+                              decrypt: (Secret) throws -> String,
                               databaseId: String = UUID().uuidString.lowercased()) rethrows -> (xml: String, passwords: Int) {
         var written = 0
         var list: [JSONValue] = []
@@ -344,8 +423,7 @@ public enum Rdm {
             if let sel = folders {
                 if n.isFolder ? !sel.contains(n.id) : !(n.parentId.map(sel.contains) ?? false) { continue }
             }
-            var c = n.raw["foreign"]?.objectValue?["rdm"]?.objectValue ?? [:]
-            c["MetaInformation"] = nil
+            var c = scrubbed(n.raw["foreign"]?.objectValue?["rdm"]?.objectValue ?? [:])
             c["Name"] = .string(n.name)
             c["Group"] = .string(groupPath(nodes, n, included: folders))
             switch n.kind {
@@ -360,7 +438,7 @@ public enum Rdm {
                 var rdp = c["RDP"]?.objectValue ?? [:]
                 rdp["UserName"] = .string(n.username)
                 rdp["Domain"] = n.domain.isEmpty ? nil : .string(n.domain)
-                if let s = n.password {
+                if passwords, let s = n.password {
                     rdp["SafePassword"] = .string(encodePassword(try decrypt(s), kind: .rdp))
                     written += 1
                 } else {
@@ -373,7 +451,7 @@ public enum Rdm {
                 t["Host"] = .string(n.host)
                 t["Port"] = n.port != 22 ? .string(String(n.port)) : nil
                 t["Username"] = .string(n.username)
-                if let s = n.password {
+                if passwords, let s = n.password {
                     t["SafePassword"] = .string(encodePassword(try decrypt(s), kind: .ssh))
                     written += 1
                 } else {

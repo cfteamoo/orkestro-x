@@ -1,8 +1,12 @@
+# The core's tests (Linux). Run for every push to a working branch and for pull requests; for a
+# push to main they run as a job of the Release workflow, which publishes only when they pass.
 name: Tests
 
 on:
   push:
+    branches-ignore: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -14,6 +18,8 @@ jobs:
     container: swift:6.2-noble
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: System libraries
         run: apt-get update -qq && apt-get install -y -qq libssh2-1-dev libcurl4-openssl-dev pkg-config openssh-server vsftpd openssl >/dev/null
       - name: UI strings exist

@@ -51,8 +51,9 @@ extension VaultFile {
         do { raw = try JSONValue.parse(data) } catch { throw VaultFormatError.damagedJson }
         guard let obj = raw.objectValue else { throw VaultFormatError.damagedObject }
         guard obj["app"]?.stringValue == "orkestro" else { throw VaultFormatError.notOrkestro }
-        guard let schema = obj["schema"]?.doubleValue else { throw VaultFormatError.noSchema }
-        if Int(schema) > schemaVersion { throw VaultFormatError.newerSchema(Int(schema)) }
+        // A whole number that fits an Int (anything else in a damaged file is "no schema").
+        guard let schema = obj["schema"]?.intValue, schema >= 0 else { throw VaultFormatError.noSchema }
+        if schema > schemaVersion { throw VaultFormatError.newerSchema(schema) }
         guard let sentinel = Secret(json: obj["sentinel"]) else { throw VaultFormatError.noSentinel }
 
         let savedSettings = obj["settings"]?.objectValue ?? [:]

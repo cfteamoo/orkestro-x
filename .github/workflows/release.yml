@@ -1,6 +1,6 @@
 # Builds Orkestro X on macOS for every push to main (only the newest push waits for a machine).
-# Publishes a release only when VERSION is new and RELEASE_NOTES.md has a section for it;
-# otherwise the build is a compile check and the .dmg is kept as a workflow artifact.
+# Publishes a release only when VERSION is new, RELEASE_NOTES.md has a section for it and the
+# tests pass; otherwise the build is a compile check and the .dmg is kept as a workflow artifact.
 name: Release
 
 on:
@@ -8,8 +8,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Every job only reads the repository; the publish job alone may write (it creates the release).
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -24,6 +25,8 @@ jobs:
       prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,6 +47,10 @@ jobs:
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
 
+  # The same tests as for a working branch; a release is not published without them.
+  tests:
+    uses: ./.github/workflows/test.yml
+
   build:
     needs: check
     # The owner's Mac (self-hosted runner "orkestro-mac"): GitHub's macOS machines are scarce.
@@ -52,9 +59,11 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
+      # No token is left in the checkout on the Mac.
       - uses: actions/checkout@v6
         with:
           clean: true
+          persist-credentials: false
 
       # Xcode 26 or newer (the owner's Mac has 27), without sudo: the selected one if it is new
       # enough, else the newest such Xcode in /Applications through DEVELOPER_DIR (this job only).
@@ -106,13 +115,18 @@ jobs:
           path: dist/*.dmg
           retention-days: 7
 
-  # Publishing runs on GitHub's Linux machine (the Mac only builds; it has no gh).
+  # Publishing runs on GitHub's Linux machine (the Mac only builds; it has no gh), and only
+  # after the tests have passed.
   publish:
-    needs: [check, build]
+    needs: [check, build, tests]
     if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: orkestro-x-dmg
@@ -121,10 +135,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.check.outputs.tag }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
         run: |
           awk '/^## /{n++} n==1' RELEASE_NOTES.md > notes.md
           PRE=""
-          [ "${{ needs.check.outputs.prerelease }}" = "true" ] && PRE="--prerelease"
+          [ "$PRERELEASE" = "true" ] && PRE="--prerelease"
           gh release create "$TAG" dist/*.dmg $PRE \
             --target "$GITHUB_SHA" \
             --title "Orkestro X ${TAG#v}" \

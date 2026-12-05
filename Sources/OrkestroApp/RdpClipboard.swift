@@ -230,7 +230,8 @@ final class RdpClipboard {
             if !roots.contains(root) { roots.append(root) }
             if !f.dir {
                 count += 1
-                bytes += f.size
+                // Sizes are the server's word: a sum that can't overflow, negative ones count as 0.
+                bytes = bytes.addingClamped(max(0, f.size))
             }
         }
         let label = roots.count == 1 ? roots[0] : L.filesCount(count)
@@ -369,15 +370,19 @@ final class RdpClipboard {
 
     /// A Windows DIB (BITMAPINFOHEADER + pixels) → PNG: a BMP file is a DIB with a 14-byte header.
     static func pngFromDib(_ dib: Data) -> Data? {
-        guard dib.count >= 40 else { return nil }
+        // The header is the server's: sizes are checked before they are used (a header size or a
+        // colour count made up to overflow the 32-bit fields below would stop the app).
+        guard dib.count >= 40, dib.count <= 512 * 1024 * 1024 else { return nil }
         let b = [UInt8](dib.prefix(40))
         let headerSize = Int(b[0]) | Int(b[1]) << 8 | Int(b[2]) << 16 | Int(b[3]) << 24
         let bitCount = Int(b[14]) | Int(b[15]) << 8
         let compression = Int(b[16]) | Int(b[17]) << 8 | Int(b[18]) << 16 | Int(b[19]) << 24
         let colorsUsed = Int(b[32]) | Int(b[33]) << 8 | Int(b[34]) << 16 | Int(b[35]) << 24
+        guard (40...124).contains(headerSize), (1...32).contains(bitCount), bitCount > 8 || colorsUsed <= 256 else { return nil }
         var palette = bitCount <= 8 ? (colorsUsed > 0 ? colorsUsed : 1 << bitCount) * 4 : 0
         if compression == 3 && headerSize == 40 { palette += 12 } // BI_BITFIELDS masks
         let offset = 14 + headerSize + palette
+        guard offset <= dib.count else { return nil }
         let total = 14 + dib.count
         var file = Data([0x42, 0x4D])
         for v in [UInt32(total), 0, UInt32(offset)] {

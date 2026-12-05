@@ -108,7 +108,11 @@ public struct Settings: Equatable, Sendable {
     }
 
     public func string(_ key: String) -> String { self[key]?.stringValue ?? Settings.defaults[key]?.stringValue ?? "" }
-    public func int(_ key: String) -> Int { self[key]?.intValue ?? Settings.defaults[key]?.intValue ?? 0 }
+    /// Kept within ±2 000 000 000: the file can hold any number, and sizes are added to these.
+    public func int(_ key: String) -> Int {
+        let v = self[key]?.intValue ?? Settings.defaults[key]?.intValue ?? 0
+        return Swift.max(-2_000_000_000, Swift.min(2_000_000_000, v))
+    }
     public func bool(_ key: String) -> Bool { self[key]?.boolValue ?? Settings.defaults[key]?.boolValue ?? false }
     public mutating func set(_ key: String, _ v: String) { raw[key] = .string(v) }
     public mutating func set(_ key: String, _ v: Int) { raw[key] = .number(Double(v)) }

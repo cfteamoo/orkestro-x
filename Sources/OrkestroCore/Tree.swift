@@ -2,7 +2,7 @@ import Foundation
 
 /// Folder/connection tree operations. Pure functions over a node array.
 public enum Tree {
-    /// A folder's name without its bracketed tail: "LFB (CF-3, 11)" → "LFB" (for the tab's
+    /// A folder's name without its bracketed tail: "Acme (AB-3, 11)" → "Acme" (for the tab's
     /// second line). A name that is all brackets stays as it is.
     public static func plainName(_ name: String) -> String {
         guard name.hasSuffix(")"), let open = name.firstIndex(of: "(") else { return name }
@@ -166,5 +166,37 @@ public enum Tree {
         }
         walk(roots, 0)
         return out
+    }
+}
+
+/// How many connections the tree has, by type. Folders don't count; SFTP is apart from FTP.
+public struct ConnectionStats: Equatable, Sendable {
+    public var rdp = 0
+    public var ssh = 0
+    public var sftp = 0
+    public var ftp = 0
+    public var total: Int { rdp + ssh + sftp + ftp }
+
+    public init(_ nodes: [Node]) {
+        for n in nodes {
+            switch n.kind {
+            case .rdp: rdp += 1
+            case .ssh: ssh += 1
+            case .ftp: if n.encryption == .sftp { sftp += 1 } else { ftp += 1 }
+            case .folder: break
+            }
+        }
+    }
+}
+
+extension L {
+    /// "48 connections  ·  RDP 30  ·  SSH 10  ·  SFTP 5  ·  FTP 3": types without any are left
+    /// out; with no connections at all, the hint how to create one. The same line as Orkestro's
+    /// (Home, and the empty page when Home is off).
+    public static func connectionStats(_ nodes: [Node]) -> String {
+        let s = ConnectionStats(nodes)
+        if s.total == 0 { return t("home.noConnections") }
+        let parts = [("RDP", s.rdp), ("SSH", s.ssh), ("SFTP", s.sftp), ("FTP", s.ftp)].filter { $0.1 > 0 }.map { "\($0.0) \($0.1)" }
+        return ([t(s.total == 1 ? "home.totalOne" : "home.total", s.total)] + parts).joined(separator: "  ·  ")
     }
 }

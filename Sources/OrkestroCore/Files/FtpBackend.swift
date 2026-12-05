@@ -63,6 +63,8 @@ private let curlInit: Void = { _ = curl_global_init(3) }()
 final class CurlConn: @unchecked Sendable {
     let h: UnsafeMutableRawPointer
     private let errbuf = UnsafeMutablePointer<CChar>.allocate(capacity: Int(CURL_ERROR_SIZE) + 1)
+    /// The accepted key could not be pinned on this handle: nothing may be sent through it.
+    private var pinFailed = false
 
     init() {
         _ = curlInit
@@ -98,6 +100,13 @@ final class CurlConn: @unchecked Sendable {
             set(CURLOPT_SSL_VERIFYHOST, 0)
             set(CURLOPT_CERTINFO, 1)
         }
+        // The certificate the user accepted: curl compares the server's public key with it in the
+        // TLS handshake of every connection made with this handle (control and data), so the
+        // username and password go only to the server that was shown.
+        pinFailed = false
+        if let pin = o.pinnedKey {
+            pinFailed = o.encryption == .none || orx_set_str(h, CURLOPT_PINNEDPUBLICKEY, "sha256//" + pin) != CURLE_OK
+        }
         errbuf[0] = 0
         _ = orx_set_ptr(h, CURLOPT_ERRORBUFFER, errbuf)
     }
@@ -105,7 +114,7 @@ final class CurlConn: @unchecked Sendable {
     func set(_ o: CURLoption, _ v: Int) { _ = orx_set_long(h, o, v) }
     func set(_ o: CURLoption, _ v: String) { _ = orx_set_str(h, o, v) }
 
-    func perform() -> CURLcode { curl_easy_perform(h) }
+    func perform() -> CURLcode { pinFailed ? CURLE_SSL_PINNEDPUBKEYNOTMATCH : curl_easy_perform(h) }
 
     var errorText: String {
         String(cString: errbuf)
@@ -242,6 +251,9 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
         public var startDir: String?
         public var encryption: Encryption
         public var timeout: TimeInterval
+        /// base64 SHA-256 of the public key every connection must present (set by connect() once
+        /// the certificate is accepted; nil = the certificate check is off).
+        var pinnedKey: String?
 
         public init(host: String, port: Int, user: String, password: String, startDir: String? = nil,
                     encryption: Encryption, timeout: TimeInterval = 15) {
@@ -278,15 +290,21 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
     }
 
     /// Connect and log in. With `trust` (the certificate check is on, FTPS only) the certificate
-    /// is first fetched on a separate connection without the password and shown to `trust`;
-    /// the login connection must then present the same one.
-    public static func connect(_ opts: Options, trust: (@Sendable (TlsCertificate) async -> Bool)?) async throws -> FtpBackend {
+    /// is first fetched on a separate connection without the password and shown to `trust`.
+    /// Its public key is then pinned: the login connection and every later one (transfers,
+    /// reconnects) must present that key in the TLS handshake, before anything is sent.
+    public static func connect(_ options: Options, trust: (@Sendable (TlsCertificate) async -> Bool)?) async throws -> FtpBackend {
         var accepted: TlsCertificate?
-        if let trust, opts.encryption != .none {
-            let cert = try await run { try FtpBackend.probeCertificate(opts) }
+        var pinned = options
+        if let trust, options.encryption != .none {
+            let cert = try await run { try FtpBackend.probeCertificate(options) }
             guard await trust(cert) else { throw FtpError.certRejected }
+            // A certificate whose key can't be read can't be held to: no connection then.
+            guard let der = cert.chain.first, let info = X509Info(der: der) else { throw FtpError.tls("") }
+            pinned.pinnedKey = info.publicKeyPin
             accepted = cert
         }
+        let opts = pinned
         let found = accepted
         let (conn, entry, cert): (CurlConn, String, TlsCertificate?) = try await run {
             let c = CurlConn()
@@ -354,6 +372,7 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
             return c.osErrno == ECONNREFUSED ? FtpError.refused : FtpError.noAnswer
         case CURLE_OPERATION_TIMEDOUT, CURLE_FTP_ACCEPT_TIMEOUT: return FtpError.noAnswer
         case CURLE_LOGIN_DENIED: return FtpError.authFailed
+        case CURLE_SSL_PINNEDPUBKEYNOTMATCH: return FtpError.certRejected
         case CURLE_USE_SSL_FAILED, CURLE_SSL_CONNECT_ERROR, CURLE_SSL_CERTPROBLEM, CURLE_SSL_CIPHER,
              CURLE_PEER_FAILED_VERIFICATION, CURLE_SSL_ENGINE_NOTFOUND:
             return FtpError.tls(c.errorText)
@@ -366,6 +385,8 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
 
     static func mapOp(_ rc: CURLcode, _ c: CurlConn, path: String) -> Error {
         switch rc {
+        // Another server answered (not the key that was accepted): nothing was sent to it.
+        case CURLE_SSL_PINNEDPUBKEYNOTMATCH: return FtpError.certRejected
         case CURLE_ABORTED_BY_CALLBACK: return FilesError.canceled
         case CURLE_REMOTE_FILE_NOT_FOUND: return FilesError.notFound(path)
         case CURLE_REMOTE_ACCESS_DENIED: return c.responseCode == 550 ? FilesError.notFound(path) : FilesError.denied(path)
@@ -465,6 +486,8 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
 
     /// FTP commands on the control connection (after login, before anything else).
     private func quote(_ commands: [String], path: String) throws {
+        // A line break in a name would end the command and start another one of the name's making.
+        if commands.contains(where: RemotePath.hasControlCharacters) { throw FilesError.server(L.t("files.err.badName")) }
         try onBrowse { c in
             c.reset(opts, url: Self.rootURL(opts))
             c.set(CURLOPT_NOBODY, 1)

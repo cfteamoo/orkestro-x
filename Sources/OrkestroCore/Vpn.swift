@@ -29,7 +29,7 @@ public enum VpnParse {
     static func state(_ s: String) -> VpnState { VpnState(rawValue: s.trimmingCharacters(in: .whitespaces).lowercased()) ?? .unknown }
 
     /// The closing quote is optional: scutil cuts a long name to its column width and the quote
-    /// goes with it (`"Mikrotik … (CF-17 [PPP:L2TP]`). Orkestro's pattern needed both quotes and
+    /// goes with it (`"Gateway … (AB-17 [PPP:L2TP]`). Orkestro's pattern needed both quotes and
     /// skipped such services.
     static let ncLine = try! NSRegularExpression(pattern: #"\(([^)]+)\)\s+([0-9A-F-]{36})\s+.*?"(.*?)(")?\s+\[([^\]]+)\]\s*$"#, options: [.caseInsensitive])
 

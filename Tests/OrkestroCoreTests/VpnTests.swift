@@ -20,34 +20,34 @@ final class VpnParseTests: XCTestCase {
         XCTAssertEqual(list.first { $0.name == "Office 2 VPN" }?.state, .connecting)
     }
 
-    /// scutil cuts long names to its column and drops the closing quote with them (lines from
-    /// the owner's Mac); such services were missing from every list.
+    /// scutil cuts long names to its column and drops the closing quote with them; such services
+    /// were missing from every list. (The shape of real output; every name and id is made up.)
     func testNamesCutWithoutClosingQuote() {
         let nc = """
             Available network connection services in the current set (*=enabled):
-            * (Disconnected)   728C10F6-7A57-478A-B894-A712629AB439 PPP --> L2TP       "Mikrotik CCR2004-1G-12S+2XS DC Netrack (CF-17 [PPP:L2TP]
-            * (Disconnected)   938C2A1D-323C-46C9-AFE8-7E5853731C7D PPP --> L2TP       "Два настроения - Титков сервер (CF-2 [PPP:L2TP]
+            * (Disconnected)   1A2B3C4D-1111-4222-8333-444455556666 PPP --> L2TP       "Gateway RB5009 rack 3 data centre North (AB-17 [PPP:L2TP]
+            * (Disconnected)   2B3C4D5E-1111-4222-8333-444455556666 PPP --> L2TP       "Ромашка - основной сервер (AB-2 [PPP:L2TP]
             * (Connected)      5D0B9A3C-1A2B-4C5D-8E9F-0123456789AB PPP --> L2TP       "Office 10 VPN"                  [PPP:L2TP]
             """
         let services = """
             An asterisk (*) denotes that a network service is disabled.
             Wi-Fi
-            Mikrotik CCR2004-1G-12S+2XS DC Netrack (CF-17)
-            Два настроения - Титков сервер (CF-2)
+            Gateway RB5009 rack 3 data centre North (AB-17)
+            Ромашка - основной сервер (AB-2)
             Office 10 VPN
             """
         let list = VpnParse.merge(nc: nc, services: services)
-        XCTAssertEqual(list.map(\.name), ["Mikrotik CCR2004-1G-12S+2XS DC Netrack (CF-17)", "Office 10 VPN", "Два настроения - Титков сервер (CF-2)"])
-        XCTAssertEqual(list.first { $0.name.hasPrefix("Mikrotik") }?.id, "728C10F6-7A57-478A-B894-A712629AB439")
-        XCTAssertTrue(list.first { $0.name.hasPrefix("Mikrotik") }!.isL2tp)
+        XCTAssertEqual(list.map(\.name), ["Gateway RB5009 rack 3 data centre North (AB-17)", "Office 10 VPN", "Ромашка - основной сервер (AB-2)"])
+        XCTAssertEqual(list.first { $0.name.hasPrefix("Gateway") }?.id, "1A2B3C4D-1111-4222-8333-444455556666")
+        XCTAssertTrue(list.first { $0.name.hasPrefix("Gateway") }!.isL2tp)
         XCTAssertEqual(list.first { $0.name == "Office 10 VPN" }?.state, .connected)
         // Without networksetup's list the cut name is still shown, marked as cut.
-        XCTAssertEqual(VpnParse.merge(nc: nc, services: "").first { $0.id.hasPrefix("728C") }?.name,
-                       "Mikrotik CCR2004-1G-12S+2XS DC Netrack (CF-17…")
+        XCTAssertEqual(VpnParse.merge(nc: nc, services: "").first { $0.id.hasPrefix("1A2B") }?.name,
+                       "Gateway RB5009 rack 3 data centre North (AB-17…")
     }
 
     func testShownNameDropsEdgeSpaces() {
-        XCTAssertEqual(" ЛФБ (CF-03) ".vpnShown, "ЛФБ (CF-03)")
+        XCTAssertEqual(" Ромашка (AB-03) ".vpnShown, "Ромашка (AB-03)")
         XCTAssertEqual("Office VPN".vpnShown, "Office VPN")
     }
 

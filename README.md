@@ -1,0 +1,63 @@
+# Orkestro X
+
+A native macOS connection manager: a tree of folders and servers, tabs with RDP, an SSH terminal
+and files (SFTP, FTP, FTPS), saved passwords in an encrypted file, a VPN brought up before a
+connection, import from Remote Desktop Manager.
+
+Orkestro X is the Swift (AppKit + SwiftUI) version of [Orkestro](https://github.com/cfteamoo/orkestro),
+an Electron app. The two live side by side and keep separate files.
+
+Builds so far are pre-releases (0.N): see [Releases](https://github.com/cfteamoo/orkestro-x/releases)
+and `RELEASE_NOTES.md`. What 1.0 must do is in `docs/FEATURES.md`; where things stand is in
+`docs/STATUS.md`.
+
+## Requirements
+
+- macOS 26 or newer, Apple Silicon.
+- To build: Xcode 26 or newer (Swift 6.2) and, from Homebrew, `libssh2`, `freerdp`, `pkg-config`.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `Sources/OrkestroCore` | Everything without AppKit: model, vault, SSH, files, VPN, import/export, RDP protocol. Builds on Linux too. |
+| `Sources/OrkestroApp` | The macOS app. |
+| `native/rdp-helper` | The RDP helper: C on FreeRDP 3, one process per RDP session. |
+| `Tests/OrkestroCoreTests` | Tests of the core. |
+| `scripts`, `.github/workflows` | The app bundle, the .dmg, CI. |
+
+## Build
+
+```sh
+brew install libssh2 freerdp pkg-config
+
+# The RDP helper with its libraries
+export PKG_CONFIG_PATH="$(brew --prefix freerdp)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
+bash native/rdp-helper/build.sh
+python3 native/rdp-helper/bundle.py native/rdp-helper/build/ork-rdp-helper native/rdp-helper/dist
+
+# The app and the .dmg (in dist/)
+export PKG_CONFIG_PATH="$(brew --prefix libssh2)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig"
+bash scripts/build-app.sh
+```
+
+The build is signed ad hoc (no Developer ID yet), so macOS asks for confirmation on first launch.
+
+## Tests
+
+```sh
+swift test                        # the core; tests that need servers are skipped
+bash native/rdp-helper/test.sh    # the helper (macOS, after build.sh)
+```
+
+The live tests run against a local `sshd` and two `vsftpd` (plain + explicit TLS, implicit TLS):
+`.github/workflows/test.yml` shows how they are started and which `ORKX_*_PORT` variables point
+the tests at them.
+
+## Where the data is
+
+- Connections: `~/Documents/Orkestro X/Connections.orkestro` (JSON; passwords encrypted with
+  AES-256-GCM), backups in `~/Documents/Orkestro X/Backups`.
+- The key: `~/Library/Application Support/Orkestro X/vault.key`, or no key file at all when a
+  master password is set (the key is then derived from it and never stored).
+- Log: `~/Library/Logs/Orkestro X/orkestro-x.log`. No passwords are written to it.

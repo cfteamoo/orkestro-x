@@ -57,6 +57,7 @@ final class FilesSession {
         let settings = AppModel.shared.settings
         let timeout: TimeInterval = quickFail ? 8 : 15
         let startDir = n.kind == .ftp && !n.startDir.isEmpty ? n.startDir : nil
+        let sid = state.id
         let backend: FileBackend
         do {
             if isSftp {
@@ -68,7 +69,7 @@ final class FilesSession {
                     guard let key else { return true }
                     let entry = TrustEntry(kind: .ssh, host: host, port: port, fingerprint: key.fingerprint, keyType: key.type,
                                            savedAt: ISO8601DateFormatter().string(from: Date()))
-                    return await Sessions.shared.checkTrust(entry, enabled: check)
+                    return await Sessions.shared.checkTrust(entry, enabled: check, session: sid)
                 }
                 backend = b
             } else {
@@ -77,7 +78,7 @@ final class FilesSession {
                 let host = n.host, port = n.port
                 var trust: (@Sendable (TlsCertificate) async -> Bool)?
                 if check {
-                    trust = { cert in await FilesSession.trustCertificate(cert, host: host, port: port) }
+                    trust = { cert in await FilesSession.trustCertificate(cert, host: host, port: port, session: sid) }
                 }
                 backend = try await FtpBackend.connect(
                     .init(host: host, port: port, user: creds.user, password: creds.password, startDir: startDir,
@@ -123,12 +124,13 @@ final class FilesSession {
 
     /// FTPS certificate (check on): a certificate from a trusted authority for this address passes
     /// silently; otherwise the trust sheet asks.
-    nonisolated static func trustCertificate(_ cert: TlsCertificate, host: String, port: Int) async -> Bool {
+    nonisolated static func trustCertificate(_ cert: TlsCertificate, host: String, port: Int, session: String? = nil) async -> Bool {
         if systemTrusts(cert, host: host) { return true }
         let entry = TrustEntry(kind: .tls, host: host, port: port, fingerprint: cert.fingerprint,
                                subject: cert.subject, issuer: cert.issuer, validTo: validTo(cert),
                                savedAt: ISO8601DateFormatter().string(from: Date()))
-        return await Sessions.shared.checkTrust(entry, enabled: true)
+        let why = TrustReason(der: cert.chain.first, host: host)
+        return await Sessions.shared.checkTrust(entry, enabled: true, session: session, why: why)
     }
 
     /// Does the chain lead to an authority macOS trusts, with the address matching?
@@ -416,7 +418,14 @@ final class FilesSession {
     /// "Open in Terminal": another SSH session of the same connection, in that folder.
     var canTerminal: Bool { AppModel.shared.node(state.node.id)?.kind == .ssh }
 
+    /// The folder's name is typed into the new terminal (`cd '…'`). A name with a line break or
+    /// another control character would end that command and run the rest of the name as one of
+    /// its own — and anyone who can create a folder on the server can make such a name.
     func openTerminal(_ dir: String) {
+        guard !RemotePath.hasControlCharacters(dir) else {
+            AppModel.shared.toast(L.t("fileTab.badPath"), tone: .error)
+            return
+        }
         AppModel.shared.openSsh(state.node.id, startDir: dir)
     }
 
