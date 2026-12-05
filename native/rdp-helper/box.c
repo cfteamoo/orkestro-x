@@ -127,6 +127,14 @@ static char* build_profile(const char* writable, const char* hidden) {
   text_add(&t, "(deny file-write*)\n(allow file-write*");
   if (writable && writable[0]) add_subpath(&t, writable);
   if (home[0]) add_home_subpath(&t, home, ".config/freerdp");
+  // The per-user cache folder of the system (/var/folders/…/C): system frameworks such as
+  // audio keep their caches there.
+  char cache[PATH_MAX] = "";
+  if (confstr(_CS_DARWIN_USER_CACHE_DIR, cache, sizeof(cache)) > 1) {
+    size_t n = strlen(cache);
+    if (n > 1 && cache[n - 1] == '/') cache[n - 1] = 0;
+    add_subpath(&t, cache);
+  }
   text_add(&t, " (literal \"/dev/null\") (literal \"/dev/dtracehelper\"))\n");
 
   // Reading: not the app's connections and key, not ~/Library (settings, keychains, browser and
