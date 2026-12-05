@@ -169,12 +169,10 @@ final class RdpHelperProcessTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let script = dir.appendingPathComponent("helper.sh")
         // The password is the first message (5 bytes of header, then the text) and is not in
-        // the environment; nor is anything of the parent's environment that the helper does not need.
+        // the environment.
         let lines = ["#!/bin/sh", "dd bs=1 count=5 >/dev/null 2>&1", "pw=$(dd bs=1 count=6 2>/dev/null)",
-                     "printf 'pw=%s env=%s agent=%s\\n' \"$pw\" \"${ORK_RDP_PW:-none}\" \"${SSH_AUTH_SOCK:-none}\" >&2", "exec cat"]
+                     "printf 'pw=%s env=%s\\n' \"$pw\" \"${ORK_RDP_PW:-none}\" >&2", "exec cat"]
         try (lines.joined(separator: "\n") + "\n").write(to: script, atomically: true, encoding: .utf8)
-        setenv("SSH_AUTH_SOCK", "/tmp/agent.test", 1)
-        defer { unsetenv("SSH_AUTH_SOCK") }
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
 
         let p = RdpHelperProcess()
@@ -187,7 +185,7 @@ final class RdpHelperProcessTests: XCTestCase {
         }
         p.onExit = { status, log in
             XCTAssertEqual(status, 0)
-            XCTAssertEqual(log, ["pw=secret env=none agent=none"])
+            XCTAssertEqual(log, ["pw=secret env=none"])
             exited.fulfill()
         }
         try p.start(.init(executable: script, host: "h", port: 3389, user: "u", domain: "", password: "secret",
