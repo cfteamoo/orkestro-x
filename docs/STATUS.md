@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.47** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.48** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -61,6 +61,11 @@ and the owner has checked it.
 - **0.46 is not checked yet.** "Not checked on a Mac": Return = Cancel in the changed-key window
   (`TrustSheet`), an RDP session with the password sent as the first message (type 15) and the
   network limited to the server's port (`box.c`).
+- **0.48 is not checked yet.** "Not checked on a Mac": the ↺ arrow in the editors (`ResetArrow`,
+  `WithReset` in `Editors.swift` — it is drawn left of the controls column with a negative
+  padding: its place, its size and whether a click reaches it), the Change Password fields in
+  Settings → Security. The re-encryption of backups (`VaultStore.prepareBackups`) is covered
+  by tests.
 
 ## Put off (the owner's decisions)
 

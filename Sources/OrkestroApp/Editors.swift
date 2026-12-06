@@ -4,8 +4,8 @@ import OrkestroCore
 import SwiftUI
 
 // Connection and folder properties, laid out as Orkestro's dialogs (ui.tsx Card / Row): a white
-// window, light grey cards (the owner's choice); in each row the label (and its hint) on the left and a 310 pt column of
-// controls on the right; copy and show buttons inside the fields; thin lines between rows.
+// window, light grey cards (the owner's choice); in each row the label (and its hint) on the left and a 288 pt column of
+// controls on the right (22 pt left of it are kept for the ↺ of a field with its own value); copy and show buttons inside the fields; thin lines between rows.
 
 /// Dialog colours, light and dark: white window, grey cards, white fields.
 enum DialogColors {
@@ -36,7 +36,11 @@ enum DialogColors {
 }
 
 /// Width of the controls column.
-private let controlWidth: CGFloat = 310
+private let controlWidth: CGFloat = 288
+/// Left of the controls column, in every row, there is room for the ↺ that puts a field back to
+/// "Default" (ResetArrow): the fields keep one left edge whether the arrow shows or not.
+/// (Controls and this room together are as wide as the controls column was before: 310.)
+private let resetSlot: CGFloat = 22
 
 /// A card: optional title and hint above it, rows inside with lines between them.
 struct EditorCard<Content: View>: View {
@@ -81,7 +85,7 @@ struct EditorRow<Field: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 16) {
+            HStack(spacing: 16 + resetSlot) {
                 Text(label)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 8) { field }
@@ -168,6 +172,8 @@ struct MacSelect<Value: Hashable>: View {
     /// (value, label) pairs.
     let options: [(Value, String)]
     @Binding var value: Value
+    /// The chosen item in grey: it is the inherited "Default (…)", not a value set here.
+    var dimmed = false
     @State private var hover = false
 
     var body: some View {
@@ -184,7 +190,7 @@ struct MacSelect<Value: Hashable>: View {
                 Text(options.first { $0.0 == value }?.1 ?? "")
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(dimmed ? Color.secondary : Color.primary)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold))
@@ -205,16 +211,62 @@ struct MacSelect<Value: Hashable>: View {
     }
 }
 
+/// ↺ left of a field that has its own value: a click puts it back to "Default" (as in Orkestro
+/// Classic). It stands in the room kept for it left of the controls column (`resetSlot`), so the
+/// field does not move; without an own value the room is empty.
+struct ResetArrow: View {
+    let shown: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Group {
+            if shown {
+                Button(action: action) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(hover ? Color.primary : Color.secondary)
+                        .frame(width: resetSlot, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hover = $0 }
+                .help(L.t("common.resetToDefault"))
+                .accessibilityLabel(L.t("common.resetToDefault"))
+            } else {
+                Color.clear.frame(width: resetSlot, height: 24)
+            }
+        }
+    }
+}
+
+/// A field with a "Default (…)" choice and its ↺: the arrow is drawn left of the controls column.
+private struct WithReset<Field: View>: View {
+    let own: Bool
+    let reset: () -> Void
+    @ViewBuilder var field: Field
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ResetArrow(shown: own, action: reset)
+            field
+        }
+        .padding(.leading, -resetSlot)
+    }
+}
+
 /// Three-state override: follow the global setting, or on / off here.
 struct OverridePicker: View {
     let global: Bool
     @Binding var value: Bool?
 
     var body: some View {
-        MacSelect(options: [(Bool?.none, L.t("common.default", global ? L.t("common.on") : L.t("common.off"))),
-                            (Bool?.some(true), L.t("common.on")),
-                            (Bool?.some(false), L.t("common.off"))],
-                  value: $value)
+        WithReset(own: value != nil, reset: { value = nil }) {
+            MacSelect(options: [(Bool?.none, L.t("common.default", global ? L.t("common.on") : L.t("common.off"))),
+                                (Bool?.some(true), L.t("common.on")),
+                                (Bool?.some(false), L.t("common.off"))],
+                      value: $value, dimmed: value == nil)
+        }
     }
 }
 
@@ -226,7 +278,9 @@ struct OptionPicker: View {
 
     var body: some View {
         let items: [(String?, String)] = [(nil, L.t("common.default", globalLabel))] + options.map { (Optional($0.value), $0.label) }
-        MacSelect(options: items, value: $value)
+        WithReset(own: value != nil, reset: { value = nil }) {
+            MacSelect(options: items, value: $value, dimmed: value == nil)
+        }
     }
 }
 

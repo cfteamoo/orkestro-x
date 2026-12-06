@@ -568,6 +568,9 @@ struct SecuritySettings: View {
     @State private var repeatPassword = ""
     @State private var error: String?
     @State private var backups: [BackupInfo] = []
+    /// Changing the master password: the three fields are shown (as in Orkestro Classic).
+    @State private var changing = false
+    @State private var currentPassword = ""
 
     var body: some View {
         let b = SettingsBindings(model: model)
@@ -575,7 +578,24 @@ struct SecuritySettings: View {
             Section(L.t("app.masterPassword")) {
                 if model.store.hasMasterPassword {
                     Text(L.t("settings.masterOn"))
-                    Button(L.t("settings.turnOff")) { turnOff() }
+                    HStack {
+                        Button(L.t("settings.changePassword")) {
+                            changing.toggle()
+                            currentPassword = ""
+                            newPassword = ""
+                            repeatPassword = ""
+                            error = nil
+                        }
+                        Button(L.t("settings.turnOff")) { turnOff() }
+                    }
+                    if changing {
+                        SecureField(L.t("settings.currentPassword"), text: $currentPassword)
+                        SecureField(L.t("settings.newPassword"), text: $newPassword)
+                        SecureField(L.t("settings.again"), text: $repeatPassword)
+                        if let error { Text(error).foregroundStyle(.red).font(.callout) }
+                        Button(L.t("settings.changePassword")) { change() }
+                            .disabled(currentPassword.isEmpty || newPassword.isEmpty)
+                    }
                 } else {
                     Text(L.t("settings.masterOff"))
                     SecureField(L.t("settings.password"), text: $newPassword)
@@ -647,8 +667,7 @@ struct SecuritySettings: View {
         }
     }
 
-    /// With backups on, a new one is made right after the key changes (how many are kept): the
-    /// earlier ones can't be opened any more.
+    /// With backups on, a new one is made right after the key changes (how many are kept).
     private var backupKeepNow: Int? {
         model.settings.bool("backupEnabled") ? model.settings.int("backupKeep") : nil
     }
@@ -669,6 +688,26 @@ struct SecuritySettings: View {
         } catch { self.error = model.message(error) }
     }
 
+    /// The current password is checked; the file and the backups get the new one.
+    private func change() {
+        guard newPassword == repeatPassword else { error = L.t("settings.mismatch"); return }
+        guard newPassword.count >= VaultStore.minMasterPassword else {
+            error = L.t("settings.tooShort", VaultStore.minMasterPassword)
+            return
+        }
+        do {
+            try model.store.changeMasterPassword(current: currentPassword, to: newPassword, backupKeep: backupKeepNow)
+            model.settings = model.store.settings
+            currentPassword = ""
+            newPassword = ""
+            repeatPassword = ""
+            error = nil
+            changing = false
+            model.toast(L.t("settings.masterChanged"))
+            reload()
+        } catch { self.error = model.message(error) }
+    }
+
     private func turnOff() {
         let a = NSAlert()
         a.messageText = L.t("settings.masterOffConfirm")
@@ -678,6 +717,10 @@ struct SecuritySettings: View {
         do {
             try model.store.disableMasterPassword(backupKeep: backupKeepNow)
             model.settings = model.store.settings
+            changing = false
+            newPassword = ""
+            repeatPassword = ""
+            error = nil
             reload()
         } catch { model.toast(model.message(error), tone: .error) }
     }

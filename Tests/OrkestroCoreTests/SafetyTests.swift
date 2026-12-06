@@ -98,8 +98,8 @@ final class RdmSecretsTests: XCTestCase {
 }
 
 final class BackupRestoreTests: XCTestCase {
-    /// A backup made before the master password was turned on needs a key that no longer exists.
-    /// Restoring it used to replace the file first and fail after; now it is refused up front.
+    /// A backup made with a key that is not on this Mac is refused before anything is replaced
+    /// (restoring it used to replace the file first and fail after).
     func testRestoreRefusesBackupWithAnotherKey() throws {
         let dir = tempDir()
         let paths = VaultPaths(documents: dir.appendingPathComponent("d"), support: dir.appendingPathComponent("s"))
@@ -108,19 +108,24 @@ final class BackupRestoreTests: XCTestCase {
         var n = Node(kind: .ssh, name: "s", parentId: nil, order: 0)
         n.password = try store.encrypt("pw")
         try store.save(nodes: [n])
-        let old = try store.backup(label: "manual").lastPathComponent
         func access(_ name: String) -> BackupInfo.Access? { store.listBackups(checkAccess: true).first { $0.name == name }?.access }
-        XCTAssertEqual(access(old), .key)
 
-        try store.enableMasterPassword("master pass 1")
-        XCTAssertEqual(access(old), .otherKey)
+        // Another Mac's backup, put into the backup folder.
+        let otherDir = tempDir()
+        let other = VaultStore(paths: VaultPaths(documents: otherDir.appendingPathComponent("d"), support: otherDir.appendingPathComponent("s")))
+        try other.open()
+        let foreign = paths.backupDir.appendingPathComponent("Connections-2026-02-02T00-00-00-000Z-manual.orkestro")
+        try FileManager.default.createDirectory(at: paths.backupDir, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: try other.backup(label: "manual"), to: foreign)
+        XCTAssertEqual(access(foreign.lastPathComponent), .otherKey)
         let before = try Data(contentsOf: paths.vault)
-        XCTAssertThrowsError(try store.restoreBackup(old)) { XCTAssertEqual($0 as? VaultError, .backupOtherKey) }
+        XCTAssertThrowsError(try store.restoreBackup(foreign.lastPathComponent)) { XCTAssertEqual($0 as? VaultError, .backupOtherKey) }
         XCTAssertEqual(try Data(contentsOf: paths.vault), before)
         XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw")
         XCTAssertFalse(store.listBackups().contains { $0.kind == .restore })
 
-        // A backup made now carries the master password: it restores, locked until the password.
+        // A backup made with a master password restores, locked until the password.
+        try store.enableMasterPassword("master pass 1")
         let now = try store.backup(label: "manual").lastPathComponent
         XCTAssertEqual(access(now), .master)
         XCTAssertEqual(try store.restoreBackup(now), .locked)

@@ -225,15 +225,27 @@ public final class VaultStore {
 
     // MARK: Master password
 
-    /// New key from the password, every secret re-encrypted, key file deleted — and the earlier
-    /// keys kept beside it too: with a master password nothing on the disk may open the
-    /// passwords without it, the older backups included (this is the one place a key is dropped).
-    /// `backupKeep`: make a backup right away (keeping that many): the backups made before can no
-    /// longer be opened — they need the key that is replaced here.
+    // The master password and the backups. A backup always opens with what opens the file itself:
+    // the key file while the master password is off, the current master password while it is on.
+    // So whenever the file gets another key, every backup that the old keys open is re-encrypted
+    // with the new one — first into temporary files that are read back and checked, and only
+    // when all of them are good do they replace the backups. A backup no key here opens (a
+    // damaged file, another Mac's key, a master password of an earlier time) stays as it is.
+
+    /// Turn the master password on: a key from the password, the file and the backups
+    /// re-encrypted with it, and then the key file and the earlier keys kept beside it removed
+    /// — with a master password nothing on the disk may open the passwords without it. This is
+    /// the one place a key is dropped, and by then nothing needs it any more.
+    /// `backupKeep`: make a backup right away (keeping that many).
     public func enableMasterPassword(_ password: String, backupKeep: Int? = nil) throws {
         try requireUnlocked()
         let kdf = VaultCrypto.KdfParams.new()
         let newKey = try VaultCrypto.deriveKey(password: password, params: kdf)
+        var keys = [key!]
+        if let k = readKeyFile() { keys.append(k) }
+        keys += keptKeyFiles().compactMap(Self.readKey)
+        let backups = try prepareBackups(keys: keys, newKey: newKey, kdf: kdf)
+        try commitBackups(backups)
         try rekey(newKey)
         file!.kdf = kdf
         file!.settings.masterPassword = true
@@ -243,11 +255,15 @@ public final class VaultStore {
         if let keep = backupKeep { _ = try? backup(label: "auto", keep: keep) }
     }
 
-    /// Random key in the key file, every secret re-encrypted. `backupKeep`: as above.
+    /// Turn the master password off: a new random key in the key file; the file and every
+    /// backup the password opens are re-encrypted with it. `backupKeep`: as above.
     public func disableMasterPassword(backupKeep: Int? = nil) throws {
         try requireUnlocked()
         let newKey = VaultCrypto.newKey()
+        let backups = try prepareBackups(keys: [key!], newKey: newKey, kdf: nil)
+        // The key first: whatever happens next, what is already re-encrypted can be opened.
         try writeKey(newKey)
+        try commitBackups(backups)
         try rekey(newKey)
         file!.kdf = nil
         file!.settings.masterPassword = false
@@ -255,18 +271,93 @@ public final class VaultStore {
         if let keep = backupKeep { _ = try? backup(label: "auto", keep: keep) }
     }
 
-    private func rekey(_ newKey: Data) throws {
-        let old = key!
-        func re(_ s: Secret) throws -> Secret { try VaultCrypto.encrypt(VaultCrypto.decrypt(s, key: old), key: newKey) }
-        file!.nodes = try file!.nodes.map { n in
+    /// Change the master password: the current one is asked for first. The file and every
+    /// backup the current password opens are re-encrypted with the new one.
+    public func changeMasterPassword(current: String, to password: String, backupKeep: Int? = nil) throws {
+        try requireUnlocked()
+        guard let old = file?.kdf else { throw VaultError.masterNotOn }
+        let check = try VaultCrypto.deriveKey(password: current, params: old)
+        guard VaultCrypto.checkKey(file!.sentinel, key: check) else { throw VaultError.wrongPassword }
+        let kdf = VaultCrypto.KdfParams.new()
+        let newKey = try VaultCrypto.deriveKey(password: password, params: kdf)
+        let backups = try prepareBackups(keys: [key!], newKey: newKey, kdf: kdf)
+        try commitBackups(backups)
+        try rekey(newKey)
+        file!.kdf = kdf
+        try write()
+        if let keep = backupKeep { _ = try? backup(label: "auto", keep: keep) }
+    }
+
+    /// `f` with every secret re-encrypted from `old` to `new`.
+    private static func rekeyed(_ f: VaultFile, from old: Data, to new: Data) throws -> VaultFile {
+        func re(_ s: Secret) throws -> Secret { try VaultCrypto.encrypt(VaultCrypto.decrypt(s, key: old), key: new) }
+        var f = f
+        f.nodes = try f.nodes.map { n in
             var n = n
             if let p = n.password { n.password = try re(p) }
             if let s = Secret(json: n.raw["passphrase"]) { n.raw["passphrase"] = try re(s).json }
             return n
         }
-        if let t = file!.trust { file!.trust = try re(t) }
-        file!.sentinel = try VaultCrypto.makeSentinel(key: newKey)
+        if let t = f.trust { f.trust = try re(t) }
+        f.sentinel = try VaultCrypto.makeSentinel(key: new)
+        return f
+    }
+
+    private func rekey(_ newKey: Data) throws {
+        file = try Self.rekeyed(file!, from: key!, to: newKey)
         key = newKey
+    }
+
+    /// Does `key` open every secret of `f`?
+    private static func opensEverything(_ f: VaultFile, key: Data) -> Bool {
+        guard VaultCrypto.checkKey(f.sentinel, key: key) else { return false }
+        do {
+            for n in f.nodes {
+                if let p = n.password { _ = try VaultCrypto.decrypt(p, key: key) }
+                if let s = Secret(json: n.raw["passphrase"]) { _ = try VaultCrypto.decrypt(s, key: key) }
+            }
+            if let t = f.trust { _ = try VaultCrypto.decrypt(t, key: key) }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Re-encrypt, into temporary files, every backup that one of `keys` opens, for `newKey`
+    /// (with the master password's `kdf`, or none). Each one is read back and checked: every
+    /// secret must open with the new key. Nothing is replaced yet; on any failure the temporary
+    /// files go and the error is thrown, so nothing has changed. Returns (temporary, backup).
+    private func prepareBackups(keys: [Data], newKey: Data, kdf: VaultCrypto.KdfParams?) throws -> [(URL, URL)] {
+        var done: [(URL, URL)] = []
+        do {
+            for b in listBackups() {
+                let url = paths.backupDir.appendingPathComponent(b.name)
+                // Damaged, or made with a key that is not here: left as it is.
+                guard let data = try? Data(contentsOf: url), let f = try? VaultFile.parse(data),
+                    let old = keys.first(where: { VaultCrypto.checkKey(f.sentinel, key: $0) })
+                else { continue }
+                var next = try Self.rekeyed(f, from: old, to: newKey)
+                next.kdf = kdf
+                next.settings.masterPassword = kdf != nil
+                let tmp = paths.backupDir.appendingPathComponent(b.name + ".rekey.tmp")
+                try writeAtomic(next.serialized(), to: tmp)
+                done.append((tmp, url))
+                guard let back = try? VaultFile.parse(Data(contentsOf: tmp)), Self.opensEverything(back, key: newKey) else {
+                    throw VaultError.io(L.t("vault.backupRekeyFailed"))
+                }
+            }
+            return done
+        } catch {
+            for (tmp, _) in done { try? FileManager.default.removeItem(at: tmp) }
+            throw error
+        }
+    }
+
+    /// Put the checked temporary files in place of their backups.
+    private func commitBackups(_ list: [(URL, URL)]) throws {
+        for (tmp, url) in list {
+            if rename(tmp.path, url.path) != 0 { throw VaultError.io(String(cString: strerror(errno))) }
+        }
     }
 
     // MARK: Files

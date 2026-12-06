@@ -1,5 +1,21 @@
 # Orkestro X release notes
 
+## 0.48
+
+- **Backups always open with what opens the connections file.**
+  - Turning the master password on re-encrypts every backup with it. Before, the backups made
+    earlier could no longer be restored.
+  - Turning it off re-encrypts every backup with the new key on this Mac: they restore without
+    a question. Before, a backup made with the master password brought the password back.
+  - Each backup is re-encrypted into a temporary file, read back and checked; only when all of
+    them are good do they replace the backups. A backup no key here opens (another Mac's, a
+    damaged file) stays as it is.
+- **Settings → Security: Change Password.** The current master password is asked for; the
+  connections file and the backups are re-encrypted with the new one.
+- **Connection and folder settings: ↺ next to a field with its own value.** A click puts the
+  field back to "Default (…)". Fields that follow the default show it in grey. The fields are
+  22 points narrower to make room for the arrow. Not checked on a Mac.
+
 ## 0.47
 
 - **Backups stay restorable when the key changes.** Passwords in the connections file and in
