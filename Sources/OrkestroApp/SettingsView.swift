@@ -97,6 +97,9 @@ struct ListSettings: View {
                     Text(L.t("settings.sortAz")).tag("az")
                     Text(L.t("settings.sortManual")).tag("manual")
                 }
+                // Against a slip of the mouse: rows of the tree can't be dragged while this is on.
+                Toggle(L.t("settings.dragLock"), isOn: b.bool("treeDragLock"))
+                Hint(L.t("settings.dragLockHint"))
             }
             Section(L.t("settings.icons")) {
                 Picker(L.t("settings.iconColorMode"), selection: b.string("iconColorMode")) {
@@ -709,13 +712,19 @@ struct SecuritySettings: View {
     }
 
     private func turnOff() {
+        // The password is asked for once more: an open, unlocked app must not be enough to put
+        // the key back on the disk.
         let a = NSAlert()
         a.messageText = L.t("settings.masterOffConfirm")
+        a.informativeText = L.t("settings.masterOffPassword")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        a.accessoryView = field
         a.addButton(withTitle: L.t("settings.turnOff"))
         a.addButton(withTitle: L.t("common.cancel"))
+        a.window.initialFirstResponder = field
         guard a.runModal() == .alertFirstButtonReturn else { return }
         do {
-            try model.store.disableMasterPassword(backupKeep: backupKeepNow)
+            try model.store.disableMasterPassword(current: field.stringValue, backupKeep: backupKeepNow)
             model.settings = model.store.settings
             changing = false
             newPassword = ""

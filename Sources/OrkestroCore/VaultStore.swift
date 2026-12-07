@@ -255,10 +255,13 @@ public final class VaultStore {
         if let keep = backupKeep { _ = try? backup(label: "auto", keep: keep) }
     }
 
-    /// Turn the master password off: a new random key in the key file; the file and every
-    /// backup the password opens are re-encrypted with it. `backupKeep`: as above.
-    public func disableMasterPassword(backupKeep: Int? = nil) throws {
+    /// Turn the master password off: the password is asked for once more (an open, unlocked app
+    /// is not enough to put the key back on the disk). A new random key in the key file; the
+    /// file and every backup the password opens are re-encrypted with it. `backupKeep`: as above.
+    public func disableMasterPassword(current: String, backupKeep: Int? = nil) throws {
         try requireUnlocked()
+        guard file?.kdf != nil else { throw VaultError.masterNotOn }
+        guard isMasterPassword(current) else { throw VaultError.wrongPassword }
         let newKey = VaultCrypto.newKey()
         let backups = try prepareBackups(keys: [key!], newKey: newKey, kdf: nil)
         // The key first: whatever happens next, what is already re-encrypted can be opened.

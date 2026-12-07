@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 0.49
+
+- **Settings → Order: "Lock dragging in the tree".** With it on, servers and folders cannot be
+  moved with the mouse — a slip while clicking no longer drops a server into another folder.
+  Off by default. To rearrange the tree, turn it off. Tabs and files in SFTP/FTP tabs are not
+  affected. Not checked on a Mac.
+- **Turning the master password off asks for it.** Before, a "Turn off?" question was enough,
+  so anyone at the unlocked Mac could put the key back on the disk. A wrong password changes
+  nothing.
+
 ## 0.48
 
 - **Backups always open with what opens the connections file.**

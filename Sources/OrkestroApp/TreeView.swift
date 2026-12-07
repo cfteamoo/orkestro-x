@@ -27,7 +27,7 @@ struct TreeView: View {
             .contentShape(Rectangle())
             .onTapGesture { model.selectedId = nil }
             .dropDestination(for: String.self) { ids, _ in
-                guard let id = ids.first else { return false }
+                guard !model.settings.treeDragLock, let id = ids.first else { return false }
                 model.move(id, to: nil, before: nil)
                 return true
             }
@@ -210,9 +210,7 @@ struct TreeRow: View {
             // A click on an open connection switches to its tab instead of reconnecting.
             if live { model.focusTab(of: node.id) }
         })
-        .draggable(node.id) {
-            Label(node.name, systemImage: symbol(for: node.kind)).padding(4)
-        }
+        .modifier(TreeDragSource(node: node, symbol: symbol(for: node.kind), locked: model.settings.treeDragLock))
         .onDrop(of: [.plainText, .utf8PlainText, .text], delegate: TreeRowDrop(node: node, height: rowHeight, model: model))
         .contextMenu { TreeContextMenu(node: node) }
         .help(node.isFolder ? node.name : "\(node.name) — \(node.host)")
@@ -374,6 +372,25 @@ struct TreeContextMenu: View {
 }
 
 /// Drop on a row: before / after (connections: top / bottom half), or into a folder (its middle).
+/// A row of the tree can be picked up with the mouse — unless Settings → Order → "Lock dragging
+/// in the tree" is on: then it is not a drag source at all, so a slip of the mouse while
+/// clicking moves nothing.
+struct TreeDragSource: ViewModifier {
+    let node: Node
+    let symbol: String
+    let locked: Bool
+
+    func body(content: Content) -> some View {
+        if locked {
+            content
+        } else {
+            content.draggable(node.id) {
+                Label(node.name, systemImage: symbol).padding(4)
+            }
+        }
+    }
+}
+
 struct TreeRowDrop: DropDelegate {
     let node: Node
     let height: CGFloat
@@ -390,6 +407,7 @@ struct TreeRowDrop: DropDelegate {
     }
 
     @MainActor func dropUpdated(info: DropInfo) -> DropProposal? {
+        if model.settings.treeDragLock { return DropProposal(operation: .forbidden) }
         model.treeDrop = TreeDrop(id: node.id, pos: position(info))
         return DropProposal(operation: .move)
     }
@@ -399,6 +417,7 @@ struct TreeRowDrop: DropDelegate {
     }
 
     @MainActor func performDrop(info: DropInfo) -> Bool {
+        if model.settings.treeDragLock { return false }
         let pos = position(info)
         let target = node.id
         model.treeDrop = nil

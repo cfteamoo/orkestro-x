@@ -105,7 +105,7 @@ final class MasterPasswordTests: XCTestCase {
         var list = store.listBackups(checkAccess: true)
         XCTAssertEqual(list.map(\.access), [.master, .master])
         XCTAssertEqual(list.first?.kind, .auto)
-        try store.disableMasterPassword(backupKeep: 7)
+        try store.disableMasterPassword(current: "master pass 1", backupKeep: 7)
         list = store.listBackups(checkAccess: true)
         XCTAssertEqual(list.map(\.access), [.key, .key, .key])
         // Without the argument no backup is made (backups are off in Settings).
@@ -133,7 +133,14 @@ final class MasterPasswordTests: XCTestCase {
         XCTAssertTrue(store.settings.masterPassword)
 
         let during = try store.backup(label: "auto").lastPathComponent
-        try store.disableMasterPassword()
+        // Turning it off takes the password: a wrong one changes nothing.
+        let fileBefore = try Data(contentsOf: p.vault)
+        XCTAssertThrowsError(try store.disableMasterPassword(current: "wrong pass")) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
+        XCTAssertThrowsError(try store.disableMasterPassword(current: "")) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
+        XCTAssertEqual(try Data(contentsOf: p.vault), fileBefore)
+        XCTAssertTrue(store.hasMasterPassword)
+        XCTAssertEqual(access(store, during), .master)
+        try store.disableMasterPassword(current: "master pass 1")
         for name in [before, during] { XCTAssertEqual(access(store, name), .key, name) }
         XCTAssertEqual(try store.restoreBackup(during), .unlocked)
         XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw 1")
@@ -512,6 +519,18 @@ final class KeptKeysTests: XCTestCase {
         try store.enableMasterPassword("master pass 1")
         XCTAssertEqual(keptKeys(p), [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: p.keyFile.path))
+    }
+}
+
+final class TreeDragLockTests: XCTestCase {
+    /// Out of the box the tree can be rearranged with the mouse; the lock is a setting.
+    func testLockIsOffByDefaultAndKeptInSettings() {
+        var s = Settings()
+        XCTAssertFalse(s.treeDragLock)
+        s.set("treeDragLock", true)
+        XCTAssertTrue(s.treeDragLock)
+        // A connections file saved before the setting existed gets it switched off.
+        XCTAssertFalse(Settings.merged([:]).treeDragLock)
     }
 }
 

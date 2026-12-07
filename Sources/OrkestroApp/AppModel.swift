@@ -289,6 +289,7 @@ final class AppModel {
 
     /// Drop a row before / after / into another row, as in Orkestro: A–Z order only changes the folder.
     func drop(_ id: String, on targetId: String, at pos: TreeDrop.Position) {
+        guard !settings.treeDragLock else { return }
         guard id != targetId, let target = node(targetId) else { return }
         if pos == .into { return move(id, to: target.id, before: nil) }
         let parent = target.parentId
@@ -311,6 +312,8 @@ final class AppModel {
     }
 
     func move(_ id: String, to parent: String?, before: String?) {
+        // Settings → Order → "Lock dragging in the tree".
+        guard !settings.treeDragLock else { return }
         let moved = Tree.move(nodes, id: id, to: parent, before: before)
         guard moved != nodes else { return }
         nodes = moved

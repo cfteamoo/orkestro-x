@@ -72,6 +72,8 @@ public struct Settings: Equatable, Sendable {
         "backupFrequency": "daily",
         "backupKeep": 7,
         "masterPassword": false,
+        // Settings → Order: rows of the tree can't be dragged (against a slip of the mouse).
+        "treeDragLock": false,
         // Orkestro X only — Settings → Notifications. Defaults as things worked before, except
         // RDP copy cards for any size (the owner's choice).
         "notifyRdpCards": "any",
@@ -130,6 +132,8 @@ public struct Settings: Equatable, Sendable {
         set { set("language", newValue.rawValue) }
     }
     public var sortManual: Bool { string("sort") == "manual" }
+    /// Servers and folders can't be dragged in the tree.
+    public var treeDragLock: Bool { bool("treeDragLock") }
     public var masterPassword: Bool {
         get { bool("masterPassword") }
         set { set("masterPassword", newValue) }
