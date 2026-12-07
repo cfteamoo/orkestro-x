@@ -522,6 +522,39 @@ final class KeptKeysTests: XCTestCase {
     }
 }
 
+/// Before the app asks for a username and password it sees that the address answers.
+final class ReachableTests: XCTestCase {
+    func testAnAddressThatAnswersAndOnesThatDoNot() throws {
+        // A port nothing listens on (a socket bound to it, not listening): refused at once.
+        let fd = socket(AF_INET, sockStream, 0)
+        defer { _ = close(fd) }
+        var addr = FreezableRelay.loopback(0)
+        let bound = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        var got = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let named = withUnsafeMutablePointer(to: &got) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) }
+        }
+        XCTAssertEqual(bound, 0)
+        XCTAssertEqual(named, 0)
+        let port = Int(UInt16(bigEndian: got.sin_port))
+        let start = Date()
+        XCTAssertThrowsError(try checkReachable(host: "127.0.0.1", port: port, timeout: 5)) {
+            XCTAssertEqual($0 as? SshError, .refused("127.0.0.1"))
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        // A name that does not exist.
+        XCTAssertThrowsError(try checkReachable(host: "no-such-host.invalid", port: 22, timeout: 5)) {
+            XCTAssertEqual($0 as? SshError, .resolve("no-such-host.invalid"))
+        }
+        // The test server answers.
+        guard let ssh = ProcessInfo.processInfo.environment["ORKX_SSH_PORT"].flatMap(Int.init) else { throw XCTSkip("no test sshd") }
+        XCTAssertNoThrow(try checkReachable(host: "127.0.0.1", port: ssh, timeout: 5))
+    }
+}
+
 final class TreeDragLockTests: XCTestCase {
     /// Out of the box the tree can be rearranged with the mouse; the lock is a setting.
     func testLockIsOffByDefaultAndKeptInSettings() {

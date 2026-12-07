@@ -126,6 +126,30 @@ final class Sessions {
                 }
                 fresh = r.fresh
             }
+            // The username or password has to be asked for: first see that the address answers.
+            // A server that is not there fails here, with the error a connection would give,
+            // before anything is typed. (With both saved there is no extra check: the
+            // connection itself tells.)
+            if needsCredentials(st) {
+                st.serverStep = true
+                do {
+                    try await reachable(st.node, quick: fresh)
+                } catch let e as ConnectError where fresh && e.noAnswer {
+                    // The VPN has just come up: one more try, as for the connection itself.
+                    st.retrying = true
+                    VpnController.shared.retrying(st.id)
+                    do {
+                        try await reachable(st.node, quick: false)
+                    } catch {
+                        if !Task.isCancelled { fail(st, describe(error), details: (error as? ConnectError)?.details) }
+                        return
+                    }
+                } catch {
+                    if !Task.isCancelled { fail(st, describe(error), details: (error as? ConnectError)?.details) }
+                    return
+                }
+                if Task.isCancelled { return }
+            }
             guard let creds = await credentials(st) else {
                 // Cancelled by the user — or the tab was closed / reconnects (then nothing to say).
                 if !Task.isCancelled { fail(st, L.t("vpn.canceled")) }
@@ -182,6 +206,35 @@ final class Sessions {
     func describe(_ error: Error) -> String {
         if let e = error as? ConnectError { return e.message }
         return error.localizedDescription
+    }
+
+    /// Will `credentials` have to ask (no saved username or password, none typed for this tab)?
+    private func needsCredentials(_ st: SessionState) -> Bool {
+        let n = st.node
+        if n.kind == .ftp && n.encryption != .sftp && n.username.isEmpty { return false }
+        let user = st.oneTimeUser ?? n.username
+        let password = st.oneTimePassword ?? n.password.flatMap { try? AppModel.shared.store.decrypt($0) }
+        return user.isEmpty || password == nil
+    }
+
+    /// Does the server's address and port answer? Off the main thread; the errors are those of
+    /// a connection.
+    private func reachable(_ n: Node, quick: Bool) async throws {
+        let host = n.host
+        let port = n.port
+        let timeout: TimeInterval = quick ? 8 : 15
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    try checkReachable(host: host, port: port, timeout: timeout)
+                    cont.resume()
+                } catch let e as SshError {
+                    cont.resume(throwing: ConnectError(message: e.message, noAnswer: e.noAnswer))
+                } catch {
+                    cont.resume(throwing: error)
+                }
+            }
+        }
     }
 
     /// Saved username/password, or asked once for this tab when missing.

@@ -85,6 +85,14 @@ public func tcpConnect(host: String, port: Int, timeout: TimeInterval) throws ->
     throw lastError
 }
 
+/// Does anything answer at this address and port? Throws what a connection would throw
+/// (.resolve, .refused, .noAnswer). The app asks this before it asks the user for a username
+/// and password: there is no point in typing them for a server that is not there.
+public func checkReachable(host: String, port: Int, timeout: TimeInterval) throws {
+    let fd = try tcpConnect(host: host, port: port, timeout: timeout)
+    _ = close(fd)
+}
+
 /// Keyboard-interactive answers: every prompt gets the password (what OpenSSH users expect).
 final class KbdBox {
     let password: String

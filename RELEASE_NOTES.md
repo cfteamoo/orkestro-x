@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 0.50
+
+- **A connection without a saved username or password first checks that the address answers.**
+  Before, the window asking for them came first, and only after typing did the tab say that
+  the server does not answer or the name is not found. Now that error comes at once and the
+  window is not shown. With the username and password saved nothing changes: there is no
+  extra check. For RDP, SSH, SFTP and FTP.
+
 ## 0.49
 
 - **Settings → Order: "Lock dragging in the tree".** With it on, servers and folders cannot be
