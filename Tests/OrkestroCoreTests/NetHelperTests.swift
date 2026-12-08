@@ -146,11 +146,7 @@ final class NetProtocolTests: XCTestCase {
 
 /// SSH, SFTP and FTP through the real helper process, against the test servers of the Tests
 /// workflow; skipped elsewhere.
-final class NetHelperLiveTests: XCTestCase {
-    var env: [String: String] { ProcessInfo.processInfo.environment }
-    let user = "orktest"
-    let password = "Test pass 1"
-
+extension LiveFilesTests {
     /// The helper built next to the tests.
     func helper() throws -> URL {
         var dirs = [Bundle.main.bundleURL, URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()]
@@ -177,7 +173,7 @@ final class NetHelperLiveTests: XCTestCase {
             return true
         })
         XCTAssertTrue(seen.value?.fingerprint.hasPrefix("SHA256:") ?? false)
-        try await LiveFilesTests().roundTrip(b, label: "helper-sftp")
+        try await roundTrip(b, label: "helper-sftp")
         b.close()
         // Closed: nothing waits, calls end at once.
         XCTAssertThrowsError(try b.home()) { XCTAssertEqual($0 as? FilesError, .lost) }
@@ -187,7 +183,7 @@ final class NetHelperLiveTests: XCTestCase {
         guard let port = env["ORKX_FTP_PORT"].flatMap(Int.init) else { throw XCTSkip("no test ftp") }
         let b = try await RemoteBackend.connect(executable: try helper(), start: start(.ftp, port: port, encryption: "none"),
                                                 trustKey: { _ in true })
-        try await LiveFilesTests().roundTrip(b, label: "helper-ftp")
+        try await roundTrip(b, label: "helper-ftp")
         b.close()
     }
 
@@ -204,7 +200,7 @@ final class NetHelperLiveTests: XCTestCase {
         let cert = try XCTUnwrap(seen.value)
         XCTAssertEqual(cert.fingerprint.count, 95)
         XCTAssertEqual(cert.subject, "orkx-test")
-        try await LiveFilesTests().roundTrip(b, label: "helper-ftpes")
+        try await roundTrip(b, label: "helper-ftpes")
         b.close()
 
         do {
