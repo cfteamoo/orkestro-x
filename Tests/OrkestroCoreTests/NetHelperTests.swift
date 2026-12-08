@@ -151,7 +151,10 @@ extension LiveFilesTests {
     func helper() throws -> URL {
         var dirs = [Bundle.main.bundleURL, URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()]
         if let e = Bundle.main.executableURL { dirs.append(e.deletingLastPathComponent()) }
+        #if os(macOS)
+        // Not on Linux: Bundle.allBundles crashes there off the main thread.
         for b in Bundle.allBundles where b.bundlePath.hasSuffix(".xctest") { dirs.append(b.bundleURL.deletingLastPathComponent()) }
+        #endif
         for d in dirs {
             let u = d.appendingPathComponent("orkestro-ssh-ftp-helper")
             if FileManager.default.isExecutableFile(atPath: u.path) { return u }
