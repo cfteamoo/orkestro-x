@@ -849,6 +849,9 @@ final class DeadServerTests: XCTestCase {
         let took = Date().timeIntervalSince(start)
         print("close of an idle SFTP connection to a dead server took \(took) s")
         XCTAssertLessThan(took, 3)
+        // The test process must not end while the sessions are still being freed in the
+        // background (that crashed in the libraries' clean-up at exit).
+        XCTAssertTrue(b.waitFreed(timeout: 10))
     }
 
     func testClosingAnSftpTabWithARequestInFlightDoesNotWait() async throws {
@@ -867,5 +870,6 @@ final class DeadServerTests: XCTestCase {
         print("close of an SFTP connection with a request in flight took \(took) s")
         XCTAssertLessThan(took, 3)
         await fulfillment(of: [returned], timeout: 5)
+        XCTAssertTrue(b.waitFreed(timeout: 10))
     }
 }

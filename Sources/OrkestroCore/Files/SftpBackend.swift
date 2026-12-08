@@ -256,6 +256,7 @@ public final class SftpBackend: StreamBackend, @unchecked Sendable {
     private var closed = false
     private var lostReported = false
     private var keepalive: DispatchSourceTimer?
+    private let freed = DispatchGroup()
     private let lostLock = NSLock()
     private var lostHandler: (@Sendable (String?) -> Void)?
 
@@ -460,6 +461,8 @@ public final class SftpBackend: StreamBackend, @unchecked Sendable {
         // with this — and may wait a second at most: the window never waits for the network.
         let browse = self.browse
         let lock = self.lock
+        let freed = self.freed
+        freed.enter()
         DispatchQueue.global(qos: .utility).async {
             lock.lock()
             browse.conn.setTimeout(1)
@@ -469,7 +472,16 @@ public final class SftpBackend: StreamBackend, @unchecked Sendable {
                 l.conn.setTimeout(1)
                 l.close()
             }
+            freed.leave()
         }
+    }
+
+    /// Wait until close() has freed the sessions in the background (false: not within the
+    /// time). A process must not end under that work: the libraries' clean-up at exit would
+    /// run while a session is still being freed.
+    @discardableResult
+    func waitFreed(timeout: TimeInterval) -> Bool {
+        freed.wait(timeout: .now() + timeout) == .success
     }
 
     deinit { keepalive?.cancel() }

@@ -6,6 +6,11 @@ import Glibc
 import Darwin
 #endif
 
+/// End the process at once, without the libraries' exit handlers: connections may still be
+/// closing on other threads, and OpenSSL's clean-up at exit under them crashes. Nothing is lost:
+/// every message is written to the output before send() returns.
+private func endProcess() -> Never { _exit(0) }
+
 /// The network helper's side: one SSH shell, or one SFTP / FTP connection, driven by messages
 /// on its input (NetMessage). Runs in a process of its own, one per tab; the app keeps the
 /// user's files, the saved passwords and the questions to the user.
@@ -191,7 +196,7 @@ public final class NetHelperServer: @unchecked Sendable {
             sh.onData = { [weak self] d in self?.send(NetMessage.frame(NetMessage.output, d)) }
             sh.onClose = { [weak self] reason in
                 self?.send(NetMessage.frame(NetMessage.closed, Data((reason ?? "").utf8)))
-                exit(0)
+                endProcess()
             }
             lock.lock()
             conn = c
@@ -249,7 +254,7 @@ public final class NetHelperServer: @unchecked Sendable {
 
     private func fail(_ error: Error) -> Never {
         send(NetMessage.json(NetMessage.failed, NetFailure(error)))
-        exit(0)
+        endProcess()
     }
 
     // MARK: file operations
@@ -329,6 +334,7 @@ public final class NetHelperServer: @unchecked Sendable {
 
     // MARK: output and the end
 
+
     private func send(_ d: Data) {
         outLock.lock()
         defer { outLock.unlock() }
@@ -340,7 +346,7 @@ public final class NetHelperServer: @unchecked Sendable {
                 if w < 0 {
                     if errno == EINTR { continue }
                     // The app is gone.
-                    exit(0)
+                    endProcess()
                 }
                 off += w
             }
@@ -363,6 +369,6 @@ public final class NetHelperServer: @unchecked Sendable {
             }
             _ = done.wait(timeout: .now() + 1.5)
         }
-        exit(0)
+        endProcess()
     }
 }
