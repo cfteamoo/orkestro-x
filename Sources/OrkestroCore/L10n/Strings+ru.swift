@@ -326,6 +326,8 @@ extension L {
         "menu.view": "Вид",
         "menu.window": "Окно",
         "menu.zoom": "Изменить масштаб",
+        "net.helperExited": "Сетевой модуль неожиданно завершился",
+        "net.helperStartFailed": "Не удалось запустить сетевой модуль: {0}",
         "notify.alwaysAsk": "Всегда спрашивать",
         "notify.autoDownload": "Скачивать с сервера сразу",
         "notify.autoDownloadHint": "Наборы больше этого, скопированные на сервере, ждут кнопки «Скачать» на карточке.",

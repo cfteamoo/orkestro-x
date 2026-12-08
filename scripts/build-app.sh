@@ -7,6 +7,8 @@ SHORT="${VERSION%.0}"
 APP="build/Orkestro X.app"
 
 swift build -c release --arch arm64 --product OrkestroX
+# SSH, SFTP and FTP run in this helper, one process per tab.
+swift build -c release --arch arm64 --product orkestro-ssh-ftp-helper
 BIN="$(swift build -c release --arch arm64 --show-bin-path)"
 
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -61,11 +63,19 @@ PLIST
 # Empty .lproj folders: macOS then offers the app's menus in both languages.
 mkdir -p "$APP/Contents/Resources/en.lproj" "$APP/Contents/Resources/ru.lproj"
 
-python3 scripts/bundle-libs.py "$APP"
-[ -d native/rdp-helper/dist ] && cp -R native/rdp-helper/dist "$APP/Contents/Helpers"
+mkdir -p "$APP/Contents/Helpers"
+cp "$BIN/orkestro-ssh-ftp-helper" "$APP/Contents/Helpers/orkestro-ssh-ftp-helper"
+# Contents/Helpers is next to Contents/MacOS, so the helper finds the bundled libraries at the
+# same @executable_path/../Frameworks as the app does.
+python3 scripts/bundle-libs.py "$APP" "$APP/Contents/Helpers/orkestro-ssh-ftp-helper"
+[ -d native/rdp-helper/dist ] && cp -R native/rdp-helper/dist/. "$APP/Contents/Helpers/"
 
 codesign --force --deep -s - "$APP"
 codesign --verify --deep "$APP"
+# The helper must start (its libraries are found): without it no SSH, SFTP or FTP tab opens.
+# With its input closed it ends at once.
+"$APP/Contents/Helpers/orkestro-ssh-ftp-helper" < /dev/null
+echo "orkestro-ssh-ftp-helper starts"
 
 mkdir -p dist
 DMG="dist/Orkestro-X-${SHORT}-arm64.dmg"

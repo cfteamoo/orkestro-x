@@ -10,7 +10,8 @@ let package = Package(
     name: "OrkestroX",
     platforms: [.macOS(.v26)],
     products: [
-        .executable(name: "OrkestroX", targets: ["OrkestroApp"])
+        .executable(name: "OrkestroX", targets: ["OrkestroApp"]),
+        .executable(name: "orkestro-ssh-ftp-helper", targets: ["OrkestroNetHelper"])
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-crypto.git", "3.12.3" ..< "4.0.0"),
@@ -57,9 +58,17 @@ let package = Package(
             path: "Sources/OrkestroApp",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // SSH, SFTP and FTP for one tab, in a process of its own (the app starts one per tab).
+        // Builds on Linux too: the tests talk to real servers through it.
+        .executableTarget(
+            name: "OrkestroNetHelper",
+            dependencies: ["OrkestroCore"],
+            path: "Sources/OrkestroNetHelper",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         .testTarget(
             name: "OrkestroCoreTests",
-            dependencies: ["OrkestroCore"],
+            dependencies: ["OrkestroCore", "OrkestroNetHelper"],
             path: "Tests/OrkestroCoreTests",
             resources: [.copy("Fixtures")],
             swiftSettings: [.swiftLanguageMode(.v5)]

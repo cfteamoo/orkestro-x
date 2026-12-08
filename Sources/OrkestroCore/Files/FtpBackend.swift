@@ -181,7 +181,8 @@ final class CurlConn: @unchecked Sendable {
 
 /// Context for curl's C callbacks (read/write a file, progress, cancel).
 private final class IOBox {
-    let fd: Int32
+    /// The local side of a transfer; nil: the answer is collected in `text` (listings).
+    let file: LocalFile?
     let cancel: CancelFlag?
     let onBytes: ((Int64) -> Void)?
     let upload: Bool
@@ -189,8 +190,8 @@ private final class IOBox {
     var localError: String?
     /// Any bytes went through (then a retry would not be safe to hide).
     var moved = false
-    init(fd: Int32 = -1, cancel: CancelFlag? = nil, upload: Bool = false, onBytes: ((Int64) -> Void)? = nil) {
-        self.fd = fd
+    init(file: LocalFile? = nil, cancel: CancelFlag? = nil, upload: Bool = false, onBytes: ((Int64) -> Void)? = nil) {
+        self.file = file
         self.cancel = cancel
         self.upload = upload
         self.onBytes = onBytes
@@ -201,18 +202,13 @@ private let writeToBox: orx_io_cb = { data, size, count, user in
     guard let data, let user else { return 0 }
     let box = Unmanaged<IOBox>.fromOpaque(user).takeUnretainedValue()
     let n = size * count
-    if box.fd < 0 {
+    guard let file = box.file else {
         box.text.append(UnsafeRawPointer(data).assumingMemoryBound(to: UInt8.self), count: n)
         return n
     }
-    var off = 0
-    while off < n {
-        let w = write(box.fd, data + off, n - off)
-        if w < 0 {
-            box.localError = String(cString: strerror(errno))
-            return 0
-        }
-        off += w
+    if let e = file.put(UnsafeRawPointer(data), n) {
+        box.localError = e
+        return 0
     }
     return n
 }
@@ -220,9 +216,10 @@ private let writeToBox: orx_io_cb = { data, size, count, user in
 private let readFromBox: orx_io_cb = { data, size, count, user in
     guard let data, let user else { return 0 }
     let box = Unmanaged<IOBox>.fromOpaque(user).takeUnretainedValue()
-    let n = read(box.fd, data, size * count)
-    if n < 0 {
-        box.localError = String(cString: strerror(errno))
+    guard let file = box.file else { return 0 }
+    let (n, failed) = file.take(UnsafeMutableRawPointer(data), size * count)
+    if let failed {
+        box.localError = failed
         return Int(CURL_READFUNC_ABORT)
     }
     return n
@@ -240,7 +237,7 @@ private let progressOfBox: orx_xfer_cb = { user, _, dlnow, _, ulnow in
 
 /// FTP and FTPS (explicit or implicit TLS) on libcurl. Browsing uses one handle; each transfer
 /// running at the same time gets its own (and so its own connection).
-public final class FtpBackend: FileBackend, @unchecked Sendable {
+public final class FtpBackend: StreamBackend, @unchecked Sendable {
     public enum Encryption: String, Sendable { case none, explicit, implicit }
 
     public struct Options: Sendable {
@@ -571,19 +568,15 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
         c.responseCode == 522 || (rc == CURLE_PARTIAL_FILE && !moved)
     }
 
-    private func transfer(_ url: String, path: String, fd: Int32, upload: Bool, size: Int64, cancel: CancelFlag,
+    private func transfer(_ url: String, path: String, file: LocalFile, upload: Bool, size: Int64, cancel: CancelFlag,
                           onBytes: @escaping @Sendable (Int64) -> Void) throws {
         var attempt = 0
         while true {
             attempt += 1
             if cancel.isCancelled { throw FilesError.canceled }
-            if attempt > 1 && fd >= 0 {
-                // Start the file over.
-                _ = lseek(fd, 0, SEEK_SET)
-                if !upload { _ = ftruncate(fd, 0) }
-            }
+            if attempt > 1 { file.startOver() }
             let c = try takeConn()
-            let (rc, moved) = once(c, url: url, fd: fd, upload: upload, size: size, cancel: cancel, onBytes: onBytes)
+            let (rc, moved) = once(c, url: url, file: file, upload: upload, size: size, cancel: cancel, onBytes: onBytes)
             if cancel.isCancelled {
                 giveBack(c, healthy: false)
                 throw FilesError.canceled
@@ -606,10 +599,10 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
     }
 
     /// One try: the curl result (or a local file error) and whether any bytes moved.
-    private func once(_ c: CurlConn, url: String, fd: Int32, upload: Bool, size: Int64, cancel: CancelFlag,
+    private func once(_ c: CurlConn, url: String, file: LocalFile, upload: Bool, size: Int64, cancel: CancelFlag,
                       onBytes: @escaping @Sendable (Int64) -> Void) -> (Result<CURLcode, Error>, Bool) {
         c.reset(opts, url: url)
-        let box = IOBox(fd: fd, cancel: cancel, upload: upload, onBytes: onBytes)
+        let box = IOBox(file: file, cancel: cancel, upload: upload, onBytes: onBytes)
         let ref = Unmanaged.passRetained(box)
         defer { ref.release() }
         let ctx = ref.toOpaque()
@@ -631,23 +624,25 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
     }
 
     public func download(_ remote: String, to local: URL, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
-        let fd = open(local.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
-        if fd < 0 { throw FilesError.local(String(cString: strerror(errno))) }
-        var ok = false
-        defer {
-            _ = Glibc_or_Darwin_close(fd)
-            if !ok { unlink(local.path) }
-        }
-        try transfer(Self.url(opts, remote, dir: false), path: remote, fd: fd, upload: false, size: -1, cancel: cancel, onBytes: onBytes)
-        ok = true
+        try download(remote, into: LocalFile.writing(local), cancel: cancel, onBytes: onBytes)
     }
 
     public func upload(_ local: URL, to remote: String, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
-        let fd = open(local.path, O_RDONLY)
-        if fd < 0 { throw FilesError.local(String(cString: strerror(errno))) }
-        defer { _ = Glibc_or_Darwin_close(fd) }
-        let size = FilesEngine.localSize(local)
-        try transfer(Self.url(opts, remote, dir: false), path: remote, fd: fd, upload: true, size: size, cancel: cancel, onBytes: onBytes)
+        try upload(LocalFile.reading(local), size: FilesEngine.localSize(local), to: remote, cancel: cancel, onBytes: onBytes)
+    }
+
+    public func download(_ remote: String, into file: LocalFile, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
+        var ok = false
+        defer { file.finish(ok: ok) }
+        if let e = file.begin() { throw FilesError.local(e) }
+        try transfer(Self.url(opts, remote, dir: false), path: remote, file: file, upload: false, size: -1, cancel: cancel, onBytes: onBytes)
+        ok = true
+    }
+
+    public func upload(_ file: LocalFile, size: Int64, to remote: String, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
+        defer { file.finish(ok: true) }
+        if let e = file.begin() { throw FilesError.local(e) }
+        try transfer(Self.url(opts, remote, dir: false), path: remote, file: file, upload: true, size: size, cancel: cancel, onBytes: onBytes)
     }
 
     public func close() {
@@ -657,6 +652,3 @@ public final class FtpBackend: FileBackend, @unchecked Sendable {
         poolLock.unlock()
     }
 }
-
-/// `close` inside a type with a close() method needs a name of its own.
-private func Glibc_or_Darwin_close(_ fd: Int32) -> Int32 { close(fd) }

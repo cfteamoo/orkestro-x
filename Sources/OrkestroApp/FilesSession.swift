@@ -58,37 +58,32 @@ final class FilesSession {
         let timeout: TimeInterval = quickFail ? 8 : 15
         let startDir = n.kind == .ftp && !n.startDir.isEmpty ? n.startDir : nil
         let sid = state.id
+        // The connection lives in a helper process of its own. Local files are read and written
+        // here, in the app; the helper only moves their bytes.
         let backend: FileBackend
+        let host = n.host, port = n.port
         do {
             if isSftp {
                 let check = n.onOff("hostKeyCheck") ?? settings.bool("sshHostKeyCheck")
-                let host = n.host, port = n.port
-                let b = try await SftpBackend.connect(
-                    .init(host: host, port: port, user: creds.user, password: creds.password, startDir: startDir, timeout: timeout)
-                ) { key in
+                let start = NetStart(kind: .sftp, host: host, port: port, user: creds.user, password: creds.password,
+                                     startDir: startDir, timeout: timeout)
+                backend = try await RemoteBackend.connect(executable: SshSession.helperURL, start: start, trustKey: { key in
                     // The check is on and the key could not be read: no connection.
                     guard let key else { return !check }
                     let entry = TrustEntry(kind: .ssh, host: host, port: port, fingerprint: key.fingerprint, keyType: key.type,
                                            savedAt: ISO8601DateFormatter().string(from: Date()))
                     return await Sessions.shared.checkTrust(entry, enabled: check, session: sid)
-                }
-                backend = b
+                })
             } else {
                 let enc = FtpBackend.Encryption(rawValue: n.encryption.rawValue) ?? .explicit
                 let check = enc != .none && (n.onOff("certCheck") ?? settings.bool("ftpsCertCheck"))
-                let host = n.host, port = n.port
-                var trust: (@Sendable (TlsCertificate) async -> Bool)?
-                if check {
-                    trust = { cert in await FilesSession.trustCertificate(cert, host: host, port: port, session: sid) }
-                }
-                backend = try await FtpBackend.connect(
-                    .init(host: host, port: port, user: creds.user, password: creds.password, startDir: startDir,
-                          encryption: enc, timeout: timeout),
-                    trust: trust)
+                let start = NetStart(kind: .ftp, host: host, port: port, user: creds.user, password: creds.password,
+                                     startDir: startDir, encryption: enc.rawValue, certCheck: check, timeout: timeout)
+                backend = try await RemoteBackend.connect(
+                    executable: SshSession.helperURL, start: start, trustKey: { _ in true },
+                    trustCertificate: { cert in await FilesSession.trustCertificate(cert, host: host, port: port, session: sid) })
             }
-        } catch let e as SshError {
-            throw ConnectError(message: e.message, noAnswer: e.noAnswer)
-        } catch let e as FtpError {
+        } catch let e as NetFailure {
             throw ConnectError(message: e.message, noAnswer: e.noAnswer)
         } catch {
             throw ConnectError(message: error.filesMessage)

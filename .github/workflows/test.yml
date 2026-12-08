@@ -26,6 +26,9 @@ jobs:
         run: sh tools/check-strings.sh
       - name: Build core
         run: swift build --target OrkestroCore
+      # SSH, SFTP and FTP run in this helper; the tests reach the servers below through it.
+      - name: Build the network helper
+        run: swift build --product orkestro-ssh-ftp-helper
       - name: Test SSH server
         run: |
           useradd -m orktest

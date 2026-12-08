@@ -326,6 +326,8 @@ extension L {
         "menu.view": "View",
         "menu.window": "Window",
         "menu.zoom": "Zoom",
+        "net.helperExited": "The network module stopped unexpectedly",
+        "net.helperStartFailed": "Could not start the network module: {0}",
         "notify.alwaysAsk": "Always ask",
         "notify.autoDownload": "Download from a server at once",
         "notify.autoDownloadHint": "Larger sets copied on a server wait for Download on their card.",

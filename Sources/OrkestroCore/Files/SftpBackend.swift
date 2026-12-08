@@ -173,19 +173,14 @@ final class SftpLink: @unchecked Sendable {
         if libssh2_sftp_stat_ex(try s(), path, UInt32(path.utf8.count), LIBSSH2_SFTP_SETSTAT, &a) != 0 { throw error(path) }
     }
 
-    func download(_ remote: String, to local: URL, cancel: CancelFlag, onBytes: (Int64) -> Void) throws {
+    func download(_ remote: String, into file: LocalFile, cancel: CancelFlag, onBytes: (Int64) -> Void) throws {
         let sftp = try s()
         guard let h = libssh2_sftp_open_ex(sftp, remote, UInt32(remote.utf8.count), UInt(LIBSSH2_FXF_READ), 0, LIBSSH2_SFTP_OPENFILE) else {
             throw error(remote)
         }
         defer { libssh2_sftp_close_handle(h) }
-        let fd = open(local.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
-        if fd < 0 { throw FilesError.local(String(cString: strerror(errno))) }
-        var ok = false
-        defer {
-            posixClose(fd)
-            if !ok { unlink(local.path) }
-        }
+        // The local file is created only now: a download that can't start leaves nothing behind.
+        if let e = file.begin() { throw FilesError.local(e) }
         var buf = [CChar](repeating: 0, count: chunk)
         var done: Int64 = 0
         while true {
@@ -193,23 +188,15 @@ final class SftpLink: @unchecked Sendable {
             let n = libssh2_sftp_read(h, &buf, buf.count)
             if n == 0 { break }
             if n < 0 { throw cancel.isCancelled ? FilesError.canceled : error(remote) }
-            var off = 0
-            while off < n {
-                let w = buf.withUnsafeBytes { write(fd, $0.baseAddress! + off, n - off) }
-                if w < 0 { throw FilesError.local(String(cString: strerror(errno))) }
-                off += w
-            }
+            if let e = buf.withUnsafeBytes({ file.put($0.baseAddress!, n) }) { throw FilesError.local(e) }
             done += Int64(n)
             onBytes(done)
         }
-        ok = true
     }
 
-    func upload(_ local: URL, to remote: String, cancel: CancelFlag, onBytes: (Int64) -> Void) throws {
+    func upload(_ file: LocalFile, to remote: String, cancel: CancelFlag, onBytes: (Int64) -> Void) throws {
         let sftp = try s()
-        let fd = open(local.path, O_RDONLY)
-        if fd < 0 { throw FilesError.local(String(cString: strerror(errno))) }
-        defer { posixClose(fd) }
+        if let e = file.begin() { throw FilesError.local(e) }
         let flags = UInt(LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_TRUNC)
         guard let h = libssh2_sftp_open_ex(sftp, remote, UInt32(remote.utf8.count), flags, 0o644, LIBSSH2_SFTP_OPENFILE) else {
             throw error(remote)
@@ -219,8 +206,8 @@ final class SftpLink: @unchecked Sendable {
         var done: Int64 = 0
         while true {
             if cancel.isCancelled { throw FilesError.canceled }
-            let n = buf.withUnsafeMutableBytes { read(fd, $0.baseAddress!, chunk) }
-            if n < 0 { throw FilesError.local(String(cString: strerror(errno))) }
+            let (n, failed) = buf.withUnsafeMutableBytes { file.take($0.baseAddress!, chunk) }
+            if let failed { throw cancel.isCancelled ? FilesError.canceled : FilesError.local(failed) }
             if n == 0 { break }
             var off = 0
             while off < n {
@@ -236,7 +223,7 @@ final class SftpLink: @unchecked Sendable {
 
 /// SFTP file backend. Browsing uses one connection; each transfer running at the same time gets
 /// its own connection (libssh2 sessions are not thread-safe, and cancel can cut one off).
-public final class SftpBackend: FileBackend, @unchecked Sendable {
+public final class SftpBackend: StreamBackend, @unchecked Sendable {
     public struct Options: Sendable {
         public var host: String
         public var port: Int
@@ -404,11 +391,23 @@ public final class SftpBackend: FileBackend, @unchecked Sendable {
     }
 
     public func download(_ remote: String, to local: URL, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
-        try transfer(cancel) { try $0.download(remote, to: local, cancel: cancel, onBytes: onBytes) }
+        try download(remote, into: LocalFile.writing(local), cancel: cancel, onBytes: onBytes)
     }
 
     public func upload(_ local: URL, to remote: String, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
-        try transfer(cancel) { try $0.upload(local, to: remote, cancel: cancel, onBytes: onBytes) }
+        try upload(LocalFile.reading(local), size: FilesEngine.localSize(local), to: remote, cancel: cancel, onBytes: onBytes)
+    }
+
+    public func download(_ remote: String, into file: LocalFile, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
+        var ok = false
+        defer { file.finish(ok: ok) }
+        try transfer(cancel) { try $0.download(remote, into: file, cancel: cancel, onBytes: onBytes) }
+        ok = true
+    }
+
+    public func upload(_ file: LocalFile, size: Int64, to remote: String, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
+        defer { file.finish(ok: true) }
+        try transfer(cancel) { try $0.upload(file, to: remote, cancel: cancel, onBytes: onBytes) }
     }
 
     // MARK: life

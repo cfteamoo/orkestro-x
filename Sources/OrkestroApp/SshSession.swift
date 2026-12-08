@@ -4,13 +4,12 @@ import OrkestroCore
 import SwiftTerm
 import SwiftUI
 
-/// An SSH terminal session: libssh2 shell ↔ SwiftTerm view.
+/// An SSH terminal session: the shell (libssh2, in a network helper process) ↔ SwiftTerm view.
 @MainActor
 final class SshSession: NSObject, TerminalViewDelegate {
     let state: SessionState
     let terminal: TerminalView
-    private var conn: SshConnection?
-    private var shell: SshShell?
+    private var shell: RemoteShell?
     private(set) var cols = 80
     private(set) var rows = 24
     /// Text after a disconnect: shown in a bar, the screen stays.
@@ -47,33 +46,40 @@ final class SshSession: NSObject, TerminalViewDelegate {
         terminal.caretColor = dark ? NSColor(white: 0.9, alpha: 1) : NSColor(white: 0.1, alpha: 1)
     }
 
+    /// The network helper inside the app: SSH, SFTP and FTP run in it, one process per tab.
+    nonisolated static var helperURL: URL {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/orkestro-ssh-ftp-helper")
+    }
+
     func connect(_ creds: Credentials, quickFail: Bool) async throws {
         close()
         let n = state.node
-        let c = SshConnection(label: "ssh-\(state.id.prefix(8))")
-        conn = c
         let timeout: TimeInterval = quickFail ? 8 : 15
-        let key: HostKey? = try await onQueue(c) {
-            try c.connect(host: n.host, port: n.port, timeout: timeout, password: creds.password)
-            return c.hostKey
-        }
         let on = n.onOff("hostKeyCheck") ?? AppModel.shared.settings.bool("sshHostKeyCheck")
-        if let key {
-            let entry = TrustEntry(kind: .ssh, host: n.host, port: n.port, fingerprint: key.fingerprint, keyType: key.type,
-                                   savedAt: ISO8601DateFormatter().string(from: Date()))
-            guard await Sessions.shared.checkTrust(entry, enabled: on, session: state.id) else { throw SshError.hostKeyRejected }
-        } else if on {
-            // The check is on and the server's key could not be read: there is nothing to check,
-            // so no connection (it used to go on unchecked).
-            throw SshError.hostKeyRejected
-        }
-        let (cols, rows) = (self.cols, self.rows)
-        let sh = SshShell(conn: c)
-        try await onQueue(c) {
-            try c.authenticate(user: creds.user, password: creds.password)
-            try sh.open(cols: cols, rows: rows)
-        }
+        let host = n.host, port = n.port, sid = state.id
+        // The connection lives in a helper process of its own; the terminal talks to it.
+        let sh = RemoteShell()
         shell = sh
+        let start = NetStart(kind: .ssh, host: host, port: port, user: creds.user, password: creds.password,
+                             timeout: timeout, cols: cols, rows: rows)
+        do {
+            try await sh.connect(executable: Self.helperURL, start: start) { key in
+                // The check is on and the server's key could not be read: there is nothing to
+                // check, so no connection.
+                guard let key else { return !on }
+                let entry = TrustEntry(kind: .ssh, host: host, port: port, fingerprint: key.fingerprint, keyType: key.type,
+                                       savedAt: ISO8601DateFormatter().string(from: Date()))
+                return await Sessions.shared.checkTrust(entry, enabled: on, session: sid)
+            }
+        } catch let e as NetFailure {
+            if shell === sh { shell = nil }
+            throw ConnectError(message: e.message, noAnswer: e.noAnswer)
+        }
+        // Closed, or connected anew, while this one was being made.
+        guard shell === sh else {
+            sh.stop()
+            throw ConnectError(message: L.t("session.ended"))
+        }
         everReady = true
         let tid = state.id
         sh.onData = { [weak self] data in
@@ -99,31 +105,13 @@ final class SshSession: NSObject, TerminalViewDelegate {
             let quoted = "'" + dir.replacingOccurrences(of: "'", with: "'\\''") + "'"
             sh.write(Data("cd \(quoted)\n".utf8))
         }
-        c.queue.async { sh.run() }
         Log.shared.info("ssh \(n.host):\(n.port) session \(tid.prefix(8)) connected")
     }
 
-    private func onQueue<T: Sendable>(_ c: SshConnection, _ work: @escaping @Sendable () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { cont in
-            c.queue.async {
-                do { cont.resume(returning: try work()) } catch let e as SshError {
-                    cont.resume(throwing: ConnectError(message: e.message, noAnswer: e.noAnswer))
-                } catch { cont.resume(throwing: error) }
-            }
-        }
-    }
-
     func close() {
+        // The helper says goodbye to the server (a second at most) and ends; nothing here waits.
         shell?.stop()
-        // The goodbye to the server waits a second at most (it may be gone with its VPN).
-        if let c = conn {
-            c.queue.async {
-                c.setTimeout(1)
-                c.closeNow()
-            }
-        }
         shell = nil
-        conn = nil
     }
 
     // MARK: TerminalViewDelegate

@@ -6,7 +6,11 @@ everything signed ad-hoc. Fails if a library the app needs is not found (the bui
 an app without it would not start, or would start without SSH or files), or if anything still
 points into Homebrew.
 
-Usage: bundle-libs.py <path to Orkestro X.app>
+Programs in Contents/Helpers given as further arguments are handled like the app's own
+executable (Contents/Helpers is next to Contents/MacOS, so @executable_path/../Frameworks is the
+same folder for them).
+
+Usage: bundle-libs.py <path to Orkestro X.app> [helper executable ...]
 """
 import os
 import shutil
@@ -83,7 +87,8 @@ def main():
     fw = os.path.join(app, 'Contents', 'Frameworks')
     os.makedirs(fw, exist_ok=True)
     exe = os.path.join(exe_dir, os.listdir(exe_dir)[0])
-    todo, done, copied, missing = [exe], set(), {}, []
+    exes = [exe] + sys.argv[2:]
+    todo, done, copied, missing = list(exes), set(), {}, []
     while todo:
         f = todo.pop()
         if f in done:
@@ -92,7 +97,7 @@ def main():
         for d, weak in dep_lines(f):
             if d.startswith(SYSTEM) or d.startswith('@executable_path'):
                 continue
-            ref = f if f == exe else copied.get(f, f)
+            ref = f if f in exes else copied.get(f, f)
             src = real(d, ref)
             if not src or not os.path.exists(src):
                 # Not found. Fine for a library macOS itself provides and for a weak one;
@@ -114,14 +119,14 @@ def main():
     if missing:
         print('::error::Libraries the app needs were not found:\n' + '\n'.join(missing))
         sys.exit(1)
-    for f in [exe] + [os.path.join(fw, n) for n in os.listdir(fw)]:
+    for f in exes + [os.path.join(fw, n) for n in os.listdir(fw)]:
         for line in run('otool', '-l', f).splitlines():
             line = line.strip()
             if line.startswith('path ') and any(b in line for b in BAD):
                 rp = line.split()[1]
                 subprocess.run(['install_name_tool', '-delete_rpath', rp, f], capture_output=True)
     bad = []
-    for f in [exe] + [os.path.join(fw, n) for n in os.listdir(fw)]:
+    for f in exes + [os.path.join(fw, n) for n in os.listdir(fw)]:
         for d in deps(f):
             if any(b in d for b in BAD):
                 bad.append(f'{f}: {d}')

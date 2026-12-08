@@ -21,6 +21,14 @@ public protocol FileBackend: AnyObject, Sendable {
     func close()
 }
 
+/// A backend that can also move a file's bytes without opening the local file itself
+/// (the network helper: the app reads and writes the user's files).
+public protocol StreamBackend: FileBackend {
+    func download(_ remote: String, into file: LocalFile, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws
+    /// `size`: the length of the file (FTP announces it to the server).
+    func upload(_ file: LocalFile, size: Int64, to remote: String, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws
+}
+
 /// Set from any thread to stop a transfer between two chunks.
 public final class CancelFlag: @unchecked Sendable {
     private let lock = NSLock()
