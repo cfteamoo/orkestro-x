@@ -21,6 +21,7 @@ and `RELEASE_NOTES.md`. What 1.0 must do is in `docs/FEATURES.md`; where things 
 | Path | What |
 | --- | --- |
 | `Sources/OrkestroCore` | Everything without AppKit: model, vault, SSH, files, VPN, import/export, RDP protocol. Builds on Linux too. |
+| `Sources/OrkestroNetHelper` | `orkestro-ssh-ftp-helper`: SSH, SFTP and FTP for one tab, in a process of its own (its code is in `OrkestroCore/Net`). |
 | `Sources/OrkestroApp` | The macOS app. |
 | `native/rdp-helper` | The RDP helper: C on FreeRDP 3, one process per RDP session. |
 | `Tests/OrkestroCoreTests` | Tests of the core. |

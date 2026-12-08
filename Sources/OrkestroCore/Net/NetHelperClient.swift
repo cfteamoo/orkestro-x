@@ -56,7 +56,7 @@ public final class NetHelperProcess: @unchecked Sendable {
         }
         process.terminationHandler = { [weak self] _ in
             // Should the output never close, the end is reported anyway.
-            DispatchQueue.global().asyncAfter(deadline: .now() + 1) { self?.reportEnd() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [weak self] in self?.reportEnd() }
         }
         ProcessSignals.ignoreBrokenPipe()
         try process.run()
@@ -296,10 +296,13 @@ public final class RemoteShell: @unchecked Sendable {
             throw error
         }
         // The window may have been resized while the connection was being made.
+        if let s = lastSize, s.cols != start.cols || s.rows != start.rows { sendSize(s.cols, s.rows) }
+    }
+
+    private var lastSize: (cols: Int, rows: Int)? {
         lock.lock()
-        let s = size
-        lock.unlock()
-        if let s, s.cols != start.cols || s.rows != start.rows { sendSize(s.cols, s.rows) }
+        defer { lock.unlock() }
+        return size
     }
 
     private func route(_ type: UInt8, _ payload: Data) {

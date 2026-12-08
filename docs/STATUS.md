@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.51** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.52** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -66,6 +66,14 @@ and the owner has checked it.
   padding: its place, its size and whether a click reaches it), the Change Password fields in
   Settings → Security. The re-encryption of backups (`VaultStore.prepareBackups`) is covered
   by tests.
+- **0.52 is not checked yet.** SSH, SFTP and FTP run in `orkestro-ssh-ftp-helper` (target
+  `OrkestroNetHelper`, all its code in `OrkestroCore/Net`): `NetHelperServer` is the helper's
+  side, `RemoteShell` and `RemoteBackend` the app's, `NetProtocol` the messages. Local files
+  stay in the app (`LocalFile` handed over; downloads arrive as pieces with offsets, uploads
+  are asked for piece by piece). Tested on Linux through the real helper against sshd and
+  vsftpd. "Not checked on a Mac": the helper in `Contents/Helpers` finding the bundled
+  libraries (the build starts it once), terminal and file tabs in use, closing tabs, sleep.
+  No sandbox yet: that is the next step.
 
 ## Put off (the owner's decisions)
 

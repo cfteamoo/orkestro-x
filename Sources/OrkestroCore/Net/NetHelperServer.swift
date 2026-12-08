@@ -228,13 +228,17 @@ public final class NetHelperServer: @unchecked Sendable {
             b.onLost = { [weak self] reason in
                 self?.send(NetMessage.frame(NetMessage.closed, Data((reason ?? "").utf8)))
             }
-            lock.lock()
-            backend = b
-            lock.unlock()
+            keep(b)
             send(NetMessage.frame(NetMessage.ready))
         } catch {
             fail(error)
         }
+    }
+
+    private func keep(_ b: StreamBackend) {
+        lock.lock()
+        backend = b
+        lock.unlock()
     }
 
     private func fail(_ error: Error) -> Never {

@@ -1,5 +1,25 @@
 # Orkestro X release notes
 
+## 0.52
+
+SSH, SFTP and FTP now run outside the app, in a helper program of their own — the way RDP
+already does. Nothing should look or work differently: this is the first step to shutting that
+helper in a sandbox (next) and to updating the network parts without a new build of the app.
+
+- **One helper process per SSH, SFTP or FTP tab** (`orkestro-ssh-ftp-helper`, inside the app).
+  It is started when the tab connects and ends when the tab closes. The password goes to it
+  over a private channel, not in its arguments or environment.
+- **The app keeps what is yours.** The question about a server's key or certificate is asked by
+  the app, as before. Files you download and upload are read and written by the app; the
+  helper only moves their bytes over the network and never opens them.
+- **Closing a tab does not wait for the server.** The app closes the helper's channel and goes
+  on; the helper says goodbye to the server on its own (a second at most).
+- If the helper stops unexpectedly, the tab says so ("The network module stopped
+  unexpectedly") instead of the app going down with it.
+
+Tested on Linux against real SSH and FTP servers through the helper. Not checked on a Mac: the
+helper inside the app (it is started once during the build), terminal and file tabs in daily use.
+
 ## 0.51
 
 When the internet was gone, the app could keep dialling a VPN for minutes: every click on a
