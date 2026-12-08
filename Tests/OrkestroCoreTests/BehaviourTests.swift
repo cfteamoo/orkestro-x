@@ -522,6 +522,111 @@ final class KeptKeysTests: XCTestCase {
     }
 }
 
+/// A VPN that cannot come up (no internet): the app must not keep dialling it.
+final class VpnWithoutNetworkTests: XCTestCase {
+    /// System stand-in whose VPN never connects: start leaves it "connecting" (or, with
+    /// `givesUp`, back at "disconnected" after one look), stop puts it back.
+    final class DeadOps: VpnOps, @unchecked Sendable {
+        let lock = NSLock()
+        var state: VpnState = .disconnected
+        var started = 0
+        var stopped = 0
+        var looks = 0
+        var network = true
+        var givesUp = false
+
+        private func with<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
+        var counts: (started: Int, stopped: Int) { with { (started, stopped) } }
+
+        func list() async throws -> [VpnService] { with { [VpnService(id: "A", name: "A", type: "IPSec", state: state)] } }
+        func status(_ v: VpnService) async -> VpnState {
+            with {
+                looks += 1
+                if givesUp, state == .connecting, looks > 3 { state = .disconnected }
+                return state
+            }
+        }
+        func start(_ v: VpnService) async throws { with { started += 1; looks = 0; state = .connecting } }
+        func stop(_ v: VpnService) async { with { stopped += 1; state = .disconnected } }
+        func routeInterface(_ host: String) async -> String? { "en0" }
+        func confirmSwitch(name: String, other: String, sessions: Int) async -> Bool { true }
+        func log(_ line: String) {}
+        func online() async -> Bool { with { network } }
+    }
+
+    func engine(_ ops: DeadOps, connect: TimeInterval = 0.4) async -> VpnEngine {
+        let e = VpnEngine(ops: ops)
+        await e.setTiming(connect: connect, statusPoll: 0.01, routeWait: 0.05, routePoll: 0.01)
+        return e
+    }
+
+    /// No network at all: said at once, the VPN is not started.
+    func testNoNetworkDoesNotDial() async {
+        let ops = DeadOps()
+        ops.network = false
+        let e = await engine(ops, connect: 5)
+        let start = Date()
+        let r = await e.ensure("A", session: "s1", host: "h", settings: VpnSettings(), company: ["A"])
+        XCTAssertEqual(r.error, L.t("vpn.offline", "A"))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1)
+        XCTAssertEqual(ops.counts.started, 0)
+    }
+
+    /// Five tabs of one VPN that does not come up: one dial, and all five get its error —
+    /// not five dials one after another.
+    func testTabsOfOneVpnShareOneDial() async {
+        let ops = DeadOps()
+        let e = await engine(ops)
+        let start = Date()
+        let results = await withTaskGroup(of: VpnReady.self) { group -> [VpnReady] in
+            for i in 1...5 {
+                group.addTask { await e.ensure("A", session: "s\(i)", host: "h", settings: VpnSettings(), company: ["A"]) }
+            }
+            var all: [VpnReady] = []
+            for await r in group { all.append(r) }
+            return all
+        }
+        XCTAssertEqual(results.map(\.error), Array(repeating: L.t("vpn.timeout", "A", 0), count: 5))
+        XCTAssertEqual(ops.counts.started, 1)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1.5)
+        // A request made after that failure dials again.
+        _ = await e.ensure("A", session: "later", host: "h", settings: VpnSettings(), company: ["A"])
+        XCTAssertEqual(ops.counts.started, 2)
+    }
+
+    /// The tab is closed while its VPN is being dialled: the dialling stops at once; and a
+    /// request whose tab was closed while it waited in the line does not dial at all.
+    func testCancelledRequestsStopAndDoNotDial() async {
+        let ops = DeadOps()
+        let e = await engine(ops, connect: 5)
+        let start = Date()
+        async let first = e.ensure("A", session: "s1", host: "h", settings: VpnSettings(), company: ["A"])
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        async let second = e.ensure("A", session: "s2", host: "h", settings: VpnSettings(), company: ["A"])
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        // Both tabs are closed: the second while it waits, the first while it dials.
+        await e.release("s2", settings: VpnSettings())
+        await e.release("s1", settings: VpnSettings())
+        let (a, b) = await (first, second)
+        XCTAssertEqual(a.error, L.t("vpn.canceled"))
+        XCTAssertEqual(b.error, L.t("vpn.canceled"))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        XCTAssertEqual(ops.counts.started, 1)
+        XCTAssertEqual(ops.counts.stopped, 1)
+    }
+
+    /// macOS gives the dialling up before the timeout: the error comes then, not at the timeout.
+    func testGivenUpDialEndsEarly() async {
+        let ops = DeadOps()
+        ops.givesUp = true
+        let e = await engine(ops, connect: 5)
+        let start = Date()
+        let r = await e.ensure("A", session: "s1", host: "h", settings: VpnSettings(), company: ["A"])
+        XCTAssertEqual(r.error, L.t("vpn.didNotConnect", "A"))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+    }
+}
+
 /// Before the app asks for a username and password it sees that the address answers.
 final class ReachableTests: XCTestCase {
     func testAnAddressThatAnswersAndOnesThatDoNot() throws {

@@ -105,6 +105,12 @@ public protocol VpnOps: Sendable {
     /// Ask before taking `other` down for `name`; sessions = how many still use it.
     func confirmSwitch(name: String, other: String, sessions: Int) async -> Bool
     func log(_ line: String)
+    /// Does the Mac have a network at all (a default route)? Without one a VPN is not dialled.
+    func online() async -> Bool
+}
+
+public extension VpnOps {
+    func online() async -> Bool { true }
 }
 
 public struct VpnSettings: Sendable {
@@ -144,6 +150,9 @@ public actor VpnEngine {
     var cancelled = Set<String>()
     var busy = false
     var waiters: [CheckedContinuation<Void, Never>] = []
+    /// A VPN that did not come up: when, and the error. Requests for it that were already
+    /// waiting in the line then get that answer instead of dialling again one after another.
+    var failed: [String: (at: Date, error: String)] = [:]
 
     public var connectTimeout: TimeInterval = 30
     public var statusPoll: TimeInterval = 0.5
@@ -175,10 +184,25 @@ public actor VpnEngine {
     }
 
     /// Make sure the VPN is up before a session to `host` connects.
+    ///
+    /// Requests run one after another. What a request finds when its turn comes:
+    /// - its session was cancelled meanwhile (the tab was closed, "Reconnect" pressed): it does
+    ///   nothing — it used to dial for the whole timeout all the same;
+    /// - the VPN failed to come up while it was waiting: it gets that error — several tabs of one
+    ///   VPN used to dial it one after another, each for the whole timeout;
+    /// - otherwise it dials, and stops at once when its session is cancelled.
     public func ensure(_ name: String, session: String, host: String, settings: VpnSettings, company: Set<String>) async -> VpnReady {
+        let asked = Date()
         pending.insert(session)
         await acquire()
-        let r = await ensureNow(name, session: session, host: host, settings: settings, company: company)
+        let r: VpnReady
+        if cancelled.contains(session) {
+            r = VpnReady(error: L.t("vpn.canceled"), fresh: false)
+        } else if let f = failed[name], f.at >= asked {
+            r = VpnReady(error: f.error, fresh: false)
+        } else {
+            r = await ensureNow(name, session: session, host: host, settings: settings, company: company)
+        }
         releaseLock()
         pending.remove(session)
         if cancelled.remove(session) != nil {
@@ -210,6 +234,11 @@ public actor VpnEngine {
             onStep?(session, VpnStep(name: name, done: true))
             return VpnReady(error: nil, fresh: false)
         }
+        // No network: nothing to dial through. Said at once, the VPN is left alone.
+        if !(await ops.online()) {
+            ops.log("vpn \"\(name)\" not started: no network (session \(session.prefix(8)))")
+            return fail(name, L.t("vpn.offline", name.vpnShown))
+        }
         let before = await ops.routeInterface(host)
         let startNow = state != .connecting
         do {
@@ -221,10 +250,23 @@ public actor VpnEngine {
         } catch {
             return VpnReady(error: L.t("vpn.failed", name.vpnShown, "\(error)"), fresh: false)
         }
-        if !(await waitFor(svc, timeout: connectTimeout) { $0 == .connected }) {
+        switch await waitConnected(svc, session: session) {
+        case .connected:
+            break
+        case .cancelled:
+            // The tab was closed or reconnects: the dialling stops now.
+            ops.log("vpn \"\(name)\" start cancelled (session \(session.prefix(8)))")
             if startNow { await ops.stop(svc) }
-            return VpnReady(error: L.t("vpn.timeout", name.vpnShown, Int(connectTimeout)), fresh: false)
+            return VpnReady(error: L.t("vpn.canceled"), fresh: false)
+        case .gaveUp:
+            // macOS itself stopped dialling (no answer from the VPN server).
+            ops.log("vpn \"\(name)\" did not connect (session \(session.prefix(8)))")
+            return fail(name, L.t("vpn.didNotConnect", name.vpnShown))
+        case .timeout:
+            if startNow { await ops.stop(svc) }
+            return fail(name, L.t("vpn.timeout", name.vpnShown, Int(connectTimeout)))
         }
+        failed[name] = nil
         await waitRoute(name, host: host, before: before)
         own(svc, session)
         onStep?(session, VpnStep(name: name, done: true))
@@ -252,6 +294,29 @@ public actor VpnEngine {
             _ = await waitFor(l.service, timeout: 10, isDown)
         }
         return true
+    }
+
+    /// The VPN did not come up: remembered for the requests that were waiting for it.
+    private func fail(_ name: String, _ error: String) -> VpnReady {
+        failed[name] = (Date(), error)
+        return VpnReady(error: error, fresh: false)
+    }
+
+    enum Dial { case connected, timeout, cancelled, gaveUp }
+
+    /// Wait for the VPN to connect — until the timeout, until the session is cancelled, or until
+    /// macOS gives the dialling up (the state was "connecting" and is "disconnected" again).
+    private func waitConnected(_ v: VpnService, session: String) async -> Dial {
+        let until = Date().addingTimeInterval(connectTimeout)
+        var dialling = false
+        while Date() < until {
+            if cancelled.contains(session) { return .cancelled }
+            let s = await ops.status(v)
+            if s == .connected { return .connected }
+            if s == .connecting { dialling = true } else if dialling && isDown(s) { return .gaveUp }
+            try? await Task.sleep(nanoseconds: UInt64(statusPoll * 1e9))
+        }
+        return cancelled.contains(session) ? .cancelled : .timeout
     }
 
     private func waitFor(_ v: VpnService, timeout: TimeInterval, _ ok: (VpnState) -> Bool) async -> Bool {

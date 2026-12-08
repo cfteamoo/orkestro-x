@@ -1,5 +1,20 @@
 # Orkestro X release notes
 
+## 0.51
+
+When the internet was gone, the app could keep dialling a VPN for minutes: every click on a
+server put one more 30-second attempt in a line, and nothing took an attempt out of it.
+
+- **No network: the VPN is not dialled.** The tab says "No network connection" at once. (A
+  network whose way to the internet is down still counts as a network: then the dial runs.)
+- **A cancelled attempt stops.** Closing the tab or pressing Reconnect takes its attempt out of
+  the line; one that is dialling stops at once. Before, it dialled for its 30 seconds anyway.
+- **Tabs of one VPN share one dial.** Five tabs waiting for a VPN that does not come up get
+  the error together, instead of five dials one after another.
+- When macOS itself gives the dialling up, the error comes then, not after the 30 seconds.
+
+The no-network check is not checked on a Mac.
+
 ## 0.50
 
 - **A connection without a saved username or password first checks that the address answers.**

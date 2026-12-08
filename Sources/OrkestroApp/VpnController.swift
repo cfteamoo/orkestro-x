@@ -73,6 +73,13 @@ struct SystemVpnOps: VpnOps {
     }
 
     func log(_ line: String) { Log.shared.info(line) }
+
+    /// The Mac has a network when there is a default route (Wi-Fi off, cable out, no address:
+    /// there is none). A network whose way to the internet is down still counts as one.
+    func online() async -> Bool {
+        let r = await runCommand("/sbin/route", ["-n", "get", "default"], timeout: 3)
+        return r.status == 0 && VpnParse.routeInterface(r.out) != nil
+    }
 }
 
 /// VPN state for the UI: connected VPNs (tab bar, Home), the service list, steps per session.
