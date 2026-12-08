@@ -74,8 +74,30 @@ codesign --force --deep -s - "$APP"
 codesign --verify --deep "$APP"
 # The helper must start (its libraries are found): without it no SSH, SFTP or FTP tab opens.
 # With its input closed it ends at once.
-"$APP/Contents/Helpers/orkestro-ssh-ftp-helper" < /dev/null
+NETHELPER="$APP/Contents/Helpers/orkestro-ssh-ftp-helper"
+"$NETHELPER" < /dev/null
 echo "orkestro-ssh-ftp-helper starts"
+# Its sandbox, with the helper as it is in the app: what it must and must not be able to do,
+# once as for SSH and SFTP (the server's port only) and once as for FTP (any port).
+BOX="$(mktemp -d)"
+INHOME="$HOME/orkestro-x-net-sandbox-test-$$.txt"
+mkdir -p "$BOX/private"
+echo secret > "$BOX/private/key"
+echo mine > "$INHOME"
+for KIND in ssh ftp; do
+  if ! "$NETHELPER" --boxtest "$KIND" "$BOX/private/key" "$BOX/outside" "$INHOME"; then
+    rm -rf "$BOX" "$INHOME"
+    echo "::error::The sandbox of orkestro-ssh-ftp-helper failed its check ($KIND)"
+    exit 1
+  fi
+  if [ -e "$BOX/outside" ]; then
+    rm -rf "$BOX" "$INHOME"
+    echo "::error::orkestro-ssh-ftp-helper wrote a file from inside its sandbox"
+    exit 1
+  fi
+done
+rm -rf "$BOX" "$INHOME"
+echo "orkestro-ssh-ftp-helper: sandbox test passed"
 
 mkdir -p dist
 DMG="dist/Orkestro-X-${SHORT}-arm64.dmg"

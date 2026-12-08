@@ -35,7 +35,7 @@ brew install libssh2 freerdp pkg-config
 # The RDP helper with its libraries
 export PKG_CONFIG_PATH="$(brew --prefix freerdp)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
 bash native/rdp-helper/build.sh
-python3 native/rdp-helper/bundle.py native/rdp-helper/build/ork-rdp-helper native/rdp-helper/dist
+python3 native/rdp-helper/bundle.py native/rdp-helper/build/orkestro-rdp-helper native/rdp-helper/dist
 
 # The app and the .dmg (in dist/)
 export PKG_CONFIG_PATH="$(brew --prefix libssh2)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig"

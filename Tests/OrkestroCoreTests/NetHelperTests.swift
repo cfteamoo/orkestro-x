@@ -144,6 +144,67 @@ final class NetProtocolTests: XCTestCase {
     }
 }
 
+/// The rules the network helper shuts itself in with (macOS; the text is built everywhere).
+final class NetSandboxTests: XCTestCase {
+    func testSshAndSftpReachOnlyTheServersPort() {
+        let p = NetSandbox.profile(hidden: ["/data/Orkestro X"], readable: ["/Applications/Orkestro X.app/Contents"],
+                                   home: "/Users/testuser", temp: "/private/var/folders/ab/T", port: 2222, anyPort: false)
+        XCTAssertTrue(p.hasPrefix("(version 1)\n(allow default)\n"))
+        XCTAssertTrue(p.contains("(deny network*)\n(allow network-outbound (remote tcp \"*:2222\") (literal \"/private/var/run/mDNSResponder\"))"))
+        XCTAssertFalse(p.contains("*:*"))
+        XCTAssertFalse(p.contains("udp"))
+    }
+
+    func testFtpReachesAnyPortButStillCannotListen() {
+        let p = NetSandbox.profile(hidden: [], readable: [], home: nil, temp: nil, port: 21, anyPort: true)
+        XCTAssertTrue(p.contains("(deny network*)\n(allow network-outbound (remote tcp \"*:*\")"))
+        XCTAssertFalse(p.contains("network-inbound"))
+        XCTAssertFalse(p.contains("network-bind"))
+    }
+
+    func testNothingOfTheUsersIsReadableAndNothingIsWritable() {
+        let p = NetSandbox.profile(hidden: ["/data/Orkestro X", "relative"], readable: ["/Applications/Orkestro X.app/Contents"],
+                                   home: "/Users/testuser", temp: "/private/var/folders/ab/T", port: 22, anyPort: false)
+        XCTAssertTrue(p.contains("(deny file-write*)\n(allow file-write* (literal \"/dev/null\") (literal \"/dev/dtracehelper\"))\n"))
+        let deny = try? XCTUnwrap(p.components(separatedBy: "\n").first { $0.hasPrefix("(deny file-read*") })
+        for folder in ["/data/Orkestro X", "/Users/testuser", "/private/var/folders/ab/T", "/Users", "/Volumes", "/private/tmp",
+                       "/Library/Keychains"] {
+            XCTAssertTrue(deny?.contains("(subpath \"\(folder)\")") ?? false, folder)
+        }
+        // Not a full path: left out, never a rule that could match something else.
+        XCTAssertFalse(p.contains("relative"))
+        // Open again, after the closing rule: the helper's own program and libraries.
+        let allow = "(allow file-read* (subpath \"/Applications/Orkestro X.app/Contents\") (literal \"/Users/testuser/.CFUserTextEncoding\"))"
+        XCTAssertTrue(p.contains(allow))
+        XCTAssertLessThan(p.range(of: "(deny file-read*")!.lowerBound, p.range(of: allow)!.lowerBound)
+        for rule in ["(deny process-exec*)", "(deny process-fork)", "(deny appleevent-send)", "(deny lsopen)",
+                     "com.apple.SecurityServer", "com.apple.pasteboard.1"] {
+            XCTAssertTrue(p.contains(rule), rule)
+        }
+    }
+
+    func testPathsAreQuoted() {
+        XCTAssertEqual(NetSandbox.quoted("/a \"b\" \\c"), "\"/a \\\"b\\\" \\\\c\"")
+        let p = NetSandbox.profile(hidden: ["/x\") (allow default"], readable: [], home: nil, temp: nil, port: 22, anyPort: false)
+        XCTAssertTrue(p.contains("(subpath \"/x\\\") (allow default\")"))
+    }
+
+    func testOwnFoldersInsideAnAppAndOutside() throws {
+        let dir = tempDir("own")
+        let helpers = dir.appendingPathComponent("Demo.app/Contents/Helpers")
+        try FileManager.default.createDirectory(at: helpers, withIntermediateDirectories: true)
+        let exe = helpers.appendingPathComponent("tool")
+        try Data().write(to: exe)
+        let real = NetSandbox.realPath(dir.path)
+        XCTAssertEqual(NetSandbox.ownFolders(executable: exe.path), [real + "/Demo.app/Contents"])
+        let plain = dir.appendingPathComponent("tool")
+        try Data().write(to: plain)
+        XCTAssertEqual(NetSandbox.ownFolders(executable: plain.path), [real])
+        // A folder that is not there yet keeps its name under its real parent.
+        XCTAssertEqual(NetSandbox.realPath(dir.path + "/missing"), real + "/missing")
+    }
+}
+
 /// SSH, SFTP and FTP through the real helper process, against the test servers of the Tests
 /// workflow; skipped elsewhere.
 extension LiveFilesTests {
@@ -165,7 +226,9 @@ extension LiveFilesTests {
 
     func start(_ kind: NetStart.Kind, port: Int, password: String? = nil, encryption: String? = nil, certCheck: Bool = false) -> NetStart {
         NetStart(kind: kind, host: "127.0.0.1", port: port, user: user, password: password ?? self.password,
-                 encryption: encryption, certCheck: certCheck, timeout: 10, lang: "en")
+                 encryption: encryption, certCheck: certCheck, timeout: 10, lang: "en",
+                 // As the app asks: shut in before connecting (on Linux there is no such sandbox).
+                 hidden: [tempDir("hidden").path])
     }
 
     func testSftpThroughTheHelper() async throws {

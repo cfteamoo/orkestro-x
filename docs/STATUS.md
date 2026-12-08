@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.52** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.53** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -74,6 +74,13 @@ and the owner has checked it.
   vsftpd. "Not checked on a Mac": the helper in `Contents/Helpers` finding the bundled
   libraries (the build starts it once), terminal and file tabs in use, closing tabs, sleep.
   No sandbox yet: that is the next step.
+- **0.53 is not checked yet.** The network helper's sandbox: `NetSandbox` (rules as text, built
+  from `NetStart.hidden`, the helper's own folder, home and temporary folders; applied in
+  `NetHelperServer` on the start message, before connecting; `Sources/CSandbox` holds the
+  system call). The build runs `orkestro-ssh-ftp-helper --boxtest ssh` and `--boxtest ftp` on the
+  Mac (`scripts/build-app.sh`). "Not checked on a Mac": whole SSH, SFTP, FTP and FTPS sessions
+  in the sandbox. If one of them stops connecting after 0.53, look at the rules in
+  `NetSandbox.profile` first. The RDP helper's file is `orkestro-rdp-helper` now.
 
 ## Put off (the owner's decisions)
 

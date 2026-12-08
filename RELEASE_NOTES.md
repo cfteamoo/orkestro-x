@@ -1,5 +1,25 @@
 # Orkestro X release notes
 
+## 0.53
+
+- **The SSH, SFTP and FTP helper is shut in a sandbox.** Before it talks to a server,
+  `orkestro-ssh-ftp-helper` closes itself in, the way the RDP helper does. From then on it cannot:
+  - read your files, the connections file or the key (downloads and uploads are read and
+    written by the app, which hands it the bytes);
+  - write anywhere on the Mac;
+  - start other programs, reach the keychain or the clipboard;
+  - open connections other than its own: SSH and SFTP reach the server's port only; FTP may
+    reach any port, because an FTP server picks the ports of its data connections itself.
+    Nothing can connect to the helper.
+
+  If the sandbox cannot be turned on, there is no connection and the tab says so. Every build
+  checks all of this on the Mac with the helper as it is in the app.
+- The RDP helper is now called `orkestro-rdp-helper` (was `ork-rdp-helper`), so both helpers are
+  easy to tell in Activity Monitor.
+
+Not checked on a Mac: SSH, SFTP, FTP and FTPS sessions inside the sandbox in daily use (the
+build checks the rules, not a whole session with a server).
+
 ## 0.52
 
 SSH, SFTP and FTP now run outside the app, in a helper program of their own — the way RDP

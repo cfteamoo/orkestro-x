@@ -110,7 +110,7 @@ jobs:
           export PKG_CONFIG_PATH="$(brew --prefix freerdp)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
           bash native/rdp-helper/build.sh
           bash native/rdp-helper/test.sh
-          python3 native/rdp-helper/bundle.py native/rdp-helper/build/ork-rdp-helper native/rdp-helper/dist
+          python3 native/rdp-helper/bundle.py native/rdp-helper/build/orkestro-rdp-helper native/rdp-helper/dist
           du -sh native/rdp-helper/dist
 
       - name: Build app and .dmg

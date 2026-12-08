@@ -112,10 +112,13 @@ public struct NetStart: Codable, Sendable {
     public var rows: Int
     /// The language of error texts ("en", "ru").
     public var lang: String
+    /// The helper shuts itself into a sandbox before it connects (NetSandbox); these folders
+    /// (the app's connections and key) are closed to it wherever they lie. nil: no sandbox.
+    public var hidden: [String]?
 
     public init(kind: Kind, host: String, port: Int, user: String, password: String, startDir: String? = nil,
                 encryption: String? = nil, certCheck: Bool = false, timeout: Double = 15, cols: Int = 80, rows: Int = 24,
-                lang: String = L.lang.rawValue) {
+                lang: String = L.lang.rawValue, hidden: [String]? = nil) {
         self.kind = kind
         self.host = host
         self.port = port
@@ -128,6 +131,7 @@ public struct NetStart: Codable, Sendable {
         self.cols = cols
         self.rows = rows
         self.lang = lang
+        self.hidden = hidden
     }
 }
 

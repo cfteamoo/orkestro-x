@@ -66,7 +66,7 @@ final class FilesSession {
             if isSftp {
                 let check = n.onOff("hostKeyCheck") ?? settings.bool("sshHostKeyCheck")
                 let start = NetStart(kind: .sftp, host: host, port: port, user: creds.user, password: creds.password,
-                                     startDir: startDir, timeout: timeout)
+                                     startDir: startDir, timeout: timeout, hidden: VaultPaths.privateFolders())
                 backend = try await RemoteBackend.connect(executable: SshSession.helperURL, start: start, trustKey: { key in
                     // The check is on and the key could not be read: no connection.
                     guard let key else { return !check }
@@ -78,7 +78,8 @@ final class FilesSession {
                 let enc = FtpBackend.Encryption(rawValue: n.encryption.rawValue) ?? .explicit
                 let check = enc != .none && (n.onOff("certCheck") ?? settings.bool("ftpsCertCheck"))
                 let start = NetStart(kind: .ftp, host: host, port: port, user: creds.user, password: creds.password,
-                                     startDir: startDir, encryption: enc.rawValue, certCheck: check, timeout: timeout)
+                                     startDir: startDir, encryption: enc.rawValue, certCheck: check, timeout: timeout,
+                                     hidden: VaultPaths.privateFolders())
                 backend = try await RemoteBackend.connect(
                     executable: SshSession.helperURL, start: start, trustKey: { _ in true },
                     trustCertificate: { cert in await FilesSession.trustCertificate(cert, host: host, port: port, session: sid) })

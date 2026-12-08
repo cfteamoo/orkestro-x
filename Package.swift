@@ -38,10 +38,16 @@ let package = Package(
             name: "CLibCurl",
             path: "Sources/CLibCurl"
         ),
+        // The macOS sandbox call for the network helper (a no-op on Linux).
+        .target(
+            name: "CSandbox",
+            path: "Sources/CSandbox"
+        ),
         .target(
             name: "OrkestroCore",
             dependencies: [
                 "CArgon2",
+                "CSandbox",
                 "CLibSSH2",
                 "CLibCurl",
                 .product(name: "Crypto", package: "swift-crypto")

@@ -268,7 +268,7 @@ int box_selftest(const char* writable, const char* hidden_file, const char* outs
   snprintf(staged, sizeof(staged), "%s/staged", writable);
   bad += check("a file put into the clipboard folder can be read", can_open(staged, "r"));
   char self[PATH_MAX];
-  snprintf(self, sizeof(self), "%s/ork-rdp-helper", own);
+  snprintf(self, sizeof(self), "%s/orkestro-rdp-helper", own);
   bad += check("the helper's own folder can be read", can_open(self, "r"));
   bad += check("the clipboard folder can be written", can_open(inside, "w"));
   bad += check("nothing else can be written", !can_open(outside_file, "w"));

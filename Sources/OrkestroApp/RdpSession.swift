@@ -36,7 +36,7 @@ final class RdpSession {
     var display: RdpDisplay { RdpDisplay(node: node, settings: AppModel.shared.settings) }
 
     static var helperURL: URL {
-        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ork-rdp-helper")
+        Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/orkestro-rdp-helper")
     }
 
     // MARK: connect

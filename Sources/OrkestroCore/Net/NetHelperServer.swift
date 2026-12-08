@@ -67,6 +67,12 @@ public final class NetHelperServer: @unchecked Sendable {
             guard !started, let s = NetMessage.decode(NetStart.self, payload) else { return }
             started = true
             L.lang = Lang(rawValue: s.lang) ?? .en
+            // Before anything is sent to or read from the server. Without the sandbox the app
+            // asked for there is no connection.
+            if let hidden = s.hidden, let why = NetSandbox.apply(hidden: hidden, kind: s.kind, port: s.port) {
+                FileHandle.standardError.write(Data("orkestro: sandbox not applied: \(why)\n".utf8))
+                fail(NetFailure(message: L.t("net.sandboxFailed")))
+            }
             if s.kind == .ssh {
                 work.async { self.startShell(s) }
             } else {
