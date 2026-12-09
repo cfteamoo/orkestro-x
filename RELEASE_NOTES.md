@@ -1,5 +1,11 @@
 # Orkestro X release notes
 
+## 0.60
+
+- **Square tabs, light theme:** the accent line under the active tab is back, as it was in 0.58.
+
+Rounded tabs and the dark theme are unchanged.
+
 ## 0.59
 
 Two touches to the tabs in the light theme; the dark theme is unchanged.
