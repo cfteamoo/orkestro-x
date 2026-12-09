@@ -1,5 +1,20 @@
 # Orkestro X release notes
 
+## 0.57
+
+Tabs in the light theme, coloured the way Safari's tab bar is. In 0.56 the strip took the
+system's window colour, which is pure white, and the white active tab was lost on it.
+
+- **The strip with the tabs is grey** in the light theme; the active tab is white on it, in both
+  styles. The tab under the pointer is a slightly darker grey. The thin outline of the active
+  rounded tab is gone in the light theme.
+- **The names of the other tabs are black again** in the light theme (they were dimmed in 0.55).
+- **Rounded style:** a short line follows the last tab too, by the same rule as between tabs.
+
+The dark theme is unchanged.
+
+Not checked on a Mac: the shades in the light theme, the line after the last tab.
+
 ## 0.56
 
 - **The strip with the tabs has the system's window colour** instead of a fixed grey. It follows

@@ -17,9 +17,18 @@ enum DialogColors {
     static let separator = Color.primary.opacity(0.1)
     /// The outline of a tab (soft: the owner's variant 6).
     static let tabBorder = dynamic(light: 0xD1D1D6, dark: 0x3A3A3C)
-    /// The active tab: light on the toolbar's grey, the way the system shows a selected tab or
-    /// segment (white in the light theme, a lighter grey in the dark one). No accent colour.
+    /// The strip behind the tabs: the grey of Safari's tab bar in the light theme (measured on
+    /// the owner's Mac: the system's window background is pure white there, and a white active
+    /// tab was lost on it); in the dark theme the system's window background as measured.
+    static let tabStrip = dynamic(light: 0xE8E8E8, dark: 0x1E1E1E)
+    /// The active tab: light on the strip's grey, the way Safari and the system show a selected
+    /// tab or segment (white in the light theme, a lighter grey in the dark one). No accent colour.
     static let tabSelected = dynamic(light: 0xFFFFFF, dark: 0x58585C)
+    /// The thin outline of the active rounded tab: only in the dark theme (white on grey needs
+    /// none).
+    static let tabSelectedOutline = Color(nsColor: NSColor(name: nil) { a in
+        a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.12) : NSColor.clear
+    })
     /// Names in the tree and on tabs at high contrast: pure black / white, as in Orkestro
     /// (--text). The system label colour is 85 % black and looked grey next to Royal TSX.
     static let strongText = dynamic(light: 0x000000, dark: 0xFFFFFF)

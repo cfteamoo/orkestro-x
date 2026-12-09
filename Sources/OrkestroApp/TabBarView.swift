@@ -200,13 +200,13 @@ struct TabBackgrounds: View {
                         if id == active {
                             c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(DialogColors.tabSelected))
                             c.stroke(Path(roundedRect: shape.insetBy(dx: 0.5, dy: 0.5), cornerRadius: (h - 1) / 2),
-                                     with: .color(Color.primary.opacity(0.12)), lineWidth: 1)
+                                     with: .color(DialogColors.tabSelectedOutline), lineWidth: 1)
                         } else if id == hover {
                             c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(Color.primary.opacity(0.07)))
                         }
-                        // A short line between two plain neighbours; none next to the active tab
-                        // or the one under the pointer, and none after the last tab.
-                        if let next, id != active, id != hover, next != active, next != hover {
+                        // A short line after a plain tab, the last one too; none next to the
+                        // active tab or the one under the pointer.
+                        if id != active, id != hover, next == nil || (next != active && next != hover) {
                             c.fill(Path(CGRect(x: f.maxX - 0.5, y: size.height / 2 - 7, width: 1, height: 14)), with: .color(DialogColors.tabBorder))
                         }
                     } else {
@@ -274,6 +274,7 @@ struct TabChip: View {
     var onDrag: (DragGesture.Value) -> Void = { _ in }
     var onDragEnd: () -> Void = {}
     @State private var hover = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let active = model.activeTabId == tab.id
@@ -326,9 +327,9 @@ struct TabChip: View {
         }
         .font(.system(size: 12, weight: active ? .medium : .regular))
         // Always the system's label colour (#242424 here, light in the dark theme), whatever the
-        // tree's text contrast (the owner's choice, 4.12); a little dimmer on the tabs that are
-        // not the active one, which is no longer marked with a colour.
-        .foregroundStyle(Color.primary.opacity(active ? 1 : 0.78))
+        // tree's text contrast (the owner's choice, 4.12). In the dark theme the tabs that are
+        // not the active one are a little dimmer; in the light one they read badly that way.
+        .foregroundStyle(Color.primary.opacity(active || scheme == .light ? 1 : 0.78))
         .padding(.horizontal, 12)
         .frame(height: TabBarView.height)
         .frame(maxWidth: 260)
