@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.53** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.54** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -81,6 +81,15 @@ and the owner has checked it.
   Mac (`scripts/build-app.sh`). "Not checked on a Mac": whole SSH, SFTP, FTP and FTPS sessions
   in the sandbox. If one of them stops connecting after 0.53, look at the rules in
   `NetSandbox.profile` first. The RDP helper's file is `orkestro-rdp-helper` now.
+- **0.54 is not checked yet.** Update check: `UpdateCheck` (betas only with the `betaUpdates`
+  setting; a release's text says "Requires macOS N", written by the build from the highest
+  `minos` in the app). `public-release.yml` (releases for everyone, by hand, on `macos-26`) has
+  never run; `build-mac.yml` is the build both release workflows call. A folder's
+  `vpnMode: "none"` (`Node.folderWithoutVpn`, `Tree.vpnAbove`). The network code is the
+  `OrkestroNet` module. "Not checked on a Mac": the switch, the folder's VPN list,
+  `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
+  reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
+  remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
 
 ## Put off (the owner's decisions)
 

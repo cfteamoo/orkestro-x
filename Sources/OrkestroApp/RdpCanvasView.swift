@@ -174,12 +174,44 @@ final class RdpCanvasView: NSView {
     override func layout() {
         super.layout()
         layoutPicture()
+        sizeMayBeReal()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         layoutPicture()
         session?.viewChanged()
+        sizeMayBeReal()
+    }
+
+    // MARK: the first real size
+
+    private var sizeWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// In a window and laid out to a size a desktop can have.
+    private var hasRealSize: Bool { window != nil && bounds.width >= 100 }
+
+    /// Returns once the view is in its window with its real size: at once if it already is,
+    /// otherwise when the layout says so, and after `timeout` at the latest (a tab that is
+    /// never shown).
+    func waitForRealSize(timeout: TimeInterval) async {
+        if hasRealSize { return }
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            sizeWaiters.append(c)
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+                MainActor.assumeIsolated { self.releaseSizeWaiters() }
+            }
+        }
+    }
+
+    private func sizeMayBeReal() {
+        if !sizeWaiters.isEmpty && hasRealSize { releaseSizeWaiters() }
+    }
+
+    private func releaseSizeWaiters() {
+        let waiting = sizeWaiters
+        sizeWaiters = []
+        for c in waiting { c.resume() }
     }
 
     override func viewDidChangeBackingProperties() {
@@ -197,6 +229,7 @@ final class RdpCanvasView: NSView {
             startLink()
         }
         session?.viewChanged()
+        sizeMayBeReal()
     }
 
     @objc private func windowResigned() { releaseAll() }

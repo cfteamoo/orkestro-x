@@ -75,8 +75,8 @@ final class FilesSession {
                     return await Sessions.shared.checkTrust(entry, enabled: check, session: sid)
                 })
             } else {
-                let enc = FtpBackend.Encryption(rawValue: n.encryption.rawValue) ?? .explicit
-                let check = enc != .none && (n.onOff("certCheck") ?? settings.bool("ftpsCertCheck"))
+                let enc = n.encryption
+                let check = enc != FtpEncryption.none && (n.onOff("certCheck") ?? settings.bool("ftpsCertCheck"))
                 let start = NetStart(kind: .ftp, host: host, port: port, user: creds.user, password: creds.password,
                                      startDir: startDir, encryption: enc.rawValue, certCheck: check, timeout: timeout,
                                      hidden: VaultPaths.privateFolders())

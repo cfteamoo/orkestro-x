@@ -1,5 +1,34 @@
 # Orkestro X release notes
 
+## 0.54
+
+- **Betas and releases.** Settings → Updates has a new switch, "Get beta versions", off by
+  default. Without it the app offers only releases for everyone; with it, also the builds between
+  them. Every 0.N is such a build, so **turn the switch on to keep getting them**.
+- **No update that would not start.** Each build now says which macOS it needs (the libraries
+  inside are built for the macOS of the machine that built them). The app does not offer a build
+  that needs a newer macOS than this Mac has, and macOS itself says so if such a build is opened.
+- **Releases for everyone** get a build of their own on GitHub's macOS 26 machine, started by hand
+  ("Release for everyone" on the Actions page). It is not run by this version; nothing changes
+  for the builds made on the owner's Mac.
+- **VPN of a folder inside a folder.** With nothing chosen, such a folder takes the VPN of the
+  folder above, but its properties said "No VPN". Now the list says "Same as the folder above
+  (name)", and "No VPN" is a real choice: connections in that folder go without VPN whatever the
+  folders above say. Existing folders keep working as before. Orkestro Classic does not know the
+  new choice and reads such a folder as "same as the folder above".
+- **The sidebar is not collapsed by macOS.** When the window got narrow with a remote desktop
+  open, macOS hid the sidebar and the app opened it again a moment later. Now macOS is told not to
+  hide it. The old reopening stays for this version as a safety net and writes a line to the log
+  if it ever has to act.
+- **RDP starts at the tab's size without polling.** The connection waits for the tab's view to
+  report its real size instead of checking for it twenty times a second.
+- **The app no longer carries the SSH and FTP code.** It lives in the helper only
+  (`orkestro-ssh-ftp-helper`); the app itself does not load libssh2 any more. The build checks it.
+
+Not checked on a Mac: the new switch and the update check with it, the folder's VPN list, the
+sidebar when the window gets narrow with a remote desktop open, the first size of an RDP desktop.
+The release-for-everyone build has not been run yet.
+
 ## 0.53
 
 - **The SSH, SFTP and FTP helper is shut in a sandbox.** Before it talks to a server,

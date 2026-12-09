@@ -1,6 +1,7 @@
-# Builds Orkestro X on macOS for every push to main (only the newest push waits for a machine).
-# Publishes a release only when VERSION is new, RELEASE_NOTES.md has a section for it and the
-# tests pass; otherwise the build is a compile check and the .dmg is kept as a workflow artifact.
+# Builds Orkestro X on the owner's Mac for every push to main (only the newest push waits for it).
+# Publishes a beta (marked "pre-release") only when VERSION is new, RELEASE_NOTES.md has a section
+# for it and the tests pass; otherwise the build is a compile check and the .dmg is kept as a
+# workflow artifact. Releases for everyone come from public-release.yml.
 name: Release
 
 on:
@@ -31,12 +32,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          V="$(tr -d '[:space:]' < VERSION)"
-          SHORT="${V%.0}"
+          # 0.54, or after 1.0 a beta: 1.1-beta2 (scripts/version.sh).
+          SHORT="$(sh scripts/version.sh)"
           TAG="v$SHORT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          case "$SHORT" in 0.*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          case "$SHORT" in
+            0.*|*-beta*) BETA=1 ;;
+            *) BETA=0 ;;
+          esac
+          if [ "$BETA" = 0 ]; then
+            # A release for everyone is never published from here (this build needs the
+            # owner's macOS): it is made by the "Release for everyone" workflow.
+            echo "::notice::VERSION is $SHORT, a release version: build only. Releases are published by the Release for everyone workflow; the next beta is named X.Y-beta1."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG exists: build only"
             echo "publish=false" >> "$GITHUB_OUTPUT"
           elif grep -q "^## $SHORT\b" RELEASE_NOTES.md 2>/dev/null; then
@@ -51,80 +61,14 @@ jobs:
   tests:
     uses: ./.github/workflows/test.yml
 
+  # Betas are built on the owner's Mac (self-hosted runner "orkestro-mac"): minutes, no queue.
+  # What it builds needs that Mac's macOS; releases for everyone are built by
+  # public-release.yml on GitHub's macOS 26 machine.
   build:
     needs: check
-    # The owner's Mac (self-hosted runner "orkestro-mac"): GitHub's macOS machines are scarce.
-    runs-on: [self-hosted, macOS, ARM64]
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_INSTALL_CLEANUP: "1"
-    steps:
-      # No token is left in the checkout on the Mac.
-      - uses: actions/checkout@v6
-        with:
-          clean: true
-          persist-credentials: false
-
-      # Xcode 26 or newer (the owner's Mac has 27), without sudo: the selected one if it is new
-      # enough, else the newest such Xcode in /Applications through DEVELOPER_DIR (this job only).
-      - name: Xcode 26+
-        run: |
-          major() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null | cut -d. -f1; }
-          cur="$(xcodebuild -version 2>/dev/null | head -1 | awk '{print $2}' | cut -d. -f1)"
-          if [ "${cur:-0}" -lt 26 ]; then
-            X=""; best=0
-            for a in /Applications/Xcode*.app; do
-              m="$(major "$a")"
-              if [ "${m:-0}" -ge 26 ] && [ "${m:-0}" -ge "$best" ]; then X="$a"; best="$m"; fi
-            done
-            if [ -z "$X" ]; then echo "::error::Xcode 26 or newer not found in /Applications"; exit 1; fi
-            echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
-            export DEVELOPER_DIR="$X/Contents/Developer"
-          fi
-          xcodebuild -version
-          swift --version
-
-      # Every build takes the newest FreeRDP, libssh2 and OpenSSL that Homebrew has: these read
-      # what servers send, so their fixes matter. The versions go into the release text.
-      # (HOMEBREW_NO_AUTO_UPDATE only stops the implicit update; this one is asked for.)
-      - name: Libraries
-        run: |
-          brew update
-          for f in libssh2 freerdp openssl@3 pkg-config; do brew list --versions "$f" >/dev/null || brew install "$f"; done
-          for f in libssh2 freerdp openssl@3; do
-            if brew outdated --quiet "$f" | grep -q .; then brew upgrade "$f"; fi
-          done
-          mkdir -p dist
-          v() { brew list --versions "$1" | awk '{print $NF}'; }
-          echo "FreeRDP $(v freerdp), libssh2 $(v libssh2), OpenSSL $(v openssl@3)" > dist/libraries.txt
-          cat dist/libraries.txt
-
-      # The RDP helper is Orkestro's (native/rdp-helper), built against Homebrew's FreeRDP 3.
-      # A FreeRDP version other than native/rdp-helper/FREERDP_VERSION is only a warning here.
-      - name: RDP helper
-        run: |
-          EXPECTED="$(tr -d '[:space:]' < native/rdp-helper/FREERDP_VERSION)"
-          ACTUAL="$(brew list --versions freerdp | awk '{print $NF}')"
-          echo "FreeRDP: expected $EXPECTED, Homebrew has $ACTUAL"
-          [ "$ACTUAL" = "$EXPECTED" ] || echo "::warning::FreeRDP in Homebrew is $ACTUAL, not $EXPECTED: check its release notes and update native/rdp-helper/FREERDP_VERSION."
-          export PKG_CONFIG_PATH="$(brew --prefix freerdp)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
-          bash native/rdp-helper/build.sh
-          bash native/rdp-helper/test.sh
-          python3 native/rdp-helper/bundle.py native/rdp-helper/build/orkestro-rdp-helper native/rdp-helper/dist
-          du -sh native/rdp-helper/dist
-
-      - name: Build app and .dmg
-        run: |
-          export PKG_CONFIG_PATH="$(brew --prefix libssh2)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
-          bash scripts/build-app.sh
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: orkestro-x-dmg
-          path: |
-            dist/*.dmg
-            dist/libraries.txt
-          retention-days: 7
+    uses: ./.github/workflows/build-mac.yml
+    with:
+      runner: '["self-hosted", "macOS", "ARM64"]'
 
   # Publishing runs on GitHub's Linux machine (the Mac only builds; it has no gh), and only
   # after the tests have passed.
@@ -154,6 +98,9 @@ jobs:
           {
             echo
             echo "Libraries in this build: $(cat dist/libraries.txt)."
+            echo
+            # Read by the app's update check: it does not offer a build to an older macOS.
+            echo "Requires macOS $(cat dist/requires.txt) or later."
             echo
             echo "SHA-256 of the .dmg:"
             echo

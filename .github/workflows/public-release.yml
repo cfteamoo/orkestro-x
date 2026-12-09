@@ -1,0 +1,105 @@
+# A release for everyone. Started by hand only (Actions → Release for everyone → Run workflow):
+# nothing here runs on a push.
+#
+# It takes the version the owner has been testing as betas and builds it again on GitHub's
+# macOS 26 machine, so the libraries inside are built for macOS 26 (the owner's Mac builds for
+# its own, newer macOS). The release gets the version without "-betaN" (1.1-beta3 -> 1.1; the
+# first one, made from a 0.N, is 1.0) and is marked "Latest". GitHub's macOS machines are
+# scarce: the build may wait in their queue for hours.
+name: Release for everyone
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      from: ${{ steps.v.outputs.from }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FROM="$(sh scripts/version.sh)"
+          case "$FROM" in
+            0.*) R="1.0" ;;
+            *-beta*) R="${FROM%-beta*}" ;;
+            *) echo "::error::VERSION is $FROM. A release is made from a beta (X.Y-betaN)."; exit 1 ;;
+          esac
+          if gh release view "v$R" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release v$R exists already. The next beta takes the number after $R, with -beta1."
+            exit 1
+          fi
+          echo "Release $R, made from $FROM"
+          echo "version=$R" >> "$GITHUB_OUTPUT"
+          echo "from=$FROM" >> "$GITHUB_OUTPUT"
+
+  tests:
+    uses: ./.github/workflows/test.yml
+
+  build:
+    needs: check
+    uses: ./.github/workflows/build-mac.yml
+    with:
+      runner: '"macos-26"'
+      version: ${{ needs.check.outputs.version }}
+
+  publish:
+    needs: [check, build, tests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: orkestro-x-dmg
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ needs.check.outputs.version }}
+          FROM: ${{ needs.check.outputs.from }}
+        run: |
+          # Not for everyone if anything inside needs a macOS newer than 26.
+          NEED="$(cat dist/requires.txt)"
+          if [ "$NEED" -gt 26 ]; then
+            echo "::error::This build needs macOS $NEED: a release for everyone must run on macOS 26."
+            exit 1
+          fi
+          # The text: every section of RELEASE_NOTES.md written for this release and its betas
+          # ("## 1.1", "## 1.1-beta2", …); for the first release, the newest section.
+          awk -v r="$R" '
+            /^## / { keep = ($2 == r || index($2, r "-beta") == 1) }
+            keep
+          ' RELEASE_NOTES.md > notes.md
+          if [ ! -s notes.md ]; then awk '/^## /{n++} n==1' RELEASE_NOTES.md > notes.md; fi
+          {
+            echo
+            echo "Libraries in this build: $(cat dist/libraries.txt)."
+            echo
+            echo "Requires macOS $NEED or later."
+            echo
+            echo "SHA-256 of the .dmg:"
+            echo
+            for f in dist/*.dmg; do echo "\`$(sha256sum "$f" | cut -d' ' -f1)\`  $(basename "$f")"; done
+          } >> notes.md
+          cat notes.md
+          gh release create "v$R" dist/*.dmg --latest \
+            --target "$GITHUB_SHA" \
+            --title "Orkestro X $R" \
+            --notes-file notes.md

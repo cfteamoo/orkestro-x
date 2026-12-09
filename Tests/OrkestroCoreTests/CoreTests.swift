@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 
 @testable import OrkestroCore
+@testable import OrkestroNet
 
 func fixture(_ name: String) -> URL {
     Bundle.module.resourceURL!.appendingPathComponent("Fixtures/\(name)")
@@ -146,6 +147,37 @@ final class TreeTests: XCTestCase {
         let opened = Tree.expand(nodes, to: "x")!
         XCTAssertEqual(Tree.flatten(opened, manual: true).map { "\($0.node.id)\($0.depth)" }, ["f0", "x1", "y0"])
         XCTAssertNil(Tree.expand(opened, to: "x"))
+    }
+
+    func testFolderInsideAFolderFollowsTheOneAboveOrGoesWithoutVpn() {
+        var top = node("top", .folder, "Acme", nil, 0)
+        top.vpn = "Corp"
+        var inner = node("inner", .folder, "Lab", "top", 0)
+        let conn = node("srv", .ssh, "srv", "inner", 0)
+        // Nothing chosen on the inner folder: the VPN of the folder above.
+        XCTAssertEqual(Tree.vpn(for: conn, in: [top, inner, conn]), "Corp")
+        XCTAssertEqual(Tree.vpnAbove(inner, in: [top, inner, conn]), "Corp")
+        XCTAssertNil(Tree.vpnAbove(top, in: [top, inner, conn]))
+        // "No VPN" on the inner folder wins over the folder above.
+        inner.folderWithoutVpn = true
+        XCTAssertTrue(inner.folderWithoutVpn)
+        XCTAssertNil(Tree.vpn(for: conn, in: [top, inner, conn]))
+        // What is above the inner folder is still the outer one's VPN.
+        XCTAssertEqual(Tree.vpnAbove(inner, in: [top, inner, conn]), "Corp")
+        // A connection's own choice is not touched by it.
+        var own = conn
+        own.vpnMode = .custom
+        own.vpn = "Other"
+        XCTAssertEqual(Tree.vpn(for: own, in: [top, inner, own]), "Other")
+        // Its own VPN on the inner folder again.
+        inner.folderWithoutVpn = false
+        inner.vpn = "Lab VPN"
+        XCTAssertFalse(inner.folderWithoutVpn)
+        XCTAssertEqual(Tree.vpn(for: conn, in: [top, inner, conn]), "Lab VPN")
+        // The setting is a folder's: a connection's "none" is its own mode, not this.
+        var plain = conn
+        plain.vpnMode = .none
+        XCTAssertFalse(plain.folderWithoutVpn)
     }
 
     func testVpnInheritance() {

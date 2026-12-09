@@ -80,7 +80,7 @@ public enum RemotePath {
         return out
     }
 
-    static func trimSlashes(_ s: String) -> String {
+    public static func trimSlashes(_ s: String) -> String {
         var t = s
         while t.count > 1 && t.hasSuffix("/") { t.removeLast() }
         return t

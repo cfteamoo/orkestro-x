@@ -195,6 +195,18 @@ enum StripAccessory {
 /// A double click on the sidebar's edge brings its width back to the default, 280 pt (as in
 /// Orkestro). Works only if the window's split view was found (StripView). Not checked on a Mac.
 @MainActor
+/// Keeps macOS from collapsing the sidebar by itself.
+@MainActor
+enum SidebarKeeper {
+    /// The split view collapses inline sidebars automatically below
+    /// `minimumThicknessForInlineSidebars`; 0 turns that off. Safe to call again and again (the
+    /// split view may not exist yet at the first call).
+    static func apply() {
+        guard let sv = StripView.mainSplit, let c = sv.delegate as? NSSplitViewController else { return }
+        if c.minimumThicknessForInlineSidebars != 0 { c.minimumThicknessForInlineSidebars = 0 }
+    }
+}
+
 enum SidebarEdgeReset {
     private static var monitor: Any?
 

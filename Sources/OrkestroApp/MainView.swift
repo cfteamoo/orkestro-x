@@ -162,11 +162,17 @@ struct WindowAccessor: NSViewRepresentable {
             }
             StripAccessory.install(in: w)
             SidebarEdgeReset.install(in: w)
-            // After a size change: the sidebar opened again if macOS collapsed it.
+            // macOS collapses an inline sidebar by itself when the window gets narrower than a
+            // limit of the split view; with the limit at 0 it never does, so only the user's
+            // command hides the sidebar.
+            DispatchQueue.main.async { MainActor.assumeIsolated { SidebarKeeper.apply() } }
+            // What was done before that, kept for one version as a safety net and logged when
+            // it has to act: if the log never shows it, it goes.
             final class Pending: @unchecked Sendable { var item: DispatchWorkItem? }
             let pending = Pending()
             let settle: @Sendable (Notification) -> Void = { _ in
                 MainActor.assumeIsolated {
+                    SidebarKeeper.apply()
                     pending.item?.cancel()
                     let item = DispatchWorkItem {
                         MainActor.assumeIsolated {
@@ -175,6 +181,7 @@ struct WindowAccessor: NSViewRepresentable {
                             // a remote desktop open): open it again. Only the user's command
                             // hides it.
                             if m.sidebarWanted && !m.sidebarVisible {
+                                Log.shared.info("sidebar: macOS collapsed it by itself; opened again (safety net)")
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                                     MainActor.assumeIsolated {
                                         let m = AppModel.shared

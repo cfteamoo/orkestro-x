@@ -577,6 +577,8 @@ struct VpnServiceRow: View {
     @Binding var value: String?
     /// The "nothing chosen" item: "Choose…" for a connection, "No VPN" for a folder.
     var emptyLabel = L.t("conn.choose")
+    /// One more item after the empty one (a folder's "No VPN"): its value and label.
+    var noneItem: (value: String, label: String)?
     let vpn = VpnController.shared
 
     var body: some View {
@@ -589,9 +591,10 @@ struct VpnServiceRow: View {
 
     private func items(_ names: [String]) -> [(String?, String)] {
         var out: [(String?, String)] = [(nil, emptyLabel)]
+        if let noneItem { out.append((noneItem.value, noneItem.label)) }
         // Until the list has come once, the stored name is shown as it is (the field flashed
         // "not found" for a moment when the sheet opened).
-        if let v = value, !names.contains(v) { out.append((v, vpn.servicesLoaded ? L.t("conn.notFound", v.vpnShown) : v.vpnShown)) }
+        if let v = value, v != noneItem?.value, !names.contains(v) { out.append((v, vpn.servicesLoaded ? L.t("conn.notFound", v.vpnShown) : v.vpnShown)) }
         out += names.map { (Optional($0), $0.vpnShown) }
         return out
     }
@@ -715,6 +718,8 @@ struct RdpKeyboardForm: View {
 struct FolderEditor: View {
     @Environment(AppModel.self) private var model
     @State var node: Node
+    /// The "No VPN" item of the list; not a name a VPN service can have.
+    private static let noVpn = "\u{1}none"
 
     var body: some View {
         VStack(spacing: 0) {
@@ -738,7 +743,27 @@ struct FolderEditor: View {
                         }
                     }
                     EditorCard(title: "VPN", hint: L.t("folder.vpnHint")) {
-                        VpnServiceRow(value: Binding(get: { node.vpn }, set: { node.vpn = $0 }), emptyLabel: L.t("conn.vpnNone"))
+                        if node.parentId == nil {
+                            VpnServiceRow(value: Binding(get: { node.vpn }, set: { node.vpn = $0 }), emptyLabel: L.t("conn.vpnNone"))
+                        } else {
+                            // A folder inside another one: nothing chosen means the VPN of the
+                            // folder above (shown in the item), and "No VPN" is a choice of its own.
+                            let above = Tree.vpnAbove(node, in: model.nodes)
+                            VpnServiceRow(
+                                value: Binding(
+                                    get: { node.folderWithoutVpn ? Self.noVpn : node.vpn },
+                                    set: { v in
+                                        if v == Self.noVpn {
+                                            node.vpn = nil
+                                            node.folderWithoutVpn = true
+                                        } else {
+                                            node.folderWithoutVpn = false
+                                            node.vpn = v
+                                        }
+                                    }),
+                                emptyLabel: L.t("folder.vpnAbove", above?.vpnShown ?? L.t("folder.vpnAboveNone")),
+                                noneItem: (Self.noVpn, L.t("conn.vpnNone")))
+                        }
                     }
                     EditorCard(title: "RDP", hint: L.t("folder.rdpHint")) {
                         GfxRow(node: $node)

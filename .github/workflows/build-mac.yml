@@ -1,0 +1,96 @@
+# Builds "Orkestro X.app" and the .dmg on a Mac and keeps them as the artifact "orkestro-x-dmg"
+# (with the libraries' versions and the macOS the build needs). Called by release.yml (betas, on
+# the owner's Mac) and by public-release.yml (releases for everyone, on GitHub's macOS 26).
+name: Build on a Mac
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: 'Where to build, as JSON: a label ("macos-26") or a list of labels'
+        required: true
+        type: string
+      version:
+        description: "The version to stamp instead of the VERSION file (a release made from a beta)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      ORKX_VERSION: ${{ inputs.version }}
+    steps:
+      # No token is left in the checkout on the Mac.
+      - uses: actions/checkout@v6
+        with:
+          clean: true
+          persist-credentials: false
+
+      # Xcode 26 or newer (the owner's Mac has 27), without sudo: the selected one if it is new
+      # enough, else the newest such Xcode in /Applications through DEVELOPER_DIR (this job only).
+      - name: Xcode 26+
+        run: |
+          major() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null | cut -d. -f1; }
+          cur="$(xcodebuild -version 2>/dev/null | head -1 | awk '{print $2}' | cut -d. -f1)"
+          if [ "${cur:-0}" -lt 26 ]; then
+            X=""; best=0
+            for a in /Applications/Xcode*.app; do
+              m="$(major "$a")"
+              if [ "${m:-0}" -ge 26 ] && [ "${m:-0}" -ge "$best" ]; then X="$a"; best="$m"; fi
+            done
+            if [ -z "$X" ]; then echo "::error::Xcode 26 or newer not found in /Applications"; exit 1; fi
+            echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+            export DEVELOPER_DIR="$X/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
+
+      # Every build takes the newest FreeRDP, libssh2 and OpenSSL that Homebrew has: these read
+      # what servers send, so their fixes matter. The versions go into the release text.
+      # (HOMEBREW_NO_AUTO_UPDATE only stops the implicit update; this one is asked for.)
+      - name: Libraries
+        run: |
+          brew update
+          for f in libssh2 freerdp openssl@3 pkg-config; do brew list --versions "$f" >/dev/null || brew install "$f"; done
+          for f in libssh2 freerdp openssl@3; do
+            if brew outdated --quiet "$f" | grep -q .; then brew upgrade "$f"; fi
+          done
+          mkdir -p dist
+          v() { brew list --versions "$1" | awk '{print $NF}'; }
+          echo "FreeRDP $(v freerdp), libssh2 $(v libssh2), OpenSSL $(v openssl@3)" > dist/libraries.txt
+          cat dist/libraries.txt
+
+      # The RDP helper is Orkestro's (native/rdp-helper), built against Homebrew's FreeRDP 3.
+      # A FreeRDP version other than native/rdp-helper/FREERDP_VERSION is only a warning here.
+      - name: RDP helper
+        run: |
+          EXPECTED="$(tr -d '[:space:]' < native/rdp-helper/FREERDP_VERSION)"
+          ACTUAL="$(brew list --versions freerdp | awk '{print $NF}')"
+          echo "FreeRDP: expected $EXPECTED, Homebrew has $ACTUAL"
+          [ "$ACTUAL" = "$EXPECTED" ] || echo "::warning::FreeRDP in Homebrew is $ACTUAL, not $EXPECTED: check its release notes and update native/rdp-helper/FREERDP_VERSION."
+          export PKG_CONFIG_PATH="$(brew --prefix freerdp)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          bash native/rdp-helper/build.sh
+          bash native/rdp-helper/test.sh
+          python3 native/rdp-helper/bundle.py native/rdp-helper/build/orkestro-rdp-helper native/rdp-helper/dist
+          du -sh native/rdp-helper/dist
+
+      - name: Build app and .dmg
+        run: |
+          export PKG_CONFIG_PATH="$(brew --prefix libssh2)/lib/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          bash scripts/build-app.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orkestro-x-dmg
+          path: |
+            dist/*.dmg
+            dist/libraries.txt
+            dist/requires.txt
+          retention-days: 7

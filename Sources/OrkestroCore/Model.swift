@@ -166,6 +166,14 @@ public struct Node: Identifiable, Equatable, Sendable {
         get { VpnMode(rawValue: raw["vpnMode"]?.stringValue ?? "") ?? .folder }
         set { raw["vpnMode"] = .string(newValue.rawValue) }
     }
+    /// A folder inside another one that goes without VPN whatever the folders above say
+    /// (`vpnMode` "none" on the folder). A folder with nothing chosen follows the folder above.
+    public var folderWithoutVpn: Bool {
+        get { isFolder && raw["vpnMode"]?.stringValue == VpnMode.none.rawValue }
+        set {
+            if newValue { raw["vpnMode"] = .string(VpnMode.none.rawValue) } else { raw["vpnMode"] = nil }
+        }
+    }
 
     public var encryption: FtpEncryption {
         get { FtpEncryption(rawValue: raw["encryption"]?.stringValue ?? "") ?? .explicit }

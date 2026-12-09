@@ -2,8 +2,9 @@
 # Build "Orkestro X.app" and the .dmg (macOS, Apple Silicon). Used by the Release workflow.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="$(tr -d '[:space:]' < VERSION)"
-SHORT="${VERSION%.0}"
+# 0.54, 1.1-beta2 or 1.1 (scripts/version.sh); the bundle's build number has digits only.
+SHORT="$(sh scripts/version.sh)"
+VERSION="$(printf '%s' "$SHORT" | sed -E 's/-beta[0-9]+$//').0"
 APP="build/Orkestro X.app"
 
 swift build -c release --arch arm64 --product OrkestroX
@@ -69,6 +70,27 @@ cp "$BIN/orkestro-ssh-ftp-helper" "$APP/Contents/Helpers/orkestro-ssh-ftp-helper
 # same @executable_path/../Frameworks as the app does.
 python3 scripts/bundle-libs.py "$APP" "$APP/Contents/Helpers/orkestro-ssh-ftp-helper"
 [ -d native/rdp-helper/dist ] && cp -R native/rdp-helper/dist/. "$APP/Contents/Helpers/"
+
+# The app itself must not carry the SSH library: that code runs in the helper only.
+if otool -L "$APP/Contents/MacOS/Orkestro X" | grep -q "libssh2"; then
+  echo "::error::The app links libssh2; SSH, SFTP and FTP belong to orkestro-ssh-ftp-helper only"
+  exit 1
+fi
+
+# The macOS this build needs: the highest "minos" of everything in the app. The libraries from
+# Homebrew are built for the macOS of the machine that builds, so a build made on macOS 27 does
+# not start on macOS 26 whatever the app's own code needs. The number goes into the app (macOS
+# then says so itself instead of failing to start) and into the release text, where the update
+# check reads it and does not offer the build to an older macOS.
+NEED=26
+while IFS= read -r f; do
+  m="$( { otool -l "$f" 2>/dev/null || true; } | awk '/LC_BUILD_VERSION/{b=1} b && $1=="minos"{print $2; b=0}' | cut -d. -f1 | sort -n | tail -1)"
+  if [ -n "$m" ] && [ "$m" -gt "$NEED" ]; then NEED="$m"; fi
+done < <(find "$APP/Contents" -type f)
+mkdir -p dist
+echo "$NEED" > dist/requires.txt
+echo "This build needs macOS $NEED"
+/usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion ${NEED}.0" "$APP/Contents/Info.plist"
 
 codesign --force --deep -s - "$APP"
 codesign --verify --deep "$APP"

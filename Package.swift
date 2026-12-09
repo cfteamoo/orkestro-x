@@ -47,12 +47,18 @@ let package = Package(
             name: "OrkestroCore",
             dependencies: [
                 "CArgon2",
-                "CSandbox",
-                "CLibSSH2",
-                "CLibCurl",
                 .product(name: "Crypto", package: "swift-crypto")
             ],
             path: "Sources/OrkestroCore",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // The network code: SSH and SFTP (libssh2), FTP (libcurl), and the helper's side of the
+        // conversation with the app. Only the helper links it: the app itself loads neither
+        // library and talks to the helper through OrkestroCore/Net.
+        .target(
+            name: "OrkestroNet",
+            dependencies: ["OrkestroCore", "CLibSSH2", "CLibCurl", "CSandbox"],
+            path: "Sources/OrkestroNet",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .executableTarget(
@@ -68,13 +74,13 @@ let package = Package(
         // Builds on Linux too: the tests talk to real servers through it.
         .executableTarget(
             name: "OrkestroNetHelper",
-            dependencies: ["OrkestroCore"],
+            dependencies: ["OrkestroCore", "OrkestroNet"],
             path: "Sources/OrkestroNetHelper",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(
             name: "OrkestroCoreTests",
-            dependencies: ["OrkestroCore", "OrkestroNetHelper"],
+            dependencies: ["OrkestroCore", "OrkestroNet", "OrkestroNetHelper"],
             path: "Tests/OrkestroCoreTests",
             resources: [.copy("Fixtures")],
             swiftSettings: [.swiftLanguageMode(.v5)]

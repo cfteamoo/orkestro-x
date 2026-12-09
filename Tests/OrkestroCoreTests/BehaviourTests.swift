@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 
 @testable import OrkestroCore
+@testable import OrkestroNet
 
 // Tests for 0.42. Every name, address and password here is made up.
 

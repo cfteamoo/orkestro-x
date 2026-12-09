@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 
 @testable import OrkestroCore
+@testable import OrkestroNet
 
 final class RemoteFilesTests: XCTestCase {
     func testPaths() {

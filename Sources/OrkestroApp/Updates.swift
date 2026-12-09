@@ -3,20 +3,17 @@ import AppKit
 import Observation
 import OrkestroCore
 
-/// Update check against GitHub Releases of cfteamoo/orkestro-x (pre-releases included while the
-/// version is 0.x). Opens the .dmg link; installing stays with the user.
+/// Update check against GitHub Releases of cfteamoo/orkestro-x: releases for everyone, and the
+/// betas between them when the "Get beta versions" setting is on (UpdateCheck). Opens the .dmg
+/// link; installing stays with the user.
 @MainActor
 @Observable
 final class Updates {
     static let shared = Updates()
     static let repoURL = URL(string: "https://github.com/cfteamoo/orkestro-x")!
-    static let apiURL = URL(string: "https://api.github.com/repos/cfteamoo/orkestro-x/releases?per_page=10")!
+    static let apiURL = URL(string: "https://api.github.com/repos/cfteamoo/orkestro-x/releases?per_page=30")!
 
-    struct Release: Equatable {
-        var version: String
-        var page: URL
-        var dmg: URL?
-    }
+    typealias Release = UpdateCheck.Release
 
     private(set) var checking = false
     private(set) var available: Release?
@@ -33,12 +30,17 @@ final class Updates {
                 let (data, resp) = try await URLSession.shared.data(for: req)
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 guard code == 200 else { statusText = L.t("updates.githubStatus", code); return }
-                guard let latest = Self.newest(try JSONValue.parse(data)) else {
+                let all = UpdateCheck.releases(try JSONValue.parse(data))
+                guard !all.isEmpty else {
                     statusText = L.t("updates.noReleases")
                     return
                 }
+                // Betas (the builds between releases) only for those who asked for them, and
+                // never a build that needs a newer macOS than this Mac has.
+                let latest = UpdateCheck.newest(all, betas: AppModel.shared.settings.bool("betaUpdates"),
+                                                macOS: ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
                 let current = AppModel.shared.version
-                if Self.compare(latest.version, current) > 0 {
+                if let latest, UpdateCheck.compare(latest.version, current) > 0 {
                     available = latest
                     statusText = L.t("app.updateAvailable", latest.version)
                     if !silent { askDownload(latest) }
@@ -52,31 +54,6 @@ final class Updates {
                 if !silent { AppModel.shared.toast(statusText, tone: .error) }
             }
         }
-    }
-
-    static func newest(_ json: JSONValue) -> Release? {
-        let releases = (json.arrayValue ?? []).compactMap { r -> Release? in
-            guard r["draft"]?.boolValue != true, let tag = r["tag_name"]?.stringValue,
-                let page = r["html_url"]?.stringValue.flatMap(URL.init(string:))
-            else { return nil }
-            let dmg = (r["assets"]?.arrayValue ?? [])
-                .compactMap { $0["browser_download_url"]?.stringValue }
-                .first { $0.lowercased().hasSuffix(".dmg") }
-                .flatMap(URL.init(string:))
-            return Release(version: tag.hasPrefix("v") ? String(tag.dropFirst()) : tag, page: page, dmg: dmg)
-        }
-        return releases.max { compare($0.version, $1.version) < 0 }
-    }
-
-    /// 0.10 > 0.9: compared number by number.
-    static func compare(_ a: String, _ b: String) -> Int {
-        let x = a.split(separator: ".").map { Int($0) ?? 0 }
-        let y = b.split(separator: ".").map { Int($0) ?? 0 }
-        for i in 0..<max(x.count, y.count) {
-            let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
-            if p != q { return p < q ? -1 : 1 }
-        }
-        return 0
     }
 
     func askDownload(_ r: Release) {

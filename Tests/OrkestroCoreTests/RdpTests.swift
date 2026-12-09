@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 
 @testable import OrkestroCore
+@testable import OrkestroNet
 
 final class RdpProtocolTests: XCTestCase {
     func testReaderAcrossChunks() {

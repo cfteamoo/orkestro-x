@@ -2,6 +2,7 @@
 // Started by the app, which talks to it over its input and output (OrkestroCore/Net).
 import Foundation
 import OrkestroCore
+import OrkestroNet
 
 // The build's check of the sandbox:
 // --boxtest ssh|ftp <hidden file> <file that must not get written> <file in the home folder>

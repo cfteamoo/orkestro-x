@@ -374,7 +374,7 @@ public final class FilesEngine: @unchecked Sendable {
         }
     }
 
-    static func localSize(_ url: URL) -> Int64 {
+    public static func localSize(_ url: URL) -> Int64 {
         guard let v = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] else { return 0 }
         if let n = v as? NSNumber { return n.int64Value }
         if let n = v as? UInt64 { return Int64(n) }

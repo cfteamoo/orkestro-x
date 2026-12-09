@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 
 @testable import OrkestroCore
+@testable import OrkestroNet
 
 /// Runs against a local sshd started by the Tests workflow (ORKX_SSH_PORT); skipped elsewhere.
 final class SshTests: XCTestCase {

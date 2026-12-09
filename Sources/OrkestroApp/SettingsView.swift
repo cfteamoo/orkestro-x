@@ -71,6 +71,8 @@ struct GeneralSettings: View {
             }
             Section(L.t("settings.sections.updates")) {
                 Toggle(L.t("settings.checkOnLaunch"), isOn: b.bool("checkUpdates"))
+                Toggle(L.t("settings.betaUpdates"), isOn: b.bool("betaUpdates"))
+                Hint(L.t("settings.betaUpdatesHint"))
                 HStack {
                     Button(L.t("settings.checkNow")) { updates.check(silent: false) }
                         .disabled(updates.checking)
@@ -389,7 +391,6 @@ struct RdpSettings: View {
                     ForEach(GfxMode.allCases, id: \.self) { Text(L.t("settings.gfx.\($0.rawValue)")).tag($0.rawValue) }
                 }
                 Hint(L.t("settings.graphicsHint"))
-                // Temporary: for comparing Metal with the previous image layer.
                 Picker(L.t("settings.rdpRenderer"), selection: b.string("rdpRenderer")) {
                     Text(L.t("settings.rdpRenderers.metal")).tag("metal")
                     Text(L.t("settings.rdpRenderers.cg")).tag("cg")

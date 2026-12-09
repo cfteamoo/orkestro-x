@@ -49,6 +49,9 @@ public enum Share {
                 if oneOf(v, GfxMode.self, orDefault: true) { out[k] = v }
             case ("vpnMode", .rdp), ("vpnMode", .ssh), ("vpnMode", .ftp):
                 if oneOf(v, VpnMode.self) { out[k] = v }
+            case ("vpnMode", .folder):
+                // A folder only ever says "none" here (no VPN whatever the folders above say).
+                if v.stringValue == VpnMode.none.rawValue { out[k] = v }
             case ("highDpi", .rdp), ("clipboard", .rdp), ("nla", .rdp):
                 if onOff(v) { out[k] = v }
             case ("certCheck", .rdp), ("certCheck", .ftp), ("hostKeyCheck", .ssh), ("hostKeyCheck", .ftp):

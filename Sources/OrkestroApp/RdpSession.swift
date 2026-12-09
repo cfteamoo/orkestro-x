@@ -46,11 +46,10 @@ final class RdpSession {
         let n = node
         let model = AppModel.shared
         let d = display
-        // The tab is laid out a moment after it opens: wait for its real size (up to 1 s), so the
-        // server starts with a desktop that fills it (no bars, no jump once connected).
-        for _ in 0..<20 where canvas.bounds.width < 100 || canvas.window == nil {
-            try? await Task.sleep(for: .milliseconds(50))
-        }
+        // The tab is laid out a moment after it opens: the view says when it has its real size
+        // (1 s at most), so the server starts with a desktop that fills it (no bars, no jump
+        // once connected).
+        await canvas.waitForRealSize(timeout: 1)
         let scale = canvas.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let size = canvas.bounds.size.width >= 100 ? canvas.bounds.size : Self.estimatedTabSize()
         let g = RdpConfig.geometry(width: max(640, size.width), height: max(480, size.height), backingScale: scale, display: d)

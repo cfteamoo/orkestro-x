@@ -68,6 +68,7 @@ public struct Settings: Equatable, Sendable {
         "vpnSwitchOthers": true,
         "vpnAskSwitch": true,
         "checkUpdates": true,
+        "betaUpdates": false,
         "backupEnabled": true,
         "backupFrequency": "daily",
         "backupKeep": 7,

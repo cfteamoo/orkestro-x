@@ -138,6 +138,11 @@ public struct NetStart: Codable, Sendable {
 public struct NetHostKey: Codable, Sendable {
     public var type: String
     public var fingerprint: String
+
+    public init(type: String, fingerprint: String) {
+        self.type = type
+        self.fingerprint = fingerprint
+    }
 }
 
 public struct NetCertificate: Codable, Sendable {
@@ -145,6 +150,12 @@ public struct NetCertificate: Codable, Sendable {
     public var chain: [Data]
     public var subject: String?
     public var issuer: String?
+
+    public init(chain: [Data], subject: String?, issuer: String?) {
+        self.chain = chain
+        self.subject = subject
+        self.issuer = issuer
+    }
 }
 
 /// Why there is no connection.

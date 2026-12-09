@@ -16,18 +16,29 @@ The spec is Orkestro's behaviour: `docs/FEATURES.md` lists every feature that 1.
   commit messages and release notes: never a real client, company, server, VPN, IP address, host
   name or username, also not "as an example from a real Mac". Use Acme, Ромашка, `example.test`,
   10.0.0.x / 192.0.2.x, `admin`, `testuser`. The repository is public.
+- SSH, SFTP and FTP run in `orkestro-ssh-ftp-helper` (one process per tab, in a sandbox); their
+  code is the `OrkestroNet` module, which only the helper links. The app talks to the helper
+  through `OrkestroCore/Net` and must not link libssh2 or libcurl itself (the build checks).
 - Claude has no Mac. `OrkestroCore` (no AppKit) builds and is tested on Linux (`swift test`, also in
   the Tests workflow). The app target builds only on macOS (Release workflow). Anything that depends
   on macOS window behaviour (drag areas, focus, menus, keys, system windows) is marked
   "not checked on a Mac" until the owner confirms it.
 - Versions: 0.1, 0.2 … (after 0.9 comes 0.10) are pre-releases while the app catches up with
-  Orkestro; **1.0** = everything in `docs/FEATURES.md` works and the owner has checked it; then
-  1.1, 1.2 … The version is in `VERSION` (`0.N.0` → release `v0.N`). Each .dmg build bumps it by 0.1.
-  A release is a push to `main` with a new version; the workflow creates the tag. A build that
-  fails doesn't use a number. If an older Release run is still waiting for a Mac, cancel it before
-  pushing a new version.
+  Orkestro; **1.0** = everything in `docs/FEATURES.md` works and the owner has checked it. After
+  1.0 there are two kinds: **releases for everyone** 1.0, 1.1, 1.2 … (step 0.1) and the **betas**
+  before each of them, 1.1-beta1, 1.1-beta2 … (they come before 1.1). The version is in `VERSION`
+  (`0.N.0` → `v0.N`; `1.1.0-beta2` → `v1.1-beta2`; `scripts/version.sh` prints the short form).
+- A beta is a push to `main` with a new version: built on the owner's Mac, marked "pre-release";
+  the workflow creates the tag. Every 0.N is a beta. A build that fails doesn't use a number. If
+  an older Release run is still waiting for a Mac, cancel it before pushing a new version.
+- A release for everyone is never a push: the owner starts the "Release for everyone" workflow
+  (or says "выпускай релиз"). It rebuilds the current beta on GitHub's macOS 26 machine under the
+  release's number (a 0.N becomes 1.0, 1.1-betaN becomes 1.1) and marks it "Latest". What the
+  owner's Mac builds needs its own, newer macOS; the app offers betas only to those who turned
+  "Get beta versions" on, and never a build that needs a newer macOS than the Mac has.
 - Update `RELEASE_NOTES.md` before a release (its first section becomes the release text).
-- Minimum macOS: 26. Apple Silicon only.
+- Minimum macOS: 26 (releases for everyone; a beta needs the macOS of the Mac that built it).
+  Apple Silicon only.
 - Data: `~/Documents/Orkestro X/Connections.orkestro` (Orkestro's format, schema 2) and the key in
   `~/Library/Application Support/Orkestro X/vault.key`. Orkestro's own files are only read (copy on
   first launch). Bundle id `com.cfteamoo.orkestro.native` — never change it.

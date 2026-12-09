@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 
 @testable import OrkestroCore
+@testable import OrkestroNet
 
 // Fake vault for the structure tests: "ciphertext" = plain text.
 private func sec(_ p: String) -> Secret { Secret(ct: p, iv: "", tag: "") }

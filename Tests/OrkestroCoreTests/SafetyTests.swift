@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 
 @testable import OrkestroCore
+@testable import OrkestroNet
 
 // Tests for what a hostile file or server must not be able to do: read passwords out of the
 // connections file, move a saved password to another address, stop the app with made-up numbers.

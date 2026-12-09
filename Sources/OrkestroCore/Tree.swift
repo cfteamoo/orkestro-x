@@ -120,12 +120,24 @@ public enum Tree {
         switch node.vpnMode {
         case .none: return nil
         case .custom: return node.vpn
-        case .folder:
-            for n in ancestry(nodes, of: node.id).reversed() where n.isFolder {
-                if let v = n.vpn { return v }
-            }
-            return nil
+        case .folder: return folderVpn(ancestry(nodes, of: node.id).filter { $0.isFolder })
         }
+    }
+
+    /// The VPN a chain of folders (outermost first) gives: the nearest folder that says
+    /// something decides, with a VPN or with "no VPN"; a folder with nothing chosen follows
+    /// the one above.
+    private static func folderVpn(_ chain: [Node]) -> String? {
+        for n in chain.reversed() {
+            if n.folderWithoutVpn { return nil }
+            if let v = n.vpn { return v }
+        }
+        return nil
+    }
+
+    /// What a folder gets from the folders above it when nothing is chosen on it.
+    public static func vpnAbove(_ folder: Node, in nodes: [Node]) -> String? {
+        folderVpn(ancestry(nodes, of: folder.id).filter { $0.isFolder && $0.id != folder.id })
     }
 
     /// VPNs chosen anywhere in the tree (company VPNs): folders and connections with their own.

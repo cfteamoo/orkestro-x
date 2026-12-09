@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 
 @testable import OrkestroCore
+@testable import OrkestroNet
 
 /// The messages between the app and the network helper, and the local side of a transfer.
 final class NetProtocolTests: XCTestCase {
