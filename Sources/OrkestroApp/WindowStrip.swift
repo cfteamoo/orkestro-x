@@ -192,9 +192,7 @@ enum StripAccessory {
         controller = c
     }
 }
-/// A double click on the sidebar's edge brings its width back to the default, 280 pt (as in
-/// Orkestro). Works only if the window's split view was found (StripView). Not checked on a Mac.
-@MainActor
+
 /// Keeps macOS from collapsing the sidebar by itself.
 @MainActor
 enum SidebarKeeper {
@@ -207,6 +205,9 @@ enum SidebarKeeper {
     }
 }
 
+/// A double click on the sidebar's edge brings its width back to the default, 280 pt (as in
+/// Orkestro). Works only if the window's split view was found (StripView). Not checked on a Mac.
+@MainActor
 enum SidebarEdgeReset {
     private static var monitor: Any?
 
