@@ -156,8 +156,9 @@ struct TabBackgrounds: View {
     @Environment(AppModel.self) private var model
     let anchors: [String: Anchor<CGRect>]
     static let companyFont: CGFloat = 9.5
-    /// The rounded style: a tab is a capsule of this height in the middle of the row.
-    static let capsuleHeight: CGFloat = 26
+    /// The rounded style: a tab is a capsule over the row's height, less this much above and
+    /// below it.
+    static let capsuleInset: CGFloat = 2
 
     var body: some View {
         let g = model.strip
@@ -193,8 +194,9 @@ struct TabBackgrounds: View {
                         // ends (a tab scrolled halfway out keeps its round end inside).
                         var c = ctx
                         c.clip(to: Path(CGRect(x: lo, y: 0, width: max(0, hi - lo), height: size.height)))
-                        let h = Self.capsuleHeight
-                        let shape = CGRect(x: f.minX + 1, y: f.midY - h / 2, width: max(0, f.width - 2), height: h)
+                        // Almost the whole height of the row, whatever that is.
+                        let h = max(20, size.height - 2 * Self.capsuleInset)
+                        let shape = CGRect(x: f.minX + 1, y: (size.height - h) / 2, width: max(0, f.width - 2), height: h)
                         if id == active {
                             c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(DialogColors.tabSelected))
                             c.stroke(Path(roundedRect: shape.insetBy(dx: 0.5, dy: 0.5), cornerRadius: (h - 1) / 2),
@@ -205,7 +207,7 @@ struct TabBackgrounds: View {
                         // A short line between two plain neighbours; none next to the active tab
                         // or the one under the pointer, and none after the last tab.
                         if let next, id != active, id != hover, next != active, next != hover {
-                            c.fill(Path(CGRect(x: f.maxX - 0.5, y: f.midY - 7, width: 1, height: 14)), with: .color(DialogColors.tabBorder))
+                            c.fill(Path(CGRect(x: f.maxX - 0.5, y: size.height / 2 - 7, width: 1, height: 14)), with: .color(DialogColors.tabBorder))
                         }
                     } else {
                         let r = CGRect(x: x0, y: 0, width: x1 - x0, height: size.height)
@@ -222,7 +224,9 @@ struct TabBackgrounds: View {
                         }
                     }
                     if let label = labels[id] {
-                        let room = min(label.width ?? .greatestFiniteMagnitude, f.width - 14)
+                        // In a capsule the label keeps clear of the round end.
+                        let side: CGFloat = rounded ? 12 : 7
+                        let room = min(label.width ?? .greatestFiniteMagnitude, f.width - 2 * side)
                         func resolved(_ t: String) -> GraphicsContext.ResolvedText {
                             ctx.resolve(Text(t).font(.system(size: Self.companyFont)).foregroundStyle(Color.secondary))
                         }
@@ -238,7 +242,7 @@ struct TabBackgrounds: View {
                         var c = ctx
                         c.clip(to: Path(CGRect(x: lo, y: 0, width: max(0, hi - lo), height: size.height)))
                         c.opacity = label.dim ? 0.5 : 1
-                        c.draw(r, at: CGPoint(x: f.maxX - 7, y: 1.5), anchor: .topTrailing)
+                        c.draw(r, at: CGPoint(x: f.maxX - side, y: rounded ? 2.5 : 1.5), anchor: .topTrailing)
                     }
                 }
             }
@@ -258,8 +262,8 @@ struct TabFramesKey: PreferenceKey {
 }
 
 /// A tab's content; its shape is drawn by TabBackgrounds in one of two styles (Settings →
-/// Appearance → Tabs → Style). Rounded, the default: a capsule, the active one light with a thin
-/// outline. Square: the strip's full height with a hairline on the right, the active one light.
+/// Appearance → Tabs → Style). Rounded, the default: a capsule almost as tall as the row, the
+/// active one light with a thin outline. Square: the strip's full height with a hairline on the right, the active one light.
 /// Neither uses the accent colour. The active tab's name is a bit bolder and the others' a bit
 /// dimmer; a closed session is dimmed more. On hover the close button takes the icon's place.
 struct TabChip: View {

@@ -66,8 +66,10 @@ struct ReadyView: View {
                     .clipped()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                // The grey of Home behind the toolbar row (the owner's choice).
-                .background(DialogColors.page, ignoresSafeAreaEdges: .top)
+                // Behind the toolbar row: the system's window background (the owner's choice,
+                // 0.56; before that the fixed grey of Home). It follows the theme and the
+                // system's contrast setting, and the light active tab stands out on it.
+                .background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: .top)
                 // The icons and the tabs are WindowStrip, a title bar accessory; the window's own
                 // toolbar (MainWindow) only keeps the row's height.
             }

@@ -1,5 +1,17 @@
 # Orkestro X release notes
 
+## 0.56
+
+- **The strip with the tabs has the system's window colour** instead of a fixed grey. It follows
+  the light and dark themes and the system's contrast setting, and the light active tab stands
+  out on it better than before. The grey of Home and of an ended session is unchanged.
+- **Rounded tabs are almost as tall as the strip** (2 pt less above and below), as in the design
+  that was agreed; in 0.55 the capsule was lower than that. The company label keeps clear of the
+  capsule's round end.
+
+Not checked on a Mac: the strip's shade in both themes, the tall capsule, the place of the
+company label.
+
 ## 0.55
 
 - **Tabs in the system's colours, in two styles.** The blue fill and the blue line under the
