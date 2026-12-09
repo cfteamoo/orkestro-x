@@ -24,8 +24,8 @@ enum DialogColors {
     /// The active tab in the dark theme: a lighter grey on the strip. In the light theme the
     /// active tab is tinted with the accent colour instead (TabBackgrounds).
     static let tabSelected = dynamic(light: 0xFFFFFF, dark: 0x58585C)
-    /// The thin outline of the active rounded tab: only in the dark theme (white on grey needs
-    /// none).
+    /// The thin outline of the active rounded tab in the dark theme. In the light theme the
+    /// outline is the accent colour (TabBackgrounds).
     static let tabSelectedOutline = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.12) : NSColor.clear
     })

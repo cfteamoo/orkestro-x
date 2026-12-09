@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.58** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.59** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,7 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
-- **0.55 and 0.56 are not checked yet.** 0.58: light theme back to the colours of 0.54 (strip `DialogColors.tabStrip`, active tab tinted with the accent colour), dark theme as in 0.56, "square" the default; a rounded tab is as tall as the row less `capsuleInset`. Tab styles: the `tabStyle` setting ("rounded", the default, or
+- **0.55 and 0.56 are not checked yet.** 0.58: light theme back to the colours of 0.54 (strip `DialogColors.tabStrip`, active tab tinted with the accent colour; 0.59: the capsule outlined in it, no line under the square tab), dark theme as in 0.56, "square" the default; a rounded tab is as tall as the row less `capsuleInset`. Tab styles: the `tabStyle` setting ("rounded", the default, or
   "square"), drawn by `TabBackgrounds` in `TabBarView.swift` (`capsuleInset`,
   `DialogColors.tabSelected`). "Not checked on a Mac": both styles in both themes.
 

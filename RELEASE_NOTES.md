@@ -1,5 +1,14 @@
 # Orkestro X release notes
 
+## 0.59
+
+Two touches to the tabs in the light theme; the dark theme is unchanged.
+
+- **Rounded:** the active tab has a thin outline in the accent colour.
+- **Square:** the active tab is only tinted; the accent line under it is gone.
+
+Not checked on a Mac: how the outline looks.
+
 ## 0.58
 
 The tabs' colours in the light theme go back to those of 0.54; the two styles stay.

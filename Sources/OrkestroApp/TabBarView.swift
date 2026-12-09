@@ -168,9 +168,9 @@ struct TabBackgrounds: View {
         let hover = g.hoverId
         // Settings → Appearance → Tabs → Style: flat rectangles (the default) or capsules.
         let rounded = model.settings.string("tabStyle") == "rounded"
-        // The colours of the light theme are those of 0.54: the active tab tinted with the
-        // accent colour (and underlined in the square style). The dark theme keeps the grey
-        // active tab of 0.56 (the owner's choice, 9.12).
+        // Light theme: the active tab is tinted with the accent colour, as up to 0.54; the
+        // capsule also has a thin outline in it, and the square tab has no line under it
+        // (0.59). The dark theme keeps the grey active tab of 0.56 (the owner's choice, 9.12).
         let dark = scheme == .dark
         let activeFill = dark ? DialogColors.tabSelected : Color.accentColor.opacity(0.15)
         // The company labels (the owner's choice: a small label in the top right corner, the
@@ -206,7 +206,7 @@ struct TabBackgrounds: View {
                         if id == active {
                             c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(activeFill))
                             c.stroke(Path(roundedRect: shape.insetBy(dx: 0.5, dy: 0.5), cornerRadius: (h - 1) / 2),
-                                     with: .color(DialogColors.tabSelectedOutline), lineWidth: 1)
+                                     with: .color(dark ? DialogColors.tabSelectedOutline : Color.accentColor.opacity(0.45)), lineWidth: 1)
                         } else if id == hover {
                             c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(Color.primary.opacity(0.07)))
                         }
@@ -219,9 +219,6 @@ struct TabBackgrounds: View {
                         let r = CGRect(x: x0, y: 0, width: x1 - x0, height: size.height)
                         if id == active {
                             ctx.fill(Path(r), with: .color(activeFill))
-                            if !dark {
-                                ctx.fill(Path(CGRect(x: r.minX, y: r.maxY - 2, width: r.width, height: 2)), with: .color(Color.accentColor))
-                            }
                         } else if id == hover {
                             ctx.fill(Path(r), with: .color(Color.primary.opacity(0.06)))
                         }
@@ -272,8 +269,8 @@ struct TabFramesKey: PreferenceKey {
 
 /// A tab's content; its shape is drawn by TabBackgrounds in one of two styles (Settings →
 /// Appearance → Tabs → Style). Square, the default: the strip's full height with a hairline on
-/// the right. Rounded: a capsule almost as tall as the row. Light theme, the colours of 0.54: the
-/// active tab is tinted with the accent colour (and underlined when square). Dark theme: the
+/// the right. Rounded: a capsule almost as tall as the row. Light theme: the active tab is
+/// tinted with the accent colour (the capsule also outlined in it). Dark theme: the
 /// active tab is a lighter grey and the other tabs' names a bit dimmer. The active tab's name is
 /// a bit bolder; a closed session is dimmed. On hover the close button takes the icon's place.
 struct TabChip: View {
