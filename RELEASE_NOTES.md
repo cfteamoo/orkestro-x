@@ -1,5 +1,20 @@
 # Orkestro X release notes
 
+## 0.58
+
+The tabs' colours in the light theme go back to those of 0.54; the two styles stay.
+
+- **Light theme:** the strip is the light grey it was, the active tab is tinted with the accent
+  colour, and tab names are black.
+  - **Square** is exactly the tab of 0.54: the tint and the accent line under the active tab.
+  - **Rounded** keeps its capsule; the active one is filled with the same tint (a capsule has no
+    line under it).
+- **The dark theme is unchanged** (the grey active tab of 0.56).
+- **"Square" is now the default style.** A style already chosen or saved stays as it is: change
+  it in Settings → Appearance → Tabs → Style.
+
+Not checked on a Mac: both styles in the light theme.
+
 ## 0.57
 
 Tabs in the light theme, coloured the way Safari's tab bar is. In 0.56 the strip took the

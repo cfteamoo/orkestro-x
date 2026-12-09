@@ -154,6 +154,7 @@ struct TabAnchorsKey: PreferenceKey {
 /// sidebar's edge moves. If macOS clips a toolbar item to its bounds, they are 28 pt tall.
 struct TabBackgrounds: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
     let anchors: [String: Anchor<CGRect>]
     static let companyFont: CGFloat = 9.5
     /// The rounded style: a tab is a capsule over the row's height, less this much above and
@@ -165,8 +166,13 @@ struct TabBackgrounds: View {
         let left = g.extLeft
         let active = model.activeTabId
         let hover = g.hoverId
-        // Settings → Appearance → Tabs → Style: capsules (the default) or flat rectangles.
-        let rounded = model.settings.string("tabStyle") != "square"
+        // Settings → Appearance → Tabs → Style: flat rectangles (the default) or capsules.
+        let rounded = model.settings.string("tabStyle") == "rounded"
+        // The colours of the light theme are those of 0.54: the active tab tinted with the
+        // accent colour (and underlined in the square style). The dark theme keeps the grey
+        // active tab of 0.56 (the owner's choice, 9.12).
+        let dark = scheme == .dark
+        let activeFill = dark ? DialogColors.tabSelected : Color.accentColor.opacity(0.15)
         // The company labels (the owner's choice: a small label in the top right corner, the
         // name stays in the middle). Drawn here because the tabs' scroll view is 28 pt tall and
         // clips what is above it.
@@ -198,7 +204,7 @@ struct TabBackgrounds: View {
                         let h = max(20, size.height - 2 * Self.capsuleInset)
                         let shape = CGRect(x: f.minX + 1, y: (size.height - h) / 2, width: max(0, f.width - 2), height: h)
                         if id == active {
-                            c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(DialogColors.tabSelected))
+                            c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(activeFill))
                             c.stroke(Path(roundedRect: shape.insetBy(dx: 0.5, dy: 0.5), cornerRadius: (h - 1) / 2),
                                      with: .color(DialogColors.tabSelectedOutline), lineWidth: 1)
                         } else if id == hover {
@@ -212,7 +218,10 @@ struct TabBackgrounds: View {
                     } else {
                         let r = CGRect(x: x0, y: 0, width: x1 - x0, height: size.height)
                         if id == active {
-                            ctx.fill(Path(r), with: .color(DialogColors.tabSelected))
+                            ctx.fill(Path(r), with: .color(activeFill))
+                            if !dark {
+                                ctx.fill(Path(CGRect(x: r.minX, y: r.maxY - 2, width: r.width, height: 2)), with: .color(Color.accentColor))
+                            }
                         } else if id == hover {
                             ctx.fill(Path(r), with: .color(Color.primary.opacity(0.06)))
                         }
@@ -262,10 +271,11 @@ struct TabFramesKey: PreferenceKey {
 }
 
 /// A tab's content; its shape is drawn by TabBackgrounds in one of two styles (Settings →
-/// Appearance → Tabs → Style). Rounded, the default: a capsule almost as tall as the row, the
-/// active one light with a thin outline. Square: the strip's full height with a hairline on the right, the active one light.
-/// Neither uses the accent colour. The active tab's name is a bit bolder and the others' a bit
-/// dimmer; a closed session is dimmed more. On hover the close button takes the icon's place.
+/// Appearance → Tabs → Style). Square, the default: the strip's full height with a hairline on
+/// the right. Rounded: a capsule almost as tall as the row. Light theme, the colours of 0.54: the
+/// active tab is tinted with the accent colour (and underlined when square). Dark theme: the
+/// active tab is a lighter grey and the other tabs' names a bit dimmer. The active tab's name is
+/// a bit bolder; a closed session is dimmed. On hover the close button takes the icon's place.
 struct TabChip: View {
     @Environment(AppModel.self) private var model
     let tab: TabItem

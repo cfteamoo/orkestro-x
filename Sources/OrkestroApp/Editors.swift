@@ -17,12 +17,12 @@ enum DialogColors {
     static let separator = Color.primary.opacity(0.1)
     /// The outline of a tab (soft: the owner's variant 6).
     static let tabBorder = dynamic(light: 0xD1D1D6, dark: 0x3A3A3C)
-    /// The strip behind the tabs: the grey of Safari's tab bar in the light theme (measured on
-    /// the owner's Mac: the system's window background is pure white there, and a white active
-    /// tab was lost on it); in the dark theme the system's window background as measured.
-    static let tabStrip = dynamic(light: 0xE8E8E8, dark: 0x1E1E1E)
-    /// The active tab: light on the strip's grey, the way Safari and the system show a selected
-    /// tab or segment (white in the light theme, a lighter grey in the dark one). No accent colour.
+    /// The strip behind the tabs: in the light theme the grey of Home, as up to 0.54 (the owner
+    /// went back to it after trying the system's white and Safari's grey); in the dark theme the
+    /// system's window background as measured on the owner's Mac.
+    static let tabStrip = dynamic(light: 0xF2F2F4, dark: 0x1E1E1E)
+    /// The active tab in the dark theme: a lighter grey on the strip. In the light theme the
+    /// active tab is tinted with the accent colour instead (TabBackgrounds).
     static let tabSelected = dynamic(light: 0xFFFFFF, dark: 0x58585C)
     /// The thin outline of the active rounded tab: only in the dark theme (white on grey needs
     /// none).

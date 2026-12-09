@@ -31,7 +31,7 @@ public struct Settings: Equatable, Sendable {
         "toolbarVersion": 3,
         "sidebarWidth": 280,
         "tabCompanyMode": "same",
-        "tabStyle": "rounded",
+        "tabStyle": "square",
         "tabCompanyWidth": "medium",
         "tabCompanyPlain": true,
         "showHome": true,

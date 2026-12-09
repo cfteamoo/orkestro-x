@@ -149,7 +149,7 @@ struct ListSettings: View {
             // The buttons are in the system toolbar, always compact and without labels.
             Section {
                 Picker(L.t("settings.tabStyle"), selection: b.string("tabStyle")) {
-                    ForEach(["rounded", "square"], id: \.self) { m in
+                    ForEach(["square", "rounded"], id: \.self) { m in
                         Text(L.t("settings.tabStyles.\(m)")).tag(m)
                     }
                 }
