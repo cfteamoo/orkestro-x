@@ -17,6 +17,9 @@ enum DialogColors {
     static let separator = Color.primary.opacity(0.1)
     /// The outline of a tab (soft: the owner's variant 6).
     static let tabBorder = dynamic(light: 0xD1D1D6, dark: 0x3A3A3C)
+    /// The active tab: light on the toolbar's grey, the way the system shows a selected tab or
+    /// segment (white in the light theme, a lighter grey in the dark one). No accent colour.
+    static let tabSelected = dynamic(light: 0xFFFFFF, dark: 0x58585C)
     /// Names in the tree and on tabs at high contrast: pure black / white, as in Orkestro
     /// (--text). The system label colour is 85 % black and looked grey next to Royal TSX.
     static let strongText = dynamic(light: 0x000000, dark: 0xFFFFFF)

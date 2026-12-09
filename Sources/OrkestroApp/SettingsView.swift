@@ -147,15 +147,12 @@ struct ListSettings: View {
                 }
             }
             // The buttons are in the system toolbar, always compact and without labels.
-            // One row per button, as in Orkestro: icon and name, order arrows and a switch.
             Section {
-                ToolbarEditor()
-            } header: {
-                Text(L.t("settings.sections.toolbar"))
-            } footer: {
-                Hint(L.t("settings.toolbarHint"))
-            }
-            Section {
+                Picker(L.t("settings.tabStyle"), selection: b.string("tabStyle")) {
+                    ForEach(["rounded", "square"], id: \.self) { m in
+                        Text(L.t("settings.tabStyles.\(m)")).tag(m)
+                    }
+                }
                 Picker(L.t("settings.tabCompany"), selection: b.string("tabCompanyMode")) {
                     ForEach(["always", "same", "never"], id: \.self) { m in
                         Text(L.t("settings.tabCompanyModes.\(m)")).tag(m)
@@ -173,6 +170,14 @@ struct ListSettings: View {
                 Text(L.t("settings.sections.tabs"))
             } footer: {
                 Hint(L.t("settings.tabCompanyHint"))
+            }
+            // One row per button, as in Orkestro: icon and name, order arrows and a switch.
+            Section {
+                ToolbarEditor()
+            } header: {
+                Text(L.t("settings.sections.toolbar"))
+            } footer: {
+                Hint(L.t("settings.toolbarHint"))
             }
         }
         .formStyle(.grouped)

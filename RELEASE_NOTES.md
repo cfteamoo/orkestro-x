@@ -1,5 +1,24 @@
 # Orkestro X release notes
 
+## 0.55
+
+- **Tabs in the system's colours, in two styles.** The blue fill and the blue line under the
+  active tab are gone. Settings → Appearance → Tabs has a new first item, "Style":
+  - **Rounded** (the default): every tab is a capsule; the active one is light with a thin
+    outline, the one under the pointer grey, and short lines part plain neighbours.
+  - **Square**: tabs over the strip's full height with hairlines between them, the active one
+    light.
+
+  In both, the active tab's name is a little bolder and the others' a little dimmer. Everything
+  else is as before: a tab is as wide as its name, the company label sits at the top right, the
+  close button takes the icon's place under the pointer, the VPN indicator stays at the right.
+- **Settings → Appearance:** "Toolbar" is now the last section, after "Tabs".
+- The sidebar's old safety net is removed: macOS no longer collapses the sidebar by itself (0.54),
+  and the timer that would have opened it again never had to act.
+
+Not checked on a Mac: how both styles look in the light and the dark theme, the company label
+above a rounded tab.
+
 ## 0.54
 
 - **Betas and releases.** Settings → Updates has a new switch, "Get beta versions", off by

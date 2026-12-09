@@ -156,12 +156,16 @@ struct TabBackgrounds: View {
     @Environment(AppModel.self) private var model
     let anchors: [String: Anchor<CGRect>]
     static let companyFont: CGFloat = 9.5
+    /// The rounded style: a tab is a capsule of this height in the middle of the row.
+    static let capsuleHeight: CGFloat = 26
 
     var body: some View {
         let g = model.strip
         let left = g.extLeft
         let active = model.activeTabId
         let hover = g.hoverId
+        // Settings → Appearance → Tabs → Style: capsules (the default) or flat rectangles.
+        let rounded = model.settings.string("tabStyle") != "square"
         // The company labels (the owner's choice: a small label in the top right corner, the
         // name stays in the middle). Drawn here because the tabs' scroll view is 28 pt tall and
         // clips what is above it.
@@ -183,18 +187,39 @@ struct TabBackgrounds: View {
                     // The first tab, not scrolled away: from the column's own edge.
                     if i == 0 && abs(f.minX - lo) < 1 { x0 = 0 }
                     guard x1 > x0 else { continue }
-                    let r = CGRect(x: x0, y: 0, width: x1 - x0, height: size.height)
-                    if id == active {
-                        ctx.fill(Path(r), with: .color(Color.accentColor.opacity(0.15)))
-                        ctx.fill(Path(CGRect(x: r.minX, y: r.maxY - 2, width: r.width, height: 2)), with: .color(Color.accentColor))
-                    } else if id == hover {
-                        ctx.fill(Path(r), with: .color(Color.primary.opacity(0.06)))
-                    }
-                    // A hairline after the tab, over the whole height; none on either side of
-                    // the active tab.
-                    let nextActive = i + 1 < order.count && order[i + 1].0 == active
-                    if id != active && !nextActive && f.maxX > lo && f.maxX <= hi {
-                        ctx.fill(Path(CGRect(x: f.maxX - 0.5, y: 0, width: 0.5, height: size.height)), with: .color(DialogColors.tabBorder))
+                    let next = i + 1 < order.count ? order[i + 1].0 : nil
+                    if rounded {
+                        // A capsule in the middle of the row's height, cut only where the strip
+                        // ends (a tab scrolled halfway out keeps its round end inside).
+                        var c = ctx
+                        c.clip(to: Path(CGRect(x: lo, y: 0, width: max(0, hi - lo), height: size.height)))
+                        let h = Self.capsuleHeight
+                        let shape = CGRect(x: f.minX + 1, y: f.midY - h / 2, width: max(0, f.width - 2), height: h)
+                        if id == active {
+                            c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(DialogColors.tabSelected))
+                            c.stroke(Path(roundedRect: shape.insetBy(dx: 0.5, dy: 0.5), cornerRadius: (h - 1) / 2),
+                                     with: .color(Color.primary.opacity(0.12)), lineWidth: 1)
+                        } else if id == hover {
+                            c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(Color.primary.opacity(0.07)))
+                        }
+                        // A short line between two plain neighbours; none next to the active tab
+                        // or the one under the pointer, and none after the last tab.
+                        if let next, id != active, id != hover, next != active, next != hover {
+                            c.fill(Path(CGRect(x: f.maxX - 0.5, y: f.midY - 7, width: 1, height: 14)), with: .color(DialogColors.tabBorder))
+                        }
+                    } else {
+                        let r = CGRect(x: x0, y: 0, width: x1 - x0, height: size.height)
+                        if id == active {
+                            ctx.fill(Path(r), with: .color(DialogColors.tabSelected))
+                        } else if id == hover {
+                            ctx.fill(Path(r), with: .color(Color.primary.opacity(0.06)))
+                        }
+                        // A hairline after the tab, over the whole height; none on either side
+                        // of the active tab.
+                        let nextActive = next != nil && next == active
+                        if id != active && !nextActive && f.maxX > lo && f.maxX <= hi {
+                            ctx.fill(Path(CGRect(x: f.maxX - 0.5, y: 0, width: 0.5, height: size.height)), with: .color(DialogColors.tabBorder))
+                        }
                     }
                     if let label = labels[id] {
                         let room = min(label.width ?? .greatestFiniteMagnitude, f.width - 14)
@@ -232,9 +257,11 @@ struct TabFramesKey: PreferenceKey {
     }
 }
 
-/// A flat tab (the owner's choice): no outline, the strip's full height, a hairline separator
-/// on the right; the active one tinted with the accent colour, underlined and a bit bolder; a
-/// closed session dimmed. On hover the close button takes the icon's place on the left.
+/// A tab's content; its shape is drawn by TabBackgrounds in one of two styles (Settings →
+/// Appearance → Tabs → Style). Rounded, the default: a capsule, the active one light with a thin
+/// outline. Square: the strip's full height with a hairline on the right, the active one light.
+/// Neither uses the accent colour. The active tab's name is a bit bolder and the others' a bit
+/// dimmer; a closed session is dimmed more. On hover the close button takes the icon's place.
 struct TabChip: View {
     @Environment(AppModel.self) private var model
     let tab: TabItem
@@ -295,13 +322,14 @@ struct TabChip: View {
         }
         .font(.system(size: 12, weight: active ? .medium : .regular))
         // Always the system's label colour (#242424 here, light in the dark theme), whatever the
-        // tree's text contrast (the owner's choice, 4.12).
-        .foregroundStyle(Color.primary)
+        // tree's text contrast (the owner's choice, 4.12); a little dimmer on the tabs that are
+        // not the active one, which is no longer marked with a colour.
+        .foregroundStyle(Color.primary.opacity(active ? 1 : 0.78))
         .padding(.horizontal, 12)
         .frame(height: TabBarView.height)
         .frame(maxWidth: 260)
-        // The tint, the underline and the hairlines are TabBackgrounds': over the whole toolbar
-        // row, past the toolbar item's edges.
+        // The shape and the separators are TabBackgrounds': over the whole toolbar row, past
+        // the toolbar item's edges.
         .overlay(alignment: .leading) {
             if insertBefore { Capsule().fill(Color.accentColor).frame(width: 2).padding(.vertical, 3) }
         }
