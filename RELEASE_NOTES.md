@@ -1,5 +1,10 @@
 # Orkestro X release notes
 
+## 0.66
+
+- The menu item of 0.65 for opening an RDP connection in another program is called
+  **"Connect With"** (it was "Open In"), to go with "Connect" above it.
+
 ## 0.65
 
 - **"Open In" for an RDP connection** (right-click in the tree, after "Connect"): the programs

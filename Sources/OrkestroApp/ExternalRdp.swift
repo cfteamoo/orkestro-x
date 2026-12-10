@@ -3,7 +3,7 @@ import AppKit
 import OrkestroCore
 import UniformTypeIdentifiers
 
-/// "Open In" for an RDP connection: the programs macOS knows for .rdp files (the list Finder
+/// "Connect With" for an RDP connection: the programs macOS knows for .rdp files (the list Finder
 /// shows under "Open With"), and a file with the connection's address and port handed to the
 /// chosen one. The VPN is not touched: the user brings it up.
 @MainActor

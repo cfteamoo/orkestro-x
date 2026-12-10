@@ -319,7 +319,7 @@ func treeIconColor(_ s: OrkestroCore.Settings, _ kind: NodeKind) -> Color {
     return Palette.color(s.int("iconColor"), custom: s.string("iconCustomColor"))
 }
 
-/// "Open In": the programs macOS has for .rdp files, the default one first, and "Other…".
+/// "Connect With": the programs macOS has for .rdp files, the default one first, and "Other…".
 struct OpenInItems: View {
     let node: Node
 

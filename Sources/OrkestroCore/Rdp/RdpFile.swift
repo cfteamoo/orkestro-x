@@ -1,6 +1,6 @@
 import Foundation
 
-/// A .rdp file for another RDP program ("Open In" in the tree's menu): the address and the
+/// A .rdp file for another RDP program ("Connect With" in the tree's menu): the address and the
 /// port, nothing else — no user name and no password.
 public enum RdpFile {
     /// The file's text. An IPv6 address goes in brackets, as the format wants it before a port.

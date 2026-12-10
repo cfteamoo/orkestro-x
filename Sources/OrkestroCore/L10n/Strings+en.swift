@@ -717,7 +717,7 @@ extension L {
         "tree.newFolderName": "New Folder",
         "tree.open": "Connect",
         "tree.openAnother": "Connect Again (New Session)",
-        "tree.openIn": "Open In",
+        "tree.openIn": "Connect With",
         "tree.openInChoose": "Open",
         "tree.openInDefault": "{0} (default)",
         "tree.openInOther": "Other…",
