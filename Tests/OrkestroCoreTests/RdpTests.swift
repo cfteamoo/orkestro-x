@@ -4,6 +4,22 @@ import XCTest
 @testable import OrkestroCore
 @testable import OrkestroNet
 
+final class RdpFileTests: XCTestCase {
+    func testAddressAndPortOnly() {
+        XCTAssertEqual(RdpFile.text(host: "server.example.test", port: 3389), "full address:s:server.example.test:3389\r\n")
+        XCTAssertEqual(RdpFile.text(host: " 192.0.2.10 ", port: 3390), "full address:s:192.0.2.10:3390\r\n")
+        XCTAssertEqual(RdpFile.text(host: "2001:db8::1", port: 3389), "full address:s:[2001:db8::1]:3389\r\n")
+        XCTAssertEqual(RdpFile.text(host: "[2001:db8::1]", port: 3389), "full address:s:[2001:db8::1]:3389\r\n")
+    }
+
+    func testFileName() {
+        XCTAssertEqual(RdpFile.fileName(for: "Acme: server/1"), "Acme- server-1.rdp")
+        XCTAssertEqual(RdpFile.fileName(for: " . "), "connection.rdp")
+        XCTAssertEqual(RdpFile.fileName(for: "Ромашка"), "Ромашка.rdp")
+        XCTAssertEqual(RdpFile.fileName(for: String(repeating: "a", count: 200)), String(repeating: "a", count: 80) + ".rdp")
+    }
+}
+
 final class RdpProtocolTests: XCTestCase {
     func testReaderAcrossChunks() {
         var r = RdpFrameReader()

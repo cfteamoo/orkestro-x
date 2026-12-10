@@ -319,6 +319,20 @@ func treeIconColor(_ s: OrkestroCore.Settings, _ kind: NodeKind) -> Color {
     return Palette.color(s.int("iconColor"), custom: s.string("iconCustomColor"))
 }
 
+/// "Open In": the programs macOS has for .rdp files, the default one first, and "Other…".
+struct OpenInItems: View {
+    let node: Node
+
+    var body: some View {
+        let apps = ExternalRdp.apps()
+        ForEach(apps) { app in
+            Button(app.isDefault ? L.t("tree.openInDefault", app.name) : app.name) { ExternalRdp.open(node, with: app.url) }
+        }
+        if !apps.isEmpty { Divider() }
+        Button(L.t("tree.openInOther")) { ExternalRdp.chooseAndOpen(node) }
+    }
+}
+
 /// Right-click menu, in Orkestro's order.
 struct TreeContextMenu: View {
     @Environment(AppModel.self) private var model
@@ -340,6 +354,10 @@ struct TreeContextMenu: View {
             }
         } else {
             Button(L.t("tree.open")) { model.open(node.id) }
+            if node.kind == .rdp {
+                // Another RDP program, with the address and the port only.
+                Menu(L.t("tree.openIn")) { OpenInItems(node: node) }
+            }
             if node.kind == .ssh {
                 // A second session only while one is open.
                 Button(L.t("tree.openAnother")) { model.open(node.id, another: true) }

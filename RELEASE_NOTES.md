@@ -1,5 +1,16 @@
 # Orkestro X release notes
 
+## 0.65
+
+- **"Open In" for an RDP connection** (right-click in the tree, after "Connect"): the programs
+  macOS has for .rdp files — Windows App, say — with the default one first, and "Other…". The
+  program gets the address and the port only. The VPN is not touched: bring it up yourself.
+- **"Edit…" in a tab's right-click menu**, third, between separators: the connection's
+  properties, as in the tree.
+
+Not checked on a Mac: the list of programs, and what the other program does with the file
+(connects at once, or shows a window of its own first).
+
 ## 0.64
 
 - **The backup folder can be chosen**: Settings → Security → Backups → Folder → "Change…". The

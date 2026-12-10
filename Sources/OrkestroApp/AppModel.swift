@@ -100,6 +100,7 @@ final class AppModel {
     // MARK: Start
 
     func start() {
+        ExternalRdp.clear()
         do {
             if !store.exists && VaultStore.orkestroVaultExists(.orkestro()) {
                 phase = .offerCopy

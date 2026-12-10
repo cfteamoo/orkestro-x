@@ -470,6 +470,9 @@ enum TabMenuBuilder {
             add(L.t("tabs.copyUsername"), enabled: !(n?.username.isEmpty ?? true)) { model.copyUser(nid) }
             add(L.t("tabs.copyPassword"), enabled: n?.password != nil) { model.copyPassword(nid) }
             menu.addItem(.separator())
+            // The connection's properties, as "Edit…" in the tree.
+            add(L.t("tree.properties"), enabled: n != nil) { model.edit(nid) }
+            menu.addItem(.separator())
         }
         add(L.t("tabs.reconnect")) { Sessions.shared.reconnect(tab.id) }
         if tab.kind == .rdp {
