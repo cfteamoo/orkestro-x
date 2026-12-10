@@ -283,6 +283,35 @@ final class VaultStoreTests: XCTestCase {
         XCTAssertThrowsError(try store.restoreBackup("../x"))
     }
 
+    /// "Keep the last N" counts every backup, whatever its kind; one made without a number
+    /// follows the setting in the file; the backup being restored is not thrown away by the
+    /// "before the restore" one.
+    func testKeepCountsEveryKind() throws {
+        let dir = tempDir()
+        let p = VaultPaths(documents: dir.appendingPathComponent("d"), support: dir.appendingPathComponent("s"))
+        let store = VaultStore(paths: p)
+        try store.open()
+        var settings = store.settings
+        settings.set("backupKeep", 3)
+        try store.save(settings: settings)
+        func add(_ stamp: String, _ label: String) throws {
+            try writeAtomic(try Data(contentsOf: p.vault), to: p.backupDir.appendingPathComponent("Connections-\(stamp)-\(label).orkestro"))
+        }
+        try add("2026-01-01T00-00-00-000Z", "auto")
+        try add("2026-01-02T00-00-00-000Z", "before-0.2")
+        try add("2026-01-03T00-00-00-000Z", "restore")
+        try add("2026-01-04T00-00-00-000Z", "manual")
+        try store.backup(label: "before-0.3")
+        XCTAssertEqual(store.listBackups().map(\.kind), [.update, .manual, .restore])
+        // The oldest of the three is restored: it stays, though a fourth backup is made.
+        let oldest = store.listBackups().last!.name
+        XCTAssertEqual(try store.restoreBackup(oldest), .unlocked)
+        XCTAssertEqual(store.listBackups().map(\.kind), [.restore, .update, .manual, .restore])
+        XCTAssertTrue(store.listBackups().contains { $0.name == oldest })
+        try store.backup(label: "auto")
+        XCTAssertEqual(store.listBackups().map(\.kind), [.auto, .restore, .update])
+    }
+
     func testStamp() {
         let d = Date(timeIntervalSince1970: 1_764_000_000.123)
         let s = VaultStore.stamp(d)

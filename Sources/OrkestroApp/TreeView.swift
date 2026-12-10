@@ -326,7 +326,7 @@ struct OpenInItems: View {
     var body: some View {
         let apps = ExternalRdp.apps()
         ForEach(apps) { app in
-            Button(app.isDefault ? L.t("tree.openInDefault", app.name) : app.name) { ExternalRdp.open(node, with: app.url) }
+            Button(app.isDefault ? L.t("tree.openInDefault", app.name) : app.name) { ExternalRdp.connect(node, with: app.url) }
         }
         if !apps.isEmpty { Divider() }
         Button(L.t("tree.openInOther")) { ExternalRdp.chooseAndOpen(node) }

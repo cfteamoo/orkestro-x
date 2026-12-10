@@ -476,12 +476,18 @@ enum TabMenuBuilder {
         }
         add(L.t("tabs.reconnect")) { Sessions.shared.reconnect(tab.id) }
         if tab.kind == .rdp {
-            add(L.t("tabs.info")) { Sessions.shared.showInfo(tab.id) }
+            // To this tab, also when another one is in front; greyed until it is connected.
+            add(L.t("menu.sendCad"), enabled: Sessions.shared.states[tab.id]?.status == .ready) {
+                Sessions.shared.sendCtrlAltDel(tab: tab.id)
+            }
         }
         if tab.kind == .ssh, let nid = tab.nodeId {
             add(L.t("tabs.openSftp")) { model.openSftp(for: nid) }
         }
         menu.addItem(.separator())
+        if tab.kind == .rdp {
+            add(L.t("tabs.info")) { Sessions.shared.showInfo(tab.id) }
+        }
         add(L.t("tabs.close")) { model.close(tab: tab.id) }
         return menu
     }

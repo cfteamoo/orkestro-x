@@ -193,6 +193,14 @@ final class VpnController {
         return r
     }
 
+    /// For another program ("Connect With"): the VPN comes up and no tab is noted for it.
+    func bringUp(_ name: String, host: String) async -> VpnReady {
+        let company = Tree.companyVpns(AppModel.shared.nodes)
+        let r = await engine.bringUp(name, host: host, settings: settings, company: company)
+        refresh()
+        return r
+    }
+
     func retrying(_ session: String) { Task { await engine.retrying(session) } }
 
     func sessionEnded(_ session: String) {

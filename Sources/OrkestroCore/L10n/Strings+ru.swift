@@ -766,6 +766,7 @@ extension L {
         "vault.secretOfAnotherKey": "сохранённый пароль зашифрован другим ключом, поэтому ничего не записано. Закройте программу и откройте снова.",
         "vault.writeFailed": "Не удалось записать файл подключений",
         "vault.wrongMaster": "неверный мастер-пароль",
+        "vpn.bringingUp": "Подключаю VPN «{0}»…",
         "vpn.canceled": "Подключение отменено",
         "vpn.didNotConnect": "VPN «{0}» не подключился",
         "vpn.failed": "VPN «{0}»: {1}",

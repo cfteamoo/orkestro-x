@@ -5,7 +5,8 @@ import UniformTypeIdentifiers
 
 /// "Connect With" for an RDP connection: the programs macOS knows for .rdp files (the list Finder
 /// shows under "Open With"), and a file with the connection's address and port handed to the
-/// chosen one. The VPN is not touched: the user brings it up.
+/// chosen one. The connection's VPN is brought up first when it is down, and then left alone:
+/// the app does not follow the other program (VpnEngine.bringUp).
 @MainActor
 enum ExternalRdp {
     struct App: Identifiable {
@@ -41,6 +42,27 @@ enum ExternalRdp {
 
     static func clear() { try? FileManager.default.removeItem(at: folder) }
 
+    /// The VPN first (a notice while it comes up; an error instead of the program when it
+    /// does not), then the program.
+    static func connect(_ node: Node, with app: URL) {
+        let model = AppModel.shared
+        guard let vpn = Tree.vpn(for: node, in: model.nodes) else {
+            open(node, with: app)
+            return
+        }
+        Task { @MainActor in
+            let up = await VpnController.shared.isUp(vpn)
+            let note = up ? nil : model.toast(L.t("vpn.bringingUp", vpn.vpnShown), sticky: true)
+            let r = await VpnController.shared.bringUp(vpn, host: node.host)
+            if let note { model.dismiss(toast: note) }
+            if let e = r.error {
+                model.toast(e, tone: .error)
+                return
+            }
+            open(node, with: app)
+        }
+    }
+
     static func open(_ node: Node, with app: URL) {
         do {
             // One folder per file: two connections of one name don't overwrite each other.
@@ -70,7 +92,7 @@ enum ExternalRdp {
         panel.allowsMultipleSelection = false
         panel.prompt = L.t("tree.openInChoose")
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        open(node, with: url)
+        connect(node, with: url)
     }
 }
 #endif

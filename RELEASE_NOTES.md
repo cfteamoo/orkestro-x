@@ -1,5 +1,20 @@
 # Orkestro X release notes
 
+## 0.67
+
+- **"Connect With" brings the connection's VPN up** when it is down (a notice at the bottom
+  right while it does), then opens the program. The app does not follow the other program: the
+  VPN stays up until you turn it off — or until the last tab of this app that uses it closes.
+- **"Send Ctrl+Alt+Del" in an RDP tab's right-click menu**, after "Reconnect": it goes to that
+  tab, also when another one is in front. "Connection Info" moved below the separator.
+- **"Keep the last N" backups counts every backup.** Those made before a new version and before
+  a restore used to be counted apart (five more), so the list could hold N + 5. The first backup
+  made by this version removes the ones beyond N. A backup that is being restored is not removed.
+- Backups made before a new version and before a restore followed "7" whatever Settings said;
+  they follow the setting now.
+
+Not checked on a Mac: the VPN notice, the tab's menu.
+
 ## 0.66
 
 - The menu item of 0.65 for opening an RDP connection in another program is called

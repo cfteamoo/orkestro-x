@@ -766,6 +766,7 @@ extension L {
         "vault.secretOfAnotherKey": "a saved password is encrypted with another key, so nothing was written. Quit the app and open it again.",
         "vault.writeFailed": "Couldn't write the connections file",
         "vault.wrongMaster": "wrong master password",
+        "vpn.bringingUp": "Connecting VPN “{0}”…",
         "vpn.canceled": "Connection canceled",
         "vpn.didNotConnect": "VPN “{0}” did not connect",
         "vpn.failed": "VPN “{0}”: {1}",

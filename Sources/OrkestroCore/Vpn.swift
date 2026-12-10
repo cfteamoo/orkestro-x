@@ -191,7 +191,10 @@ public actor VpnEngine {
     /// - the VPN failed to come up while it was waiting: it gets that error — several tabs of one
     ///   VPN used to dial it one after another, each for the whole timeout;
     /// - otherwise it dials, and stops at once when its session is cancelled.
-    public func ensure(_ name: String, session: String, host: String, settings: VpnSettings, company: Set<String>) async -> VpnReady {
+    ///
+    /// `own: false` (bringUp): the VPN comes up and is nobody's — no session is noted for it.
+    public func ensure(_ name: String, session: String, host: String, settings: VpnSettings, company: Set<String>,
+                       own: Bool = true) async -> VpnReady {
         let asked = Date()
         pending.insert(session)
         await acquire()
@@ -201,7 +204,7 @@ public actor VpnEngine {
         } else if let f = failed[name], f.at >= asked {
             r = VpnReady(error: f.error, fresh: false)
         } else {
-            r = await ensureNow(name, session: session, host: host, settings: settings, company: company)
+            r = await ensureNow(name, session: session, host: host, settings: settings, company: company, own: own)
         }
         releaseLock()
         pending.remove(session)
@@ -216,22 +219,32 @@ public actor VpnEngine {
         if owned[s.name] != nil { owned[s.name]!.sessions.insert(session) } else { owned[s.name] = Owned(service: s, sessions: [session]) }
     }
 
-    private func ensureNow(_ name: String, session: String, host: String, settings: VpnSettings, company: Set<String>) async -> VpnReady {
+    /// Bring a VPN up for something outside the app's tabs (another RDP program, "Connect
+    /// With"). Nothing is noted for it, so the engine does not take it down by itself — unless
+    /// a tab uses it later: then it is that tab's, and goes down after the last such tab.
+    public func bringUp(_ name: String, host: String, settings: VpnSettings, company: Set<String>) async -> VpnReady {
+        await ensure(name, session: "outside-\(UUID().uuidString)", host: host, settings: settings, company: company, own: false)
+    }
+
+    private func ensureNow(_ name: String, session: String, host: String, settings: VpnSettings, company: Set<String>,
+                           own: Bool) async -> VpnReady {
+        // Progress goes to the tab; a request from outside the tabs has none.
+        func step(_ done: Bool) { if own { onStep?(session, VpnStep(name: name, done: done)) } }
         let list: [VpnService]
         do { list = try await ops.list() } catch { return VpnReady(error: L.t("vpn.failed", name.vpnShown, "\(error)"), fresh: false) }
         guard let svc = list.first(where: { $0.name == name }) else {
             ops.log("vpn \"\(name)\" not found (session \(session.prefix(8)))")
             return VpnReady(error: L.t("vpn.notFound", name.vpnShown), fresh: false)
         }
-        onStep?(session, VpnStep(name: name, done: false))
+        step(false)
         if !(await switchTo(name, list: list, settings: settings, company: company)) {
             return VpnReady(error: L.t("vpn.switchCanceled"), fresh: false)
         }
         let state = await ops.status(svc)
         if state == .connected {
-            ops.log("vpn \"\(name)\" already connected\(owned[name] == nil ? " (taken over)" : ""), session \(session.prefix(8))")
-            own(svc, session)
-            onStep?(session, VpnStep(name: name, done: true))
+            ops.log("vpn \"\(name)\" already connected\(owned[name] == nil && own ? " (taken over)" : ""), session \(session.prefix(8))")
+            if own { self.own(svc, session) }
+            step(true)
             return VpnReady(error: nil, fresh: false)
         }
         // No network: nothing to dial through. Said at once, the VPN is left alone.
@@ -268,8 +281,8 @@ public actor VpnEngine {
         }
         failed[name] = nil
         await waitRoute(name, host: host, before: before)
-        own(svc, session)
-        onStep?(session, VpnStep(name: name, done: true))
+        if own { self.own(svc, session) }
+        step(true)
         return VpnReady(error: nil, fresh: true)
     }
 

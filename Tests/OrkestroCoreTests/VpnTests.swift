@@ -127,6 +127,29 @@ final class VpnEngineTests: XCTestCase {
         XCTAssertEqual(ops.stopped, [])
     }
 
+    /// "Connect With" another program: the VPN comes up and is nobody's. It stays when the app
+    /// quits; a tab that uses it later makes it that tab's, and it goes down after that tab.
+    func testBroughtUpForAnotherProgram() async {
+        let ops = FakeOps(["A": .disconnected])
+        let e = await engine(ops)
+        let r = await e.bringUp("A", host: "h", settings: VpnSettings(), company: ["A"])
+        XCTAssertNil(r.error)
+        XCTAssertEqual(ops.started, ["A"])
+        var owned = await e.ownedNames
+        XCTAssertEqual(owned, [])
+        // Already up: nothing is dialled again.
+        _ = await e.bringUp("A", host: "h", settings: VpnSettings(), company: ["A"])
+        XCTAssertEqual(ops.started, ["A"])
+        await e.quit(settings: VpnSettings())
+        XCTAssertEqual(ops.stopped, [])
+
+        _ = await e.ensure("A", session: "s1", host: "h", settings: VpnSettings(), company: ["A"])
+        owned = await e.ownedNames
+        XCTAssertEqual(owned, ["A"])
+        let stopped = await e.release("s1", settings: VpnSettings())
+        XCTAssertEqual(stopped, ["A"])
+    }
+
     func testTakesOverManualVpnAndStopsOnQuit() async {
         let ops = FakeOps(["A": .connected])
         let e = await engine(ops)

@@ -128,9 +128,6 @@ public final class VaultStore {
     public private(set) var file: VaultFile?
     private var key: Data?
 
-    /// Backups made before a new app version (and before a restore): the last 5 are kept.
-    public static let backupsKept = 5
-
     public init(paths: VaultPaths) { self.paths = paths }
 
     /// The password every file has out of the box (the owner's choice, 0.61): a file is always
@@ -747,9 +744,18 @@ public final class VaultStore {
         return f.date(from: s)
     }
 
+    /// "Keep the last N" of Settings, read from the file as it is when it is not open yet.
+    private var backupKeepSetting: Int {
+        if let f = file { return f.settings.int("backupKeep") }
+        guard let data = try? Data(contentsOf: paths.vault), let f = try? VaultFile.parse(data) else { return 7 }
+        return f.settings.int("backupKeep")
+    }
+
     /// Copy the file into the backup folder. label: auto | manual | restore | before-<version>.
+    /// `keep`: how many backups stay, of every kind together (nil: as Settings say). `sparing`:
+    /// a backup that is not thrown away this time, however old (the one being restored).
     @discardableResult
-    public func backup(label: String, keep: Int = 7) throws -> URL {
+    public func backup(label: String, keep: Int? = nil, sparing: String? = nil) throws -> URL {
         let fm = FileManager.default
         let backupDir = self.backupDir
         gatherBackups()
@@ -757,7 +763,7 @@ public final class VaultStore {
         let safe = label.replacingOccurrences(of: #"[^A-Za-z0-9.\-]"#, with: "_", options: .regularExpression)
         let dest = backupDir.appendingPathComponent("Connections-\(Self.stamp(Date()))-\(safe).orkestro")
         try writeAtomic(try Data(contentsOf: paths.vault), to: dest)
-        try prune(keep: keep)
+        prune(keep: keep ?? backupKeepSetting, sparing: sparing)
         return dest
     }
 
@@ -885,7 +891,7 @@ public final class VaultStore {
                 throw VaultError.backupOtherKey
             }
         }
-        if exists { try backup(label: "restore") }
+        if exists { try backup(label: "restore", sparing: name) }
         guard let k = switchTo else {
             try writeAtomic(data, to: paths.vault)
             return try open()
@@ -903,11 +909,11 @@ public final class VaultStore {
         return try open()
     }
 
-    private func prune(keep: Int) throws {
-        let all = listBackups()
-        let regular = all.filter { $0.kind == .auto || $0.kind == .manual }
-        let special = all.filter { $0.kind == .update || $0.kind == .restore }
-        let drop = Array(regular.dropFirst(max(keep, 1))) + Array(special.dropFirst(Self.backupsKept))
+    /// The newest `keep` backups stay, whatever their kind (the owner's choice, 0.67: "the last
+    /// 7" means seven lines in the list; up to 0.66 those made before a new version and before
+    /// a restore were counted apart, five more).
+    private func prune(keep: Int, sparing: String? = nil) {
+        let drop = listBackups().dropFirst(max(keep, 1)).filter { $0.name != sparing }
         for b in drop { try? FileManager.default.removeItem(at: backupDir.appendingPathComponent(b.name)) }
     }
 }

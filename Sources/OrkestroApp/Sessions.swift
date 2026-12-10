@@ -328,9 +328,12 @@ final class Sessions {
         }
     }
 
-    func sendCtrlAltDel() {
+    func sendCtrlAltDel() { sendCtrlAltDel(tab: AppModel.shared.activeTabId) }
+
+    /// To one tab (its right-click menu), whichever tab is in front.
+    func sendCtrlAltDel(tab id: String) {
         let model = AppModel.shared
-        guard let s = rdp[model.activeTabId], states[model.activeTabId]?.status == .ready else {
+        guard let s = rdp[id], states[id]?.status == .ready else {
             model.toast(L.t("tools.notRdp"))
             return
         }
