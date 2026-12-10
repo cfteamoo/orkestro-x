@@ -211,6 +211,8 @@ final class VaultStoreTests: XCTestCase {
 
         try again.enableMasterPassword("m1")
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.paths.keyFile.path))
+        // Without this Mac's copy of the key the password is asked for.
+        try FileManager.default.removeItem(at: store.paths.rememberedFile)
         let locked = VaultStore(paths: store.paths)
         XCTAssertEqual(try locked.open(), .locked)
         XCTAssertThrowsError(try locked.unlock(password: "bad")) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }

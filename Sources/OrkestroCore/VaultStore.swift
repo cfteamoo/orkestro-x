@@ -6,16 +6,22 @@ public struct VaultPaths: Sendable {
     public var vault: URL
     /// ~/Documents/Orkestro X/Backups
     public var backupDir: URL
-    /// ~/Library/Application Support/Orkestro X/vault.key — the key when no master password is set.
+    /// ~/Library/Application Support/Orkestro X/vault.key — the key of a file without a password
+    /// (up to 0.60, and Orkestro's files). Since 0.61 every file has a password; this one is
+    /// read to open an older file and removed once that file has its password.
     public var keyFile: URL
+    /// ~/Library/Application Support/Orkestro X/master.key — this Mac's copy of the password's
+    /// key ("Remember the password on this Mac"), so that the password is not asked at a start.
+    public var rememberedFile: URL
     /// App version that last opened the vault.
     public var versionFile: URL
 
-    public init(vault: URL, backupDir: URL, keyFile: URL, versionFile: URL) {
+    public init(vault: URL, backupDir: URL, keyFile: URL, versionFile: URL, rememberedFile: URL? = nil) {
         self.vault = vault
         self.backupDir = backupDir
         self.keyFile = keyFile
         self.versionFile = versionFile
+        self.rememberedFile = rememberedFile ?? keyFile.deletingLastPathComponent().appendingPathComponent("master.key")
     }
 
     public init(documents: URL, support: URL) {
@@ -78,8 +84,9 @@ public enum VaultError: Error, Equatable {
 
 public struct BackupInfo: Equatable, Sendable {
     public enum Kind: String, Sendable { case auto, manual, restore, update }
-    /// Can it be opened here: with the key file, with its master password, not at all (made with
-    /// another key), or the file is damaged. As in Orkestro.
+    /// Can it be opened here: as the file itself is (the open password, or a key file), with
+    /// another password that will be asked for, not at all (made with another key), or the file
+    /// is damaged.
     public enum Access: String, Sendable { case key, master, otherKey, damaged }
     public var name: String
     public var time: Date
@@ -122,15 +129,41 @@ public final class VaultStore {
 
     public init(paths: VaultPaths) { self.paths = paths }
 
+    /// The password every file has out of the box (the owner's choice, 0.61): a file is always
+    /// locked by a password, and until its user sets one of their own it is this one, which
+    /// everybody knows. No key lives only on this Mac, so a lost folder loses nothing.
+    public static let defaultPassword = "cloudforest"
+
+    /// What became of this Mac's copy of the password's key when the file was opened.
+    public enum Remembered: Equatable, Sendable {
+        /// "Remember the password on this Mac" is off.
+        case off
+        /// The copy opened the file (or was written just now).
+        case used
+        /// There is no copy here: the password is asked for.
+        case missing
+        /// The copy is of another password: the password is asked for.
+        case didNotFit
+    }
+
     public var status: VaultStatus { key == nil ? .locked : .unlocked }
     public var hasMasterPassword: Bool { file?.kdf != nil }
+    public private(set) var remembered: Remembered = .off
+    /// Why a file of before 0.61 could not be given its password at this start (for the log).
+    public private(set) var passwordError: String?
+    /// The open file is locked by the default password (known only once it is unlocked).
+    public private(set) var usesDefaultPassword = false
+    /// The user has set a password of their own.
+    public var hasOwnPassword: Bool { file?.kdf != nil && !usesDefaultPassword }
     public var exists: Bool { FileManager.default.fileExists(atPath: paths.vault.path) }
 
     public var nodes: [Node] { file?.nodes ?? [] }
     public var settings: Settings { file?.settings ?? Settings() }
 
-    /// Open the vault; a missing file is created (no master password). Without a master password
-    /// it unlocks right away with the key file; with one it stays locked until unlock().
+    /// Open the vault; a missing file is created (with the default password). The file unlocks
+    /// right away with this Mac's copy of the key, or with the default password; a file with the
+    /// user's own password and no copy here stays locked until unlock(). A file of before 0.61 that has no password is opened with
+    /// its key file and given the default password.
     @discardableResult
     public func open() throws -> VaultStatus {
         if !exists {
@@ -140,6 +173,8 @@ public final class VaultStore {
         let data = try Data(contentsOf: paths.vault)
         file = try VaultFile.parse(data)
         key = nil
+        usesDefaultPassword = false
+        remembered = .off
         // Before 0.41 an imported .rdm left RDM's own copy of every password in the file, readable
         // without the key. It is removed here, from the file and from the backups made of it.
         if Rdm.scrubForeign(&file!.nodes) {
@@ -157,15 +192,80 @@ public final class VaultStore {
             } else {
                 throw VaultError.noKey
             }
+            // Should that fail (a backup that can't be rewritten, a full disk), the file is
+            // open all the same, with its key file, and the next start tries again.
+            do {
+                try setPassword(Self.defaultPassword, backupKeep: nil)
+                passwordError = nil
+            } catch {
+                passwordError = (error as? VaultError)?.message ?? "\(error)"
+            }
+        } else {
+            autoUnlock()
         }
         return status
     }
 
-    public func unlock(password: String) throws {
+    /// Unlock without asking: with this Mac's copy of the key ("Remember the password on this
+    /// Mac"), and without a copy that fits, with the default password — that one is no secret,
+    /// so it is tried whatever the setting says.
+    private func autoUnlock() {
+        guard let f = file, let kdf = f.kdf else { return }
+        if f.settings.rememberMaster {
+            if let k = Self.readKey(paths.rememberedFile) {
+                if VaultCrypto.checkKey(f.sentinel, key: k) {
+                    key = k
+                    usesDefaultPassword = (try? VaultCrypto.deriveKey(password: Self.defaultPassword, params: kdf)) == k
+                    remembered = .used
+                    return
+                }
+                remembered = .didNotFit
+            } else {
+                remembered = .missing
+            }
+        }
+        if let k = try? VaultCrypto.deriveKey(password: Self.defaultPassword, params: kdf), VaultCrypto.checkKey(f.sentinel, key: k) {
+            key = k
+            usesDefaultPassword = true
+            syncRemembered()
+        }
+    }
+
+    /// Bring this Mac's copy of the key in line with the setting: written while it is on,
+    /// removed while it is off. Only with an unlocked file.
+    private func syncRemembered() {
+        guard let k = key, let f = file, f.kdf != nil else { return }
+        if f.settings.rememberMaster {
+            if Self.readKey(paths.rememberedFile) != k {
+                try? writeAtomic(Data(k.base64EncodedString().utf8), to: paths.rememberedFile, permissions: 0o600)
+            }
+            remembered = .used
+        } else {
+            try? FileManager.default.removeItem(at: paths.rememberedFile)
+            remembered = .off
+        }
+    }
+
+    /// Settings → Security → "Remember the password on this Mac".
+    public func setRemember(_ on: Bool) throws {
+        try requireUnlocked()
+        file!.settings.rememberMaster = on
+        try write()
+        syncRemembered()
+    }
+
+    /// `remember`: the checkbox of the password window (nil: as the setting says).
+    public func unlock(password: String, remember: Bool? = nil) throws {
         guard let kdf = file?.kdf else { throw VaultError.masterNotOn }
         let k = try VaultCrypto.deriveKey(password: password, params: kdf)
         guard VaultCrypto.checkKey(file!.sentinel, key: k) else { throw VaultError.wrongPassword }
         key = k
+        usesDefaultPassword = password == Self.defaultPassword
+        if let remember, remember != file!.settings.rememberMaster {
+            file!.settings.rememberMaster = remember
+            try? write()
+        }
+        syncRemembered()
     }
 
     public func lock() { if file?.kdf != nil { key = nil } }
@@ -225,19 +325,18 @@ public final class VaultStore {
 
     // MARK: Master password
 
-    // The master password and the backups. A backup always opens with what opens the file itself:
-    // the key file while the master password is off, the current master password while it is on.
-    // So whenever the file gets another key, every backup that the old keys open is re-encrypted
-    // with the new one — first into temporary files that are read back and checked, and only
-    // when all of them are good do they replace the backups. A backup no key here opens (a
-    // damaged file, another Mac's key, a master password of an earlier time) stays as it is.
+    // The password and the backups. A backup always opens with what opens the file itself.
+    // So whenever the file gets another password, every backup that the old keys open is
+    // re-encrypted with the new one — first into temporary files that are read back and
+    // checked, and only when all of them are good do they replace the backups. A backup no key
+    // here opens (a damaged file, another Mac's key, a password of an earlier time) stays as
+    // it is.
 
-    /// Turn the master password on: a key from the password, the file and the backups
-    /// re-encrypted with it, and then the key file and the earlier keys kept beside it removed
-    /// — with a master password nothing on the disk may open the passwords without it. This is
-    /// the one place a key is dropped, and by then nothing needs it any more.
+    /// Give the file a password: a key from it, the file and the backups re-encrypted with it,
+    /// then the key file and the earlier keys kept beside it removed (they open nothing any
+    /// more), and this Mac's copy of the key brought up to date.
     /// `backupKeep`: make a backup right away (keeping that many).
-    public func enableMasterPassword(_ password: String, backupKeep: Int? = nil) throws {
+    private func setPassword(_ password: String, backupKeep: Int?) throws {
         try requireUnlocked()
         let kdf = VaultCrypto.KdfParams.new()
         let newKey = try VaultCrypto.deriveKey(password: password, params: kdf)
@@ -252,43 +351,32 @@ public final class VaultStore {
         try write()
         try? FileManager.default.removeItem(at: paths.keyFile)
         for url in keptKeyFiles() { try? FileManager.default.removeItem(at: url) }
+        usesDefaultPassword = password == Self.defaultPassword
+        syncRemembered()
         if let keep = backupKeep { _ = try? backup(label: "auto", keep: keep) }
     }
 
-    /// Turn the master password off: the password is asked for once more (an open, unlocked app
-    /// is not enough to put the key back on the disk). A new random key in the key file; the
-    /// file and every backup the password opens are re-encrypted with it. `backupKeep`: as above.
+    /// Set a password of the user's own in place of the default one.
+    public func enableMasterPassword(_ password: String, backupKeep: Int? = nil) throws {
+        try setPassword(password, backupKeep: backupKeep)
+    }
+
+    /// Back to the default password: the user's own is asked for once more (an open, unlocked
+    /// app is not enough to make the file openable by everybody).
     public func disableMasterPassword(current: String, backupKeep: Int? = nil) throws {
+        try requireUnlocked()
+        guard hasOwnPassword else { throw VaultError.masterNotOn }
+        guard isMasterPassword(current) else { throw VaultError.wrongPassword }
+        try setPassword(Self.defaultPassword, backupKeep: backupKeep)
+    }
+
+    /// Change the password: the current one is asked for first. The file and every backup the
+    /// current password opens are re-encrypted with the new one.
+    public func changeMasterPassword(current: String, to password: String, backupKeep: Int? = nil) throws {
         try requireUnlocked()
         guard file?.kdf != nil else { throw VaultError.masterNotOn }
         guard isMasterPassword(current) else { throw VaultError.wrongPassword }
-        let newKey = VaultCrypto.newKey()
-        let backups = try prepareBackups(keys: [key!], newKey: newKey, kdf: nil)
-        // The key first: whatever happens next, what is already re-encrypted can be opened.
-        try writeKey(newKey)
-        try commitBackups(backups)
-        try rekey(newKey)
-        file!.kdf = nil
-        file!.settings.masterPassword = false
-        try write()
-        if let keep = backupKeep { _ = try? backup(label: "auto", keep: keep) }
-    }
-
-    /// Change the master password: the current one is asked for first. The file and every
-    /// backup the current password opens are re-encrypted with the new one.
-    public func changeMasterPassword(current: String, to password: String, backupKeep: Int? = nil) throws {
-        try requireUnlocked()
-        guard let old = file?.kdf else { throw VaultError.masterNotOn }
-        let check = try VaultCrypto.deriveKey(password: current, params: old)
-        guard VaultCrypto.checkKey(file!.sentinel, key: check) else { throw VaultError.wrongPassword }
-        let kdf = VaultCrypto.KdfParams.new()
-        let newKey = try VaultCrypto.deriveKey(password: password, params: kdf)
-        let backups = try prepareBackups(keys: [key!], newKey: newKey, kdf: kdf)
-        try commitBackups(backups)
-        try rekey(newKey)
-        file!.kdf = kdf
-        try write()
-        if let keep = backupKeep { _ = try? backup(label: "auto", keep: keep) }
+        try setPassword(password, backupKeep: backupKeep)
     }
 
     /// `f` with every secret re-encrypted from `old` to `new`.
@@ -365,20 +453,18 @@ public final class VaultStore {
 
     // MARK: Files
 
-    /// A new, empty connections file. The key that is there stays the key: the backups made
-    /// with it can still be restored (the file was deleted to start afresh, say). Only without
-    /// a usable key file a new key is made.
+    /// A new, empty connections file, locked by the default password. A key file left from an
+    /// earlier file is not touched: the backups made with it can still be restored.
     private func createNew() throws {
-        let k: Data
-        if let have = readKeyFile() {
-            k = have
-        } else {
-            k = VaultCrypto.newKey()
-            try writeKey(k)
-        }
-        file = VaultFile(kdf: nil, sentinel: try VaultCrypto.makeSentinel(key: k), nodes: [], settings: Settings(), trust: nil)
+        let kdf = VaultCrypto.KdfParams.new()
+        let k = try VaultCrypto.deriveKey(password: Self.defaultPassword, params: kdf)
+        var settings = Settings()
+        settings.masterPassword = true
+        file = VaultFile(kdf: kdf, sentinel: try VaultCrypto.makeSentinel(key: k), nodes: [], settings: settings, trust: nil)
         key = k
+        usesDefaultPassword = true
         try write()
+        syncRemembered()
     }
 
     private func readKeyFile() -> Data? { Self.readKey(paths.keyFile) }
@@ -391,7 +477,8 @@ public final class VaultStore {
 
     // MARK: Keys
 
-    // A key is never overwritten or deleted (but for turning the master password on, see there):
+    // The key files of a file without a password (before 0.61, and Orkestro's own). Such a key
+    // is never overwritten or deleted (but for giving the file a password, see setPassword):
     // backups can only be opened with the key they were made with. Whenever the key file gets
     // another key, the one it held is kept beside it as "vault.key.<date>-<time>".
 
@@ -569,7 +656,15 @@ public final class VaultStore {
     /// an earlier key kept beside it does as well (restoring makes it the key again).
     private func backupAccess(_ url: URL, keyFile: Data?) -> BackupInfo.Access {
         guard let data = try? Data(contentsOf: url), let f = try? VaultFile.parse(data) else { return .damaged }
-        if f.kdf != nil { return .master }
+        // A password: the one that is open now or the default one (it opens without a
+        // question), or another one that will be asked for.
+        if let kdf = f.kdf {
+            if let k = key, VaultCrypto.checkKey(f.sentinel, key: k) { return .key }
+            if let k = try? VaultCrypto.deriveKey(password: Self.defaultPassword, params: kdf), VaultCrypto.checkKey(f.sentinel, key: k) {
+                return .key
+            }
+            return .master
+        }
         if let k = keyFile, VaultCrypto.checkKey(f.sentinel, key: k) { return .key }
         return keptKey(for: f.sentinel) != nil ? .key : .otherKey
     }

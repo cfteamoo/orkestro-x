@@ -74,6 +74,8 @@ public struct Settings: Equatable, Sendable {
         "backupFrequency": "daily",
         "backupKeep": 7,
         "masterPassword": false,
+        // This Mac keeps a copy of the password's key, so the password is not asked at a start.
+        "rememberMaster": true,
         // Settings → Order: rows of the tree can't be dragged (against a slip of the mouse).
         "treeDragLock": false,
         // Orkestro X only — Settings → Notifications. Defaults as things worked before, except
@@ -139,6 +141,10 @@ public struct Settings: Equatable, Sendable {
     public var masterPassword: Bool {
         get { bool("masterPassword") }
         set { set("masterPassword", newValue) }
+    }
+    public var rememberMaster: Bool {
+        get { bool("rememberMaster") }
+        set { set("rememberMaster", newValue) }
     }
     public var toolbar: [String] {
         get { (self["toolbar"]?.arrayValue ?? []).compactMap { $0.stringValue } }

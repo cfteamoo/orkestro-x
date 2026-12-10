@@ -585,8 +585,19 @@ struct SecuritySettings: View {
         let b = SettingsBindings(model: model)
         Form {
             Section(L.t("app.masterPassword")) {
-                if model.store.hasMasterPassword {
+                if model.store.hasOwnPassword {
                     Text(L.t("settings.masterOn"))
+                    // Only with a password of the user's own: the default one is no secret, the
+                    // app opens with it without asking.
+                    Toggle(L.t("settings.rememberMaster"), isOn: Binding(
+                        get: { model.settings.rememberMaster },
+                        set: { on in
+                            do {
+                                try model.store.setRemember(on)
+                                model.settings = model.store.settings
+                            } catch { model.toast(model.message(error), tone: .error) }
+                        }))
+                    Hint(L.t("settings.rememberHint"))
                     HStack {
                         Button(L.t("settings.changePassword")) {
                             changing.toggle()
@@ -606,7 +617,7 @@ struct SecuritySettings: View {
                             .disabled(currentPassword.isEmpty || newPassword.isEmpty)
                     }
                 } else {
-                    Text(L.t("settings.masterOff"))
+                    Text(L.t("settings.masterOff", VaultStore.defaultPassword))
                     SecureField(L.t("settings.password"), text: $newPassword)
                     SecureField(L.t("settings.again"), text: $repeatPassword)
                     if let error { Text(error).foregroundStyle(.red).font(.callout) }

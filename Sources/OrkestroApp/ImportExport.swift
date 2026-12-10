@@ -153,9 +153,10 @@ final class ImportExport {
         }
     }
 
-    /// True without a master password, or when it was typed right.
+    /// The password is asked for again when the user has set their own and this Mac does not
+    /// remember it (the strict setting); true otherwise, or when it was typed right.
     private func confirmMasterPassword() -> Bool {
-        guard model.store.hasMasterPassword else { return true }
+        guard model.store.hasOwnPassword, !model.settings.rememberMaster else { return true }
         let a = NSAlert()
         a.messageText = L.t("rdm.masterTitle")
         a.informativeText = L.t("rdm.masterText")

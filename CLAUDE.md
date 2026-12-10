@@ -39,8 +39,10 @@ The spec is Orkestro's behaviour: `docs/FEATURES.md` lists every feature that 1.
 - Update `RELEASE_NOTES.md` before a release (its first section becomes the release text).
 - Minimum macOS: 26 (releases for everyone; a beta needs the macOS of the Mac that built it).
   Apple Silicon only.
-- Data: `~/Documents/Orkestro X/Connections.orkestro` (Orkestro's format, schema 2) and the key in
-  `~/Library/Application Support/Orkestro X/vault.key`. Orkestro's own files are only read (copy on
+- Data: `~/Documents/Orkestro X/Connections.orkestro` (Orkestro's format, schema 2), always
+  locked by a password: the default one (`VaultStore.defaultPassword`) or the user's own; this Mac's
+  copy of its key is `~/Library/Application Support/Orkestro X/master.key`. `vault.key` is the key of
+  a file of before 0.61 (read once, then removed). Orkestro's own files are only read (copy on
   first launch). Bundle id `com.cfteamoo.orkestro.native` — never change it.
 - RDP uses Orkestro's helper (`native/rdp-helper`, C on FreeRDP 3, the owner's own code) as a
   separate process with the same protocol.

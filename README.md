@@ -60,6 +60,8 @@ the tests at them.
 
 - Connections: `~/Documents/Orkestro X/Connections.orkestro` (JSON; passwords encrypted with
   AES-256-GCM), backups in `~/Documents/Orkestro X/Backups`.
-- The key: `~/Library/Application Support/Orkestro X/vault.key`, or no key file at all when a
-  master password is set (the key is then derived from it and never stored).
+- The file is always locked by a password: the default one out of the box (shown in Settings →
+  Security), or your own. With your own, `~/Library/Application Support/Orkestro X/master.key`
+  is this Mac's copy of the password's key, so the password is not asked at every start
+  ("Remember the password on this Mac"); the password itself is stored nowhere.
 - Log: `~/Library/Logs/Orkestro X/orkestro-x.log`. No passwords are written to it.

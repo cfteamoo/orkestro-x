@@ -197,27 +197,36 @@ struct UnlockView: View {
     @State private var password = ""
     @State private var error: String?
     @State private var busy = false
+    /// "Remember the password on this Mac": starts as the setting is.
+    @State private var remember = true
 
     var body: some View {
         VStack(spacing: 14) {
             AppIconView(size: 72)
             Text(L.t("app.masterPassword")).font(.title2.weight(.semibold))
+            // Why the password is asked although this Mac should remember it.
+            if model.store.remembered == .missing || model.store.remembered == .didNotFit {
+                Text(L.t("app.rememberedMissing")).font(.callout).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).frame(maxWidth: 320)
+            }
             SecureField(L.t("prompt.password"), text: $password)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 260)
                 .onSubmit(unlock)
+            Toggle(L.t("settings.rememberMaster"), isOn: $remember).toggleStyle(.checkbox)
             if let error { Text(error).foregroundStyle(.red).font(.callout) }
             Button(L.t("app.unlock"), action: unlock)
                 .keyboardShortcut(.defaultAction)
                 .disabled(password.isEmpty || busy)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { remember = model.store.settings.rememberMaster }
     }
 
     private func unlock() {
         guard !password.isEmpty else { return }
         busy = true
-        error = model.unlock(password)
+        error = model.unlock(password, remember: remember)
         busy = false
         if error != nil { password = "" }
     }

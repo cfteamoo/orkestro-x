@@ -1,5 +1,28 @@
 # Orkestro X release notes
 
+## 0.61
+
+The connections file always has a password now, and the app no longer asks for it at every start.
+
+- **A password out of the box.** A new file is locked by the default password, `cloudforest`,
+  instead of a key kept only on this Mac (a key that was lost with its folder took the file and
+  every backup with it). The file and the backups open on any Mac. Everybody knows the default
+  password: Settings → Security says so and offers "Set My Password".
+- **A file without a password gets the default one** at the first start of this version, with
+  every backup its keys open; the key file is then removed. Nothing is asked. A backup is made
+  first.
+- **This Mac remembers your own password** (Settings → Security → "Remember the password on this
+  Mac", on by default): a copy of the password's key, not the password. When the copy is gone or
+  is of another password — another Mac, the folder removed — the app asks for the password once,
+  says why, and remembers it again. Off: the password is asked at every start.
+- **"Back to the Default Password"** takes the place of turning the master password off; it asks
+  for the current password, as before.
+- **An export with passwords** asks for the password again only with your own password and
+  "Remember" off.
+
+Not checked on a Mac: the Security section of Settings, the password window (the note and the
+checkbox).
+
 ## 0.60
 
 - **Square tabs, light theme:** the accent line under the active tab is back, as it was in 0.58.

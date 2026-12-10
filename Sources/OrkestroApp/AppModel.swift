@@ -112,7 +112,11 @@ final class AppModel {
     }
 
     func openVault() throws {
+        // The backup before a new version comes first: opening may give a file of before 0.61
+        // its password, which rewrites the file and the backups.
+        if store.exists { _ = try? store.backupIfNewVersion(version) }
         let status = try store.open()
+        if let why = store.passwordError { Log.shared.warn("the file was not given its password: \(why)") }
         settings = store.settings
         applyLanguage()
         if status == .locked {
@@ -122,9 +126,9 @@ final class AppModel {
         }
     }
 
-    func unlock(_ password: String) -> String? {
+    func unlock(_ password: String, remember: Bool? = nil) -> String? {
         do {
-            try store.unlock(password: password)
+            try store.unlock(password: password, remember: remember)
             didUnlock()
             return nil
         } catch {
