@@ -46,20 +46,15 @@ public final class NetHelperProcess: @unchecked Sendable {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = errors
-        errors.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let d = h.availableData
-            if d.isEmpty {
-                h.readabilityHandler = nil
-                return
-            }
-            self?.addLog(String(decoding: d, as: UTF8.self))
-        }
         process.terminationHandler = { [weak self] _ in
             // Should the output never close, the end is reported anyway.
             DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [weak self] in self?.reportEnd() }
         }
         ProcessSignals.ignoreBrokenPipe()
         try process.run()
+        PipeReading.start(errors, size: 16 * 1024, onData: { [weak self] d in
+            self?.addLog(String(decoding: d, as: UTF8.self))
+        })
         let fd = output.fileHandleForReading.fileDescriptor
         // The pipe object is kept by the thread, so the descriptor stays open while it reads.
         let pipe = output

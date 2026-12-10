@@ -78,28 +78,6 @@ public final class RdpHelperProcess: @unchecked Sendable {
         process.standardOutput = output
         process.standardError = errors
 
-        output.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let d = h.availableData
-            guard let self else { return }
-            if d.isEmpty {
-                h.readabilityHandler = nil
-                self.queue.async {
-                    self.eofSeen = true
-                    self.reportExitIfDone()
-                }
-                return
-            }
-            self.queue.async { self.consume(d) }
-        }
-        errors.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let d = h.availableData
-            guard let self else { return }
-            if d.isEmpty {
-                h.readabilityHandler = nil
-                return
-            }
-            self.addLog(String(decoding: d, as: UTF8.self))
-        }
         process.terminationHandler = { [weak self] p in
             guard let self else { return }
             let status = p.terminationStatus
@@ -115,6 +93,20 @@ public final class RdpHelperProcess: @unchecked Sendable {
         }
         ProcessSignals.ignoreBrokenPipe()
         try process.run()
+        // The helper's output and its log are read by threads of their own (PipeReading says why).
+        PipeReading.start(output, onData: { [weak self] d in
+            guard let self else { return }
+            self.queue.async { self.consume(d) }
+        }, onEnd: { [weak self] in
+            guard let self else { return }
+            self.queue.async {
+                self.eofSeen = true
+                self.reportExitIfDone()
+            }
+        })
+        PipeReading.start(errors, size: 16 * 1024, onData: { [weak self] d in
+            self?.addLog(String(decoding: d, as: UTF8.self))
+        })
         // The password is the first message on the helper's input. It is in neither the
         // arguments nor the environment: other programs of the same user can read both (ps).
         send(RdpProtocol.password(l.password))
@@ -192,6 +184,30 @@ public final class RdpHelperProcess: @unchecked Sendable {
     }
 
     public var isRunning: Bool { process.isRunning }
+}
+
+/// Reads a pipe from a helper process to its end, on a thread of its own with plain read().
+/// Not FileHandle.readabilityHandler: that is a dispatch source on the descriptor, and taking
+/// it off when the pipe ends, while the event loop may still hold an event for it, crashed
+/// inside libdispatch on Linux now and then (signal 11 in _dispatch_event_loop_drain, seen in
+/// the tests of 0.62). The network helper's messages have been read this way since 0.52.
+enum PipeReading {
+    /// `onData` for every piece, in order, then `onEnd` once — both on the reading thread.
+    static func start(_ pipe: Pipe, size: Int = 256 * 1024, onData: @escaping (Data) -> Void, onEnd: @escaping () -> Void = {}) {
+        let fd = pipe.fileHandleForReading.fileDescriptor
+        Thread.detachNewThread {
+            var buf = [UInt8](repeating: 0, count: size)
+            while true {
+                let n = buf.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
+                if n < 0 && errno == EINTR { continue }
+                if n <= 0 { break }
+                onData(Data(buf[0..<n]))
+            }
+            // The pipe object is kept by the thread, so the descriptor stays open while it reads.
+            _ = pipe
+            onEnd()
+        }
+    }
 }
 
 /// Writing to a process or socket that has gone away must be an error, not SIGPIPE (which ends

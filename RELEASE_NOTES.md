@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 0.63
+
+Nothing new to see. The app reads what the RDP helper sends (and both helpers' logs) on threads
+of its own, as it has read the SSH and file helper since 0.52. The earlier way crashed the tests
+on Linux once, inside the system's library.
+
+Not checked on a Mac: an RDP session (connecting, the picture, the clipboard, closing the tab).
+
 ## 0.62
 
 - **Saved passwords were lost after the file's password was changed** (set, changed, or put back
