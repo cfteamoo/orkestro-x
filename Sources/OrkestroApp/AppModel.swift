@@ -155,6 +155,12 @@ final class AppModel {
         settings = store.settings
     }
 
+    /// What the helpers' sandboxes hide: the folders of connections, backups and keys, with
+    /// the backup folder chosen in Settings.
+    var hiddenFolders: [String] {
+        VaultPaths.privateFolders() + (store.chosenBackupDir.map { [$0.path] } ?? [])
+    }
+
     func copyFromOrkestro() {
         do {
             try store.copyFromOrkestro(.orkestro())

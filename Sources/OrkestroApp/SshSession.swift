@@ -61,7 +61,7 @@ final class SshSession: NSObject, TerminalViewDelegate {
         let sh = RemoteShell()
         shell = sh
         let start = NetStart(kind: .ssh, host: host, port: port, user: creds.user, password: creds.password,
-                             timeout: timeout, cols: cols, rows: rows, hidden: VaultPaths.privateFolders())
+                             timeout: timeout, cols: cols, rows: rows, hidden: AppModel.shared.hiddenFolders)
         do {
             try await sh.connect(executable: Self.helperURL, start: start) { key in
                 // The check is on and the server's key could not be read: there is nothing to

@@ -640,6 +640,17 @@ struct SecuritySettings: View {
                 Picker(L.t("backup.keep"), selection: b.int("backupKeep")) {
                     ForEach([3, 7, 14, 30], id: \.self) { Text(L.t("backup.keepN", $0)).tag($0) }
                 }
+                LabeledContent(L.t("backup.folder")) {
+                    Text((model.store.chosenBackupDir ?? model.store.paths.backupDir).path)
+                        .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                }
+                if model.store.chosenBackupDirMissing {
+                    Text(L.t("backup.folderMissing")).font(.callout).foregroundStyle(.orange)
+                }
+                HStack {
+                    Button(L.t("backup.change")) { chooseFolder() }
+                    Button(L.t("settings.showInFinder")) { NSWorkspace.shared.open(model.store.backupDir) }
+                }
                 HStack {
                     Button(L.t("backup.now")) {
                         do {
@@ -648,7 +659,6 @@ struct SecuritySettings: View {
                         } catch { model.toast(model.message(error), tone: .error) }
                         reload()
                     }
-                    Button(L.t("backup.folder")) { NSWorkspace.shared.open(model.store.paths.backupDir) }
                 }
                 Hint(L.t("backup.hint"))
             }
@@ -673,7 +683,27 @@ struct SecuritySettings: View {
         .onAppear(perform: reload)
     }
 
-    private func reload() { backups = model.store.listBackups(checkAccess: true) }
+    /// The chosen folder may be back (a disk plugged in): the backups made meanwhile move into it.
+    private func reload() {
+        model.store.gatherBackups()
+        backups = model.store.listBackups(checkAccess: true)
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = model.store.backupDir
+        panel.prompt = L.t("backup.choose")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try model.store.setBackupFolder(url)
+            model.settings = model.store.settings
+        } catch { model.toast(model.message(error), tone: .error) }
+        reload()
+    }
 
     /// "Automatic", and for a backup that needs a word about opening it: "Automatic · another
     /// encryption key — cannot be opened on this Mac" (as in Orkestro).

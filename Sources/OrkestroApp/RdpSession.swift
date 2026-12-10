@@ -89,7 +89,7 @@ final class RdpSession {
             try? FileManager.default.createDirectory(at: box, withIntermediateDirectories: true)
             try h.start(.init(executable: Self.helperURL, host: n.host, port: n.port, user: user, domain: domain,
                               password: creds.password, width: g.width, height: g.height, options: options,
-                              writable: box.path, hidden: VaultPaths.privateFolders()))
+                              writable: box.path, hidden: AppModel.shared.hiddenFolders))
         } catch {
             helper = nil
             throw ConnectError(message: L.t("main.helperStartFailed", error.localizedDescription))

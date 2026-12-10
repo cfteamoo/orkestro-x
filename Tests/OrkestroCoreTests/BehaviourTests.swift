@@ -544,6 +544,123 @@ final class LiveBehaviourTests: XCTestCase {
     }
 }
 
+/// Settings → Security → Backups → Folder.
+final class BackupFolderTests: XCTestCase {
+    func paths(_ dir: URL) -> VaultPaths {
+        VaultPaths(documents: dir.appendingPathComponent("d"), support: dir.appendingPathComponent("s"))
+    }
+
+    func names(_ dir: URL) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+    }
+
+    func storeWithServer(_ p: VaultPaths) throws -> VaultStore {
+        let store = VaultStore(paths: p)
+        try store.open()
+        var n = Node(kind: .ssh, name: "server", parentId: nil, order: 0)
+        n.password = try store.encrypt("pw 1")
+        try store.save(nodes: [n])
+        return store
+    }
+
+    /// Choosing a folder moves the backups into it; new ones go there; other files in either
+    /// folder are left alone, also when old backups are thrown away.
+    func testChosenFolder() throws {
+        let dir = tempDir()
+        let p = paths(dir)
+        let store = try storeWithServer(p)
+        let first = try store.backup(label: "manual").lastPathComponent
+        XCTAssertNil(store.chosenBackupDir)
+        XCTAssertEqual(store.backupDir.path, p.backupDir.path)
+        try Data("mine".utf8).write(to: p.backupDir.appendingPathComponent("notes.txt"))
+
+        let chosen = dir.appendingPathComponent("archive")
+        // A folder that is not there cannot be chosen.
+        XCTAssertThrowsError(try store.setBackupFolder(chosen))
+        XCTAssertNil(store.chosenBackupDir)
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+        try Data("other".utf8).write(to: chosen.appendingPathComponent("contract.pdf"))
+        try store.setBackupFolder(chosen)
+        XCTAssertEqual(store.chosenBackupDir?.path, chosen.path)
+        XCTAssertFalse(store.chosenBackupDirMissing)
+        XCTAssertEqual(names(p.backupDir), ["notes.txt"])
+        XCTAssertEqual(names(chosen), [first, "contract.pdf"].sorted())
+        XCTAssertEqual(store.listBackups().map(\.name), [first])
+
+        // New backups go there; keeping one of them leaves the other files alone.
+        let second = try store.backup(label: "auto", keep: 1).lastPathComponent
+        XCTAssertEqual(names(chosen), [second, "contract.pdf"].sorted())
+        XCTAssertEqual(names(p.backupDir), ["notes.txt"])
+
+        // A new start reads the folder from the file, also before the file is opened.
+        let again = VaultStore(paths: p)
+        XCTAssertNil(try again.backupIfNewVersion("0.1"))
+        let third = try XCTUnwrap(try again.backupIfNewVersion("0.2")).lastPathComponent
+        XCTAssertTrue(names(chosen).contains(third))
+        XCTAssertEqual(names(p.backupDir), ["notes.txt"])
+        try again.open()
+        XCTAssertEqual(again.listBackups().count, 2)
+
+        // Back to the standard folder: the backups come back.
+        try again.setBackupFolder(p.backupDir)
+        XCTAssertNil(again.chosenBackupDir)
+        XCTAssertEqual(names(chosen), ["contract.pdf"])
+        XCTAssertEqual(again.listBackups().count, 2)
+    }
+
+    /// The chosen folder is not there (a disk that is not plugged in): backups go to the
+    /// standard folder, and move into the chosen one when it is back.
+    func testChosenFolderGoneAndBack() throws {
+        let dir = tempDir()
+        let p = paths(dir)
+        let store = try storeWithServer(p)
+        let chosen = dir.appendingPathComponent("disk")
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+        try store.setBackupFolder(chosen)
+        let first = try store.backup(label: "manual").lastPathComponent
+
+        let away = dir.appendingPathComponent("unplugged")
+        try FileManager.default.moveItem(at: chosen, to: away)
+        XCTAssertTrue(store.chosenBackupDirMissing)
+        XCTAssertEqual(store.backupDir.path, p.backupDir.path)
+        let second = try store.backup(label: "auto").lastPathComponent
+        XCTAssertEqual(names(p.backupDir), [second])
+        XCTAssertEqual(store.listBackups().map(\.name), [second])
+        // The password changes meanwhile: the backup that is here follows it.
+        try store.enableMasterPassword("master pass 1")
+        XCTAssertEqual(store.listBackups(checkAccess: true).map(\.access), [.key])
+
+        try FileManager.default.moveItem(at: away, to: chosen)
+        XCTAssertFalse(store.chosenBackupDirMissing)
+        XCTAssertEqual(store.gatherBackups(), 1)
+        XCTAssertEqual(names(p.backupDir), [])
+        XCTAssertEqual(names(chosen), [first, second].sorted())
+        // The one that was away still has the password of its time (the default one here).
+        XCTAssertEqual(store.listBackups(checkAccess: true).first { $0.name == first }?.access, .key)
+    }
+
+    /// A change of the password reaches the backups in the chosen folder; restoring a backup
+    /// made before the folder was chosen does not put the folder back.
+    func testPasswordAndRestoreWithAChosenFolder() throws {
+        let dir = tempDir()
+        let p = paths(dir)
+        let store = try storeWithServer(p)
+        let early = try store.backup(label: "manual").lastPathComponent
+        let chosen = dir.appendingPathComponent("archive")
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+        try store.setBackupFolder(chosen)
+        try store.enableMasterPassword("master pass 1")
+        try FileManager.default.removeItem(at: p.rememberedFile)
+        XCTAssertEqual(try store.restoreBackup(early), .locked)
+        XCTAssertThrowsError(try store.unlock(password: VaultStore.defaultPassword))
+        try store.unlock(password: "master pass 1")
+        XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw 1")
+        XCTAssertEqual(store.chosenBackupDir?.path, chosen.path)
+        XCTAssertEqual(try VaultFile.parse(Data(contentsOf: p.vault)).settings.string("backupFolder"), chosen.path)
+        XCTAssertEqual(names(p.backupDir), [])
+    }
+}
+
 /// A file of before 0.61 has no password: its key is in the key file. Opening it gives it the
 /// default password, with every backup its keys open; the key files then go.
 final class OldKeyFileTests: XCTestCase {

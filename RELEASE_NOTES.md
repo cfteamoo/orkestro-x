@@ -1,5 +1,17 @@
 # Orkestro X release notes
 
+## 0.64
+
+- **The backup folder can be chosen**: Settings → Security → Backups → Folder → "Change…". The
+  backups there are so far move into the chosen folder. Only the app's own backup files are
+  moved or, when old ones are thrown away, deleted: anything else in the folder is left alone.
+- **When the chosen folder is not there** (a disk that is not plugged in, a network folder),
+  backups go to the standard folder, so that none is missed, and Settings says so. Once the
+  folder is back they are moved into it.
+- The helpers' sandboxes hide the chosen folder as they hide the standard one.
+
+Not checked on a Mac: the folder row and the system's folder window in Settings.
+
 ## 0.63
 
 Nothing new to see. The app reads what the RDP helper sends (and both helpers' logs) on threads

@@ -73,6 +73,8 @@ public struct Settings: Equatable, Sendable {
         "backupEnabled": true,
         "backupFrequency": "daily",
         "backupKeep": 7,
+        // The backup folder chosen in Settings (a full path); empty: the standard one.
+        "backupFolder": "",
         "masterPassword": false,
         // This Mac keeps a copy of the password's key, so the password is not asked at a start.
         "rememberMaster": true,

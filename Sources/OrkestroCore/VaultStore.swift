@@ -4,7 +4,8 @@ import Foundation
 public struct VaultPaths: Sendable {
     /// ~/Documents/Orkestro X/Connections.orkestro
     public var vault: URL
-    /// ~/Documents/Orkestro X/Backups
+    /// ~/Documents/Orkestro X/Backups — the standard backup folder (Settings can choose another:
+    /// VaultStore.backupDir is where backups really go).
     public var backupDir: URL
     /// ~/Library/Application Support/Orkestro X/vault.key — the key of a file without a password
     /// (up to 0.60, and Orkestro's files). Since 0.61 every file has a password; this one is
@@ -340,6 +341,96 @@ public final class VaultStore {
         try write()
     }
 
+    // MARK: Backup folder
+
+    // Settings → Security → Backups → Folder. Backups live in one folder: the chosen one, or
+    // the standard one beside the connections file. While the chosen folder is not there (a
+    // disk that is not plugged in, a network folder), backups go to the standard folder, so
+    // that none is missed; once it is back, they are moved into it.
+
+    private var backupFolderSetting: String {
+        if let f = file { return f.settings.string("backupFolder") }
+        // Before open() (the backup before a new version): read from the file as it is.
+        guard let data = try? Data(contentsOf: paths.vault), let f = try? VaultFile.parse(data) else { return "" }
+        return f.settings.string("backupFolder")
+    }
+
+    /// The folder chosen in Settings; nil: the standard one.
+    public var chosenBackupDir: URL? {
+        let s = backupFolderSetting
+        return s.hasPrefix("/") ? URL(fileURLWithPath: s, isDirectory: true) : nil
+    }
+
+    static func usable(_ dir: URL) -> Bool {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir) && isDir.boolValue
+            && FileManager.default.isWritableFile(atPath: dir.path)
+    }
+
+    /// A folder is chosen and cannot be used right now.
+    public var chosenBackupDirMissing: Bool { chosenBackupDir.map { !Self.usable($0) } ?? false }
+
+    /// Where backups are written and listed now.
+    public var backupDir: URL {
+        if let c = chosenBackupDir, Self.usable(c) { return c }
+        return paths.backupDir
+    }
+
+    /// Choose the backup folder (nil, or the standard folder itself: back to the standard one).
+    /// The backups there are so far are moved into it.
+    public func setBackupFolder(_ url: URL?) throws {
+        guard file != nil else { throw VaultError.notOpen }
+        let before = backupDir
+        var value = ""
+        if let url, url.standardizedFileURL.path != paths.backupDir.standardizedFileURL.path {
+            guard Self.usable(url) else { throw VaultError.io(L.t("backup.folderNotWritable")) }
+            value = url.standardizedFileURL.path
+        }
+        file!.settings.set("backupFolder", value)
+        try write()
+        gatherBackups(from: before)
+    }
+
+    /// Move the backups lying in the standard folder (and in `from`) into the backup folder of
+    /// now. Only files named as our backups are touched; one whose name is already there
+    /// stays where it is. Returns how many were moved.
+    @discardableResult
+    public func gatherBackups(from: URL? = nil) -> Int {
+        let fm = FileManager.default
+        let to = backupDir
+        var moved = 0
+        for src in [paths.backupDir] + (from.map { [$0] } ?? []) where src.standardizedFileURL.path != to.standardizedFileURL.path {
+            guard let names = try? fm.contentsOfDirectory(atPath: src.path) else { continue }
+            for name in names where Self.isBackupName(name) {
+                let a = src.appendingPathComponent(name), b = to.appendingPathComponent(name)
+                if fm.fileExists(atPath: b.path) { continue }
+                try? fm.createDirectory(at: to, withIntermediateDirectories: true)
+                do {
+                    try fm.moveItem(at: a, to: b)
+                    moved += 1
+                } catch {
+                    // Another disk, and the move did not copy by itself: copy, then remove.
+                    if (try? fm.copyItem(at: a, to: b)) != nil {
+                        try? fm.removeItem(at: a)
+                        moved += 1
+                    }
+                }
+            }
+        }
+        return moved
+    }
+
+    static func isBackupName(_ name: String) -> Bool {
+        backupPattern.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil
+    }
+
+    /// The folders whose backups follow a change of the password: the one in use, and the
+    /// standard one when it is another.
+    private var backupDirs: [URL] {
+        let now = backupDir
+        return now.standardizedFileURL.path == paths.backupDir.standardizedFileURL.path ? [now] : [now, paths.backupDir]
+    }
+
     // MARK: Master password
 
     // The password and the backups. A backup always opens with what opens the file itself.
@@ -447,8 +538,8 @@ public final class VaultStore {
     private func prepareBackups(keys: [Data], newKey: Data, kdf: VaultCrypto.KdfParams?) throws -> [(URL, URL)] {
         var done: [(URL, URL)] = []
         do {
-            for b in listBackups() {
-                let url = paths.backupDir.appendingPathComponent(b.name)
+            for dir in backupDirs { for b in listBackups(in: dir) {
+                let url = dir.appendingPathComponent(b.name)
                 // Damaged, made with a key that is not here, or holding a password its own key
                 // does not open: left as it is.
                 guard let data = try? Data(contentsOf: url), let f = try? VaultFile.parse(data),
@@ -458,13 +549,13 @@ public final class VaultStore {
                 var next = try Self.rekeyed(f, from: old, to: newKey)
                 next.kdf = kdf
                 next.settings.masterPassword = kdf != nil
-                let tmp = paths.backupDir.appendingPathComponent(b.name + ".rekey.tmp")
+                let tmp = dir.appendingPathComponent(b.name + ".rekey.tmp")
                 try writeAtomic(next.serialized(), to: tmp)
                 done.append((tmp, url))
                 guard let back = try? VaultFile.parse(Data(contentsOf: tmp)), Self.opensEverything(back, key: newKey) else {
                     throw VaultError.io(L.t("vault.backupRekeyFailed"))
                 }
-            }
+            } }
             return done
         } catch {
             for (tmp, _) in done { try? FileManager.default.removeItem(at: tmp) }
@@ -660,9 +751,11 @@ public final class VaultStore {
     @discardableResult
     public func backup(label: String, keep: Int = 7) throws -> URL {
         let fm = FileManager.default
-        try fm.createDirectory(at: paths.backupDir, withIntermediateDirectories: true)
+        let backupDir = self.backupDir
+        gatherBackups()
+        try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
         let safe = label.replacingOccurrences(of: #"[^A-Za-z0-9.\-]"#, with: "_", options: .regularExpression)
-        let dest = paths.backupDir.appendingPathComponent("Connections-\(Self.stamp(Date()))-\(safe).orkestro")
+        let dest = backupDir.appendingPathComponent("Connections-\(Self.stamp(Date()))-\(safe).orkestro")
         try writeAtomic(try Data(contentsOf: paths.vault), to: dest)
         try prune(keep: keep)
         return dest
@@ -672,9 +765,9 @@ public final class VaultStore {
     /// written stays as it is.
     func scrubBackups() {
         let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(atPath: paths.backupDir.path) else { return }
+        guard let names = try? fm.contentsOfDirectory(atPath: backupDir.path) else { return }
         for name in names where name.hasSuffix(".orkestro") {
-            let url = paths.backupDir.appendingPathComponent(name)
+            let url = backupDir.appendingPathComponent(name)
             guard let data = try? Data(contentsOf: url), let clean = Rdm.scrubFile(data) else { continue }
             try? writeAtomic(clean, to: url)
         }
@@ -701,9 +794,10 @@ public final class VaultStore {
 
     /// Backups, newest first. With `checkAccess` each file is read to see whether it can be
     /// opened here (for the list in Settings).
-    public func listBackups(checkAccess: Bool = false) -> [BackupInfo] {
+    public func listBackups(checkAccess: Bool = false, in folder: URL? = nil) -> [BackupInfo] {
         let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(atPath: paths.backupDir.path) else { return [] }
+        let backupDir = folder ?? self.backupDir
+        guard let names = try? fm.contentsOfDirectory(atPath: backupDir.path) else { return [] }
         var out: [BackupInfo] = []
         for name in names {
             let range = NSRange(name.startIndex..., in: name)
@@ -712,7 +806,7 @@ public final class VaultStore {
                 let time = Self.stampDate(String(name[r1]))
             else { continue }
             let label = String(name[r2])
-            let size = (try? fm.attributesOfItem(atPath: paths.backupDir.appendingPathComponent(name).path)[.size] as? NSNumber)?
+            let size = (try? fm.attributesOfItem(atPath: backupDir.appendingPathComponent(name).path)[.size] as? NSNumber)?
                 .int64Value ?? 0
             var kind = BackupInfo.Kind.manual
             var version: String?
@@ -728,7 +822,7 @@ public final class VaultStore {
         if checkAccess {
             let k = readKeyFile()
             for i in out.indices {
-                out[i].access = backupAccess(paths.backupDir.appendingPathComponent(out[i].name), keyFile: k)
+                out[i].access = backupAccess(backupDir.appendingPathComponent(out[i].name), keyFile: k)
             }
         }
         return out.sorted { $0.time > $1.time }
@@ -768,9 +862,17 @@ public final class VaultStore {
         guard Self.backupPattern.firstMatch(in: name, range: range) != nil, !name.contains("/") else {
             throw VaultError.invalidBackup
         }
-        let src = paths.backupDir.appendingPathComponent(name)
+        let src = backupDir.appendingPathComponent(name)
         let data = try Data(contentsOf: src)
         let parsed = try VaultFile.parse(data)
+        // The backup folder is where it is now, not where it was when the backup was made.
+        let folder = backupFolderSetting
+        defer {
+            if file != nil, file!.settings.string("backupFolder") != folder {
+                file!.settings.set("backupFolder", folder)
+                try? write()
+            }
+        }
         // The key the backup was made with: the one in the key file, or an earlier one kept
         // beside it — that one becomes the key again (and today's key is kept in its turn).
         var switchTo: Data?
@@ -806,7 +908,7 @@ public final class VaultStore {
         let regular = all.filter { $0.kind == .auto || $0.kind == .manual }
         let special = all.filter { $0.kind == .update || $0.kind == .restore }
         let drop = Array(regular.dropFirst(max(keep, 1))) + Array(special.dropFirst(Self.backupsKept))
-        for b in drop { try? FileManager.default.removeItem(at: paths.backupDir.appendingPathComponent(b.name)) }
+        for b in drop { try? FileManager.default.removeItem(at: backupDir.appendingPathComponent(b.name)) }
     }
 }
 
