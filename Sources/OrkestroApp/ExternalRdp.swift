@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import OrkestroCore
 import UniformTypeIdentifiers
@@ -72,3 +73,4 @@ enum ExternalRdp {
         open(node, with: url)
     }
 }
+#endif
