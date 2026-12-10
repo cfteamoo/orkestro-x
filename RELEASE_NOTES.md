@@ -1,5 +1,17 @@
 # Orkestro X release notes
 
+## 0.62
+
+- **Saved passwords were lost after the file's password was changed** (set, changed, or put back
+  to the default one) without restarting the app: the next save wrote the connections as they
+  were read before the change, and nothing opened their passwords any more. The connections are
+  now read again right after the change. The mistake is older than 0.61. Passwords lost this
+  way come back by restoring a backup made before the change (Settings → Security).
+- **The file is never written with a password its key does not open**: the save is refused and
+  says so, and the file stays as it was.
+- **A backup made of a file spoilt that way** no longer stops a change of the password ("The
+  operation couldn't be completed. CryptoKitError 3"): it is left as it is and shown as damaged.
+
 ## 0.61
 
 The connections file always has a password now, and the app no longer asks for it at every start.

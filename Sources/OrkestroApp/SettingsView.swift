@@ -700,7 +700,7 @@ struct SecuritySettings: View {
         }
         do {
             try model.store.enableMasterPassword(newPassword, backupKeep: backupKeepNow)
-            model.settings = model.store.settings
+            model.passwordChanged()
             newPassword = ""
             repeatPassword = ""
             error = nil
@@ -717,7 +717,7 @@ struct SecuritySettings: View {
         }
         do {
             try model.store.changeMasterPassword(current: currentPassword, to: newPassword, backupKeep: backupKeepNow)
-            model.settings = model.store.settings
+            model.passwordChanged()
             currentPassword = ""
             newPassword = ""
             repeatPassword = ""
@@ -742,7 +742,7 @@ struct SecuritySettings: View {
         guard a.runModal() == .alertFirstButtonReturn else { return }
         do {
             try model.store.disableMasterPassword(current: field.stringValue, backupKeep: backupKeepNow)
-            model.settings = model.store.settings
+            model.passwordChanged()
             changing = false
             newPassword = ""
             repeatPassword = ""

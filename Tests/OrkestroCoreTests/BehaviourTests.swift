@@ -284,6 +284,57 @@ final class MasterPasswordTests: XCTestCase {
         XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "pw 1")
     }
 
+    /// What the app did up to 0.61: it kept the connections read before the password changed
+    /// and saved them afterwards. Their passwords are of the earlier key: nothing is written.
+    func testSaveRefusesPasswordsOfAnEarlierKey() throws {
+        let p = paths(tempDir())
+        let store = try storeWithServer(p, password: "pw 1")
+        let stale = store.nodes
+        try store.enableMasterPassword("master pass 1")
+        let fileBefore = try Data(contentsOf: p.vault)
+        XCTAssertThrowsError(try store.save(nodes: stale)) { XCTAssertEqual($0 as? VaultError, .secretOfAnotherKey) }
+        XCTAssertEqual(try Data(contentsOf: p.vault), fileBefore)
+        XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw 1")
+        // The connections read after the change save as ever, with a new password too.
+        var nodes = store.nodes
+        nodes[0].name = "renamed"
+        var more = Node(kind: .ssh, name: "second", parentId: nil, order: 1)
+        more.password = try store.encrypt("pw 2")
+        nodes.append(more)
+        try store.save(nodes: nodes)
+        try store.disableMasterPassword(current: "master pass 1")
+        try store.save(nodes: store.nodes)
+        try store.enableMasterPassword("master pass 2")
+        XCTAssertEqual(try store.nodes.map { try store.decrypt($0.password!) }, ["pw 1", "pw 2"])
+    }
+
+    /// A file spoilt that way before 0.62, and a backup made of it: the file still saves and
+    /// still changes its password (the dead password stays dead, the others live), the backup
+    /// is left alone and is shown as damaged.
+    func testAFileWithADeadPassword() throws {
+        let p = paths(tempDir())
+        let store = try storeWithServer(p, password: "good")
+        var f = try VaultFile.parse(Data(contentsOf: p.vault))
+        var dead = Node(kind: .ssh, name: "dead", parentId: nil, order: 1)
+        dead.password = try VaultCrypto.encrypt("lost", key: VaultCrypto.newKey())
+        f.nodes.append(dead)
+        try writeAtomic(f.serialized(), to: p.vault)
+        _ = store
+
+        let again = VaultStore(paths: p)
+        XCTAssertEqual(try again.open(), .unlocked)
+        let spoilt = try again.backup(label: "manual").lastPathComponent
+        let spoiltData = try Data(contentsOf: p.backupDir.appendingPathComponent(spoilt))
+        XCTAssertEqual(access(again, spoilt), .damaged)
+        try again.save(nodes: again.nodes)
+        try again.enableMasterPassword("master pass 1")
+        XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "good")
+        XCTAssertThrowsError(try again.decrypt(again.nodes[1].password!))
+        XCTAssertEqual(try Data(contentsOf: p.backupDir.appendingPathComponent(spoilt)), spoiltData)
+        try again.disableMasterPassword(current: "master pass 1")
+        XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "good")
+    }
+
     /// Another Mac's file or backup with the default password opens here without a question.
     func testAnotherMacsDefaultPassword() throws {
         let p = paths(tempDir())

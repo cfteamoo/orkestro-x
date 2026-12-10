@@ -147,6 +147,14 @@ final class AppModel {
         if settings.bool("checkUpdates") { Updates.shared.check(silent: true) }
     }
 
+    /// After the file got another password: its saved passwords are encrypted with another key
+    /// now, so the connections are read again. (Without this the next save wrote the ones read
+    /// before into the file, and no key opened their passwords any more — up to 0.61.)
+    func passwordChanged() {
+        nodes = store.nodes
+        settings = store.settings
+    }
+
     func copyFromOrkestro() {
         do {
             try store.copyFromOrkestro(.orkestro())

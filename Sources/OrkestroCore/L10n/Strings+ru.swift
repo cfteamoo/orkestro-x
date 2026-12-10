@@ -755,6 +755,7 @@ extension L {
         "vault.noSchema": "нет версии схемы",
         "vault.notOpen": "хранилище не открыто",
         "vault.notOrkestro": "это не файл Orkestro X",
+        "vault.secretOfAnotherKey": "сохранённый пароль зашифрован другим ключом, поэтому ничего не записано. Закройте программу и откройте снова.",
         "vault.writeFailed": "Не удалось записать файл подключений",
         "vault.wrongMaster": "неверный мастер-пароль",
         "vpn.canceled": "Подключение отменено",

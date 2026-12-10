@@ -66,6 +66,8 @@ public enum VaultError: Error, Equatable {
     case invalidBackup
     /// A backup made with another key (another Mac, or before the master password was turned on).
     case backupOtherKey
+    /// Asked to save a password that the file's key does not open (see VaultStore.save).
+    case secretOfAnotherKey
     case io(String)
 
     public var message: String {
@@ -77,6 +79,7 @@ public enum VaultError: Error, Equatable {
         case .masterNotOn: return L.t("vault.masterNotOn")
         case .invalidBackup: return L.t("vault.damagedObject")
         case .backupOtherKey: return L.t("vault.backupOtherKey")
+        case .secretOfAnotherKey: return L.t("vault.secretOfAnotherKey")
         case .io(let s): return s
         }
     }
@@ -284,8 +287,22 @@ public final class VaultStore {
         guard key != nil else { throw VaultError.locked }
     }
 
+    /// The saved passwords of `nodes`.
+    private static func secrets(_ nodes: [Node]) -> [Secret] {
+        nodes.flatMap { n in [n.password, Secret(json: n.raw["passphrase"])].compactMap { $0 } }
+    }
+
+    /// Every password that is new or changed must open with the file's key; otherwise nothing
+    /// is written. (Up to 0.61 the app kept the connections it had read before a change of the
+    /// password, and its next save put their passwords — of the earlier key — into the file,
+    /// where nothing opens them any more.) A password that is in the file already is not
+    /// looked at: a file that has a dead one must still be saved.
     public func save(nodes: [Node], settings: Settings? = nil) throws {
         try requireUnlocked()
+        let have = Self.secrets(file!.nodes)
+        for s in Self.secrets(nodes) where !have.contains(s) {
+            guard (try? VaultCrypto.decrypt(s, key: key!)) != nil else { throw VaultError.secretOfAnotherKey }
+        }
         file!.nodes = nodes
         if let settings { file!.settings = settings }
         try write()
@@ -379,9 +396,18 @@ public final class VaultStore {
         try setPassword(password, backupKeep: backupKeep)
     }
 
-    /// `f` with every secret re-encrypted from `old` to `new`.
-    private static func rekeyed(_ f: VaultFile, from old: Data, to new: Data) throws -> VaultFile {
-        func re(_ s: Secret) throws -> Secret { try VaultCrypto.encrypt(VaultCrypto.decrypt(s, key: old), key: new) }
+    /// `f` with every secret re-encrypted from `old` to `new`. `keepDead`: a secret that `old`
+    /// does not open stays as it is (it was dead before and is dead after) instead of stopping
+    /// the whole change — for the file itself, which must not be left without a way to change
+    /// its password because of one such secret.
+    private static func rekeyed(_ f: VaultFile, from old: Data, to new: Data, keepDead: Bool = false) throws -> VaultFile {
+        func re(_ s: Secret) throws -> Secret {
+            guard let plain = try? VaultCrypto.decrypt(s, key: old) else {
+                if keepDead { return s }
+                throw VaultError.io(L.t("vault.backupRekeyFailed"))
+            }
+            return try VaultCrypto.encrypt(plain, key: new)
+        }
         var f = f
         f.nodes = try f.nodes.map { n in
             var n = n
@@ -395,7 +421,7 @@ public final class VaultStore {
     }
 
     private func rekey(_ newKey: Data) throws {
-        file = try Self.rekeyed(file!, from: key!, to: newKey)
+        file = try Self.rekeyed(file!, from: key!, to: newKey, keepDead: true)
         key = newKey
     }
 
@@ -423,9 +449,11 @@ public final class VaultStore {
         do {
             for b in listBackups() {
                 let url = paths.backupDir.appendingPathComponent(b.name)
-                // Damaged, or made with a key that is not here: left as it is.
+                // Damaged, made with a key that is not here, or holding a password its own key
+                // does not open: left as it is.
                 guard let data = try? Data(contentsOf: url), let f = try? VaultFile.parse(data),
-                    let old = keys.first(where: { VaultCrypto.checkKey(f.sentinel, key: $0) })
+                    let old = keys.first(where: { VaultCrypto.checkKey(f.sentinel, key: $0) }),
+                    Self.opensEverything(f, key: old)
                 else { continue }
                 var next = try Self.rekeyed(f, from: old, to: newKey)
                 next.kdf = kdf
@@ -658,10 +686,12 @@ public final class VaultStore {
         guard let data = try? Data(contentsOf: url), let f = try? VaultFile.parse(data) else { return .damaged }
         // A password: the one that is open now or the default one (it opens without a
         // question), or another one that will be asked for.
+        // A backup whose own key does not open every password in it is damaged (it was made of
+        // a file spoilt as save() describes).
         if let kdf = f.kdf {
-            if let k = key, VaultCrypto.checkKey(f.sentinel, key: k) { return .key }
+            if let k = key, VaultCrypto.checkKey(f.sentinel, key: k) { return Self.opensEverything(f, key: k) ? .key : .damaged }
             if let k = try? VaultCrypto.deriveKey(password: Self.defaultPassword, params: kdf), VaultCrypto.checkKey(f.sentinel, key: k) {
-                return .key
+                return Self.opensEverything(f, key: k) ? .key : .damaged
             }
             return .master
         }

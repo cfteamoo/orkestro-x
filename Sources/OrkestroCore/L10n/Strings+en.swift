@@ -755,6 +755,7 @@ extension L {
         "vault.noSchema": "no schema version",
         "vault.notOpen": "the vault is not open",
         "vault.notOrkestro": "this is not an Orkestro X file",
+        "vault.secretOfAnotherKey": "a saved password is encrypted with another key, so nothing was written. Quit the app and open it again.",
         "vault.writeFailed": "Couldn't write the connections file",
         "vault.wrongMaster": "wrong master password",
         "vpn.canceled": "Connection canceled",
