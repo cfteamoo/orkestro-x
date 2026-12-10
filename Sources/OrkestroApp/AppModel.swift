@@ -591,12 +591,14 @@ final class AppModel {
     }
 
     /// Open a connection: a new tab (or the existing one unless `another`).
-    func open(_ id: String, another: Bool = false) {
+    /// `asAnother`: "Connect As…" — always a tab of its own, which asks for the user and the
+    /// password and uses nothing saved.
+    func open(_ id: String, another: Bool = false, asAnother: Bool = false) {
         guard let n = node(id), !n.isFolder else {
             if let n = node(id), n.isFolder { toggleCollapsed(n.id) }
             return
         }
-        if !another, let existing = tabs.first(where: { $0.nodeId == id }) {
+        if !another, !asAnother, let existing = tabs.first(where: { $0.nodeId == id }) {
             select(tab: existing.id)
             return
         }
@@ -604,27 +606,43 @@ final class AppModel {
         let tab = TabItem(id: UUID().uuidString, kind: kind, nodeId: id, title: n.name)
         tabs.append(tab)
         activeTabId = tab.id
-        Sessions.shared.start(tab: tab, node: n)
+        Sessions.shared.start(tab: tab, node: n, asAnother: asAnother)
         focusRequest += 1
     }
 
+    /// A tab connected as another user shows that user: "Server (user9)".
+    func showUser(_ user: String, onTab id: String) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        tabs[i].title = TabTitle.withUser(tabs[i].title, user: user)
+    }
+
+    /// The user typed for a tab opened with "Connect As…" (nil: an ordinary tab).
+    private func typedUser(ofTab id: String?) -> String? {
+        guard let st = id.flatMap({ Sessions.shared.states[$0] }), st.asAnother else { return nil }
+        return st.oneTimeUser
+    }
+
     /// Open SFTP for an SSH connection: a file tab with the same host, user and password.
-    func openSftp(for id: String) {
+    /// `fromTab`: the SSH tab it was asked from — connected as another user, the file tab goes
+    /// as that user too.
+    func openSftp(for id: String, fromTab: String? = nil) {
         guard let n = node(id), n.kind == .ssh else { return }
-        let tab = TabItem(id: UUID().uuidString, kind: .files, nodeId: id, title: L.t("fileTab.title", n.name))
+        let name = typedUser(ofTab: fromTab).map { TabTitle.withUser(n.name, user: $0) } ?? n.name
+        let tab = TabItem(id: UUID().uuidString, kind: .files, nodeId: id, title: L.t("fileTab.title", name))
         tabs.append(tab)
         activeTabId = tab.id
-        Sessions.shared.start(tab: tab, node: n, sftp: true)
+        Sessions.shared.start(tab: tab, node: n, sftp: true, like: fromTab)
         focusRequest += 1
     }
 
     /// Another SSH session of a connection, starting in a folder ("Open in Terminal" in the file tab).
-    func openSsh(_ id: String, startDir: String) {
+    func openSsh(_ id: String, startDir: String, fromTab: String? = nil) {
         guard let n = node(id), n.kind == .ssh else { return }
-        let tab = TabItem(id: UUID().uuidString, kind: .ssh, nodeId: id, title: n.name)
+        let name = typedUser(ofTab: fromTab).map { TabTitle.withUser(n.name, user: $0) } ?? n.name
+        let tab = TabItem(id: UUID().uuidString, kind: .ssh, nodeId: id, title: name)
         tabs.append(tab)
         activeTabId = tab.id
-        Sessions.shared.start(tab: tab, node: n, startDir: startDir)
+        Sessions.shared.start(tab: tab, node: n, startDir: startDir, like: fromTab)
         focusRequest += 1
     }
 

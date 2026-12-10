@@ -21,6 +21,9 @@ final class SessionState {
     var oneTimeUser: String?
     var oneTimePassword: String?
     var oneTimeDomain: String?
+    /// "Connect As…": the saved user name and password are not used; the tab asks for them
+    /// (once — "Reconnect" goes with what was typed).
+    var asAnother = false
     /// SSH: folder to `cd` into once the shell is up ("Open in Terminal" from a file tab).
     var startDir: String?
 
@@ -91,9 +94,18 @@ final class Sessions {
         return states[id]?.status ?? .closed
     }
 
-    func start(tab: TabItem, node: Node, sftp: Bool = false, startDir: String? = nil) {
+    /// `asAnother`: "Connect As…". `like`: a tab whose typed user this one goes with (SFTP or a
+    /// terminal opened from a tab that was connected as another user).
+    func start(tab: TabItem, node: Node, sftp: Bool = false, startDir: String? = nil, asAnother: Bool = false, like: String? = nil) {
         let st = SessionState(id: tab.id, node: node)
         st.startDir = startDir
+        st.asAnother = asAnother
+        if let o = like.flatMap({ states[$0] }), o.asAnother {
+            st.asAnother = true
+            st.oneTimeUser = o.oneTimeUser
+            st.oneTimePassword = o.oneTimePassword
+            st.oneTimeDomain = o.oneTimeDomain
+        }
         states[tab.id] = st
         connect(st, sftp: sftp, firstTry: true)
     }
@@ -211,6 +223,7 @@ final class Sessions {
     /// Will `credentials` have to ask (no saved username or password, none typed for this tab)?
     private func needsCredentials(_ st: SessionState) -> Bool {
         let n = st.node
+        if st.asAnother { return st.oneTimeUser == nil }
         if n.kind == .ftp && n.encryption != .sftp && n.username.isEmpty { return false }
         let user = st.oneTimeUser ?? n.username
         let password = st.oneTimePassword ?? n.password.flatMap { try? AppModel.shared.store.decrypt($0) }
@@ -241,6 +254,23 @@ final class Sessions {
     private func credentials(_ st: SessionState) async -> Credentials? {
         let n = st.node
         let model = AppModel.shared
+        if st.asAnother {
+            // Nothing saved is used. The window is empty, but for a domain the connection
+            // keeps in its own field.
+            if st.oneTimeUser == nil {
+                let answer: (user: String, password: String, domain: String)? = await withCheckedContinuation { cont in
+                    model.ask(CredentialAsk(
+                        id: st.id, name: n.name, kind: n.kind, username: "", domain: n.kind == .rdp ? n.domain : "", needUser: true,
+                        continuation: cont))
+                }
+                guard let answer else { return nil }
+                st.oneTimeUser = answer.user
+                st.oneTimePassword = answer.password
+                st.oneTimeDomain = answer.domain
+                model.showUser(answer.user, onTab: st.id)
+            }
+            return Credentials(user: st.oneTimeUser ?? "", password: st.oneTimePassword ?? "", domain: st.oneTimeDomain ?? "")
+        }
         var user = st.oneTimeUser ?? n.username
         var domain = st.oneTimeDomain ?? n.domain
         var password = st.oneTimePassword ?? n.password.flatMap { try? model.store.decrypt($0) }

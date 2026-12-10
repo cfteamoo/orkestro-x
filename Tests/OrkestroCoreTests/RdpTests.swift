@@ -4,6 +4,17 @@ import XCTest
 @testable import OrkestroCore
 @testable import OrkestroNet
 
+final class TabTitleTests: XCTestCase {
+    func testUserInTheTabsName() {
+        XCTAssertEqual(TabTitle.withUser("Server", user: "user9"), "Server (user9)")
+        XCTAssertEqual(TabTitle.withUser("Server", user: "ACME\\user9"), "Server (user9)")
+        XCTAssertEqual(TabTitle.withUser("Server", user: "acme/user9"), "Server (user9)")
+        XCTAssertEqual(TabTitle.withUser("Server", user: "user9@example.test"), "Server (user9@example.test)")
+        XCTAssertEqual(TabTitle.withUser("Server", user: "  "), "Server")
+        XCTAssertEqual(TabTitle.withUser("Server", user: "ACME\\"), "Server (ACME\\)")
+    }
+}
+
 final class RdpFileTests: XCTestCase {
     func testAddressAndPortOnly() {
         XCTAssertEqual(RdpFile.text(host: "server.example.test", port: 3389), "full address:s:server.example.test:3389\r\n")

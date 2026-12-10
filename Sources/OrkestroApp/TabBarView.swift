@@ -482,7 +482,7 @@ enum TabMenuBuilder {
             }
         }
         if tab.kind == .ssh, let nid = tab.nodeId {
-            add(L.t("tabs.openSftp")) { model.openSftp(for: nid) }
+            add(L.t("tabs.openSftp")) { model.openSftp(for: nid, fromTab: tab.id) }
         }
         menu.addItem(.separator())
         if tab.kind == .rdp {

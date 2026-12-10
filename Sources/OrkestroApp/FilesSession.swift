@@ -423,7 +423,7 @@ final class FilesSession {
             AppModel.shared.toast(L.t("fileTab.badPath"), tone: .error)
             return
         }
-        AppModel.shared.openSsh(state.node.id, startDir: dir)
+        AppModel.shared.openSsh(state.node.id, startDir: dir, fromTab: state.id)
     }
 
     // MARK: transfers

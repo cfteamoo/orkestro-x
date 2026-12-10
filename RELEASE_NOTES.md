@@ -1,5 +1,19 @@
 # Orkestro X release notes
 
+## 0.68
+
+- **"Connect As…"** in the tree's right-click menu, after "Connect", for every kind of
+  connection: a tab of its own that asks for the user name and the password and uses nothing
+  saved. The window is empty (for RDP the domain is filled in when the connection keeps it in
+  its own field). What is typed lives in that tab only; "Reconnect" goes with it. The tab is
+  named with the user: "Server (user9)". SFTP opened from such an SSH tab, and a terminal opened
+  from such a file tab, go as the same user.
+- **The log file starts over past 5 MB while the app runs**, not only when it starts (the app may
+  run for months). Nothing runs in the background for it: the size is counted as lines are
+  written.
+
+Not checked on a Mac: "Connect As…" (the window, the tab's name).
+
 ## 0.67
 
 - **"Connect With" brings the connection's VPN up** when it is down (a notice at the bottom

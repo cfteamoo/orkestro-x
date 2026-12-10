@@ -717,6 +717,7 @@ extension L {
         "tree.newFolderName": "Новая папка",
         "tree.open": "Подключиться",
         "tree.openAnother": "Подключиться ещё раз (новая сессия)",
+        "tree.openAs": "Подключиться как…",
         "tree.openIn": "Подключиться через",
         "tree.openInChoose": "Открыть",
         "tree.openInDefault": "{0} (по умолчанию)",

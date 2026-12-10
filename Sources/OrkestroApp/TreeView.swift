@@ -354,6 +354,8 @@ struct TreeContextMenu: View {
             }
         } else {
             Button(L.t("tree.open")) { model.open(node.id) }
+            // A tab of its own that asks for the user and the password; nothing saved is used.
+            Button(L.t("tree.openAs")) { model.open(node.id, asAnother: true) }
             if node.kind == .rdp {
                 // Another RDP program, with the address and the port only.
                 Menu(L.t("tree.openIn")) { OpenInItems(node: node) }
