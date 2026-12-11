@@ -73,15 +73,15 @@ final class ImportPreviewTests: XCTestCase {
     }
 }
 
-/// A file always has a password: the default one out of the box, or the user's own. A backup
-/// opens with what opens the file itself.
+/// A file always has a password: a default one made by the app, another for every file, or the
+/// user's own. A backup opens with what opens the file itself.
 final class MasterPasswordTests: XCTestCase {
     func paths(_ dir: URL) -> VaultPaths {
         VaultPaths(documents: dir.appendingPathComponent("d"), support: dir.appendingPathComponent("s"))
     }
 
-    func storeWithServer(_ p: VaultPaths, password: String) throws -> VaultStore {
-        let store = VaultStore(paths: p)
+    func storeWithServer(_ p: VaultPaths, password: String, computer: String = "Mac-1") throws -> VaultStore {
+        let store = VaultStore(paths: p, computerName: computer)
         try store.open()
         var n = Node(kind: .ssh, name: "server", parentId: nil, order: 0)
         n.password = try store.encrypt(password)
@@ -95,67 +95,181 @@ final class MasterPasswordTests: XCTestCase {
 
     func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 
-    /// Out of the box: the default password, no key file, and no question at a start — also
-    /// when this Mac's copy of the key is gone, or the setting is off.
-    func testNewFileHasTheDefaultPassword() throws {
+    func passwordFiles(_ dir: URL) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix(".txt") }.sorted()
+    }
+
+    func passwordFile(_ p: VaultPaths, _ computer: String = "Mac-1") -> URL {
+        p.backupDir.appendingPathComponent("Connections-password-\(computer).txt")
+    }
+
+    func testDefaultPasswordShape() {
+        for _ in 0..<50 {
+            let pw = DefaultPassword.generate()
+            XCTAssertTrue(DefaultPassword.looksGenerated(pw), pw)
+            XCTAssertEqual(pw.count, 23)
+            XCTAssertNil(pw.rangeOfCharacter(from: CharacterSet(charactersIn: "0o1il")), pw)
+        }
+        XCTAssertNotEqual(DefaultPassword.generate(), DefaultPassword.generate())
+        for no in ["cloudforest", "abcde-abcde-abcde", "ABCDE-abcde-abcde-abcde", "abcd0-abcde-abcde-abcde", "abcde-abcde-abcde-abcde-abcde", ""] {
+            XCTAssertFalse(DefaultPassword.looksGenerated(no), no)
+        }
+        XCTAssertEqual(DefaultPassword.fileName(computer: "My/Mac: 1"), "Connections-password-My_Mac_ 1.txt")
+        XCTAssertEqual(DefaultPassword.fileName(computer: "  "), "Connections-password-computer.txt")
+    }
+
+    /// Out of the box: a password made for this file, its key and the password kept on this
+    /// Mac, and the password as a text file among the backups — only the password in it.
+    func testNewFileHasItsOwnDefaultPassword() throws {
         let p = paths(tempDir())
         let store = try storeWithServer(p, password: "pw 1")
+        let pw = try XCTUnwrap(store.defaultPasswordText)
+        XCTAssertTrue(DefaultPassword.looksGenerated(pw))
         XCTAssertTrue(store.hasMasterPassword)
         XCTAssertTrue(store.usesDefaultPassword)
         XCTAssertFalse(store.hasOwnPassword)
-        XCTAssertTrue(store.isMasterPassword(VaultStore.defaultPassword))
+        XCTAssertTrue(store.isMasterPassword(pw))
+        XCTAssertFalse(store.isMasterPassword(VaultStore.legacyDefaultPassword))
         XCTAssertFalse(exists(p.keyFile))
         XCTAssertTrue(exists(p.rememberedFile))
         XCTAssertEqual(store.remembered, .used)
-
-        try FileManager.default.removeItem(at: p.rememberedFile)
-        let again = VaultStore(paths: p)
-        XCTAssertEqual(try again.open(), .unlocked)
-        XCTAssertTrue(again.usesDefaultPassword)
-        XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "pw 1")
-        XCTAssertTrue(exists(p.rememberedFile))
-
-        try again.setRemember(false)
-        XCTAssertFalse(exists(p.rememberedFile))
-        let third = VaultStore(paths: p)
-        XCTAssertEqual(try third.open(), .unlocked)
-        XCTAssertTrue(third.usesDefaultPassword)
-        XCTAssertEqual(third.remembered, .off)
-        XCTAssertFalse(exists(p.rememberedFile))
+        XCTAssertEqual(try Data(contentsOf: p.localPasswordFile), Data(pw.utf8))
+        XCTAssertEqual(try Data(contentsOf: passwordFile(p)), Data(pw.utf8))
+        // Another file has another password.
+        let other = try storeWithServer(paths(tempDir()), password: "x")
+        XCTAssertNotEqual(other.defaultPasswordText, pw)
     }
 
-    /// The user's own password: this Mac remembers it; without the copy, or with a copy of
+    /// This Mac's copies are gone: the password file among the backups opens the connections,
+    /// and the copies are written again. The password file is gone: it is written again.
+    /// Everything is gone: the password is asked for, and one of the default shape is taken
+    /// for a default password.
+    func testOpensByThePasswordFile() throws {
+        let p = paths(tempDir())
+        let pw = try XCTUnwrap(try storeWithServer(p, password: "pw 1").defaultPasswordText)
+
+        try FileManager.default.removeItem(at: p.rememberedFile)
+        try FileManager.default.removeItem(at: p.localPasswordFile)
+        let again = VaultStore(paths: p, computerName: "Mac-1")
+        XCTAssertEqual(try again.open(), .unlocked)
+        XCTAssertTrue(again.usesDefaultPassword)
+        XCTAssertEqual(again.defaultPasswordText, pw)
+        XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "pw 1")
+        XCTAssertTrue(exists(p.rememberedFile))
+        XCTAssertEqual(try Data(contentsOf: p.localPasswordFile), Data(pw.utf8))
+
+        try FileManager.default.removeItem(at: passwordFile(p))
+        let third = VaultStore(paths: p, computerName: "Mac-1")
+        XCTAssertEqual(try third.open(), .unlocked)
+        XCTAssertEqual(try Data(contentsOf: passwordFile(p)), Data(pw.utf8))
+        // Edited by hand: put right before the next backup.
+        try Data("something else\n".utf8).write(to: passwordFile(p))
+        try third.backup(label: "manual")
+        XCTAssertEqual(try Data(contentsOf: passwordFile(p)), Data(pw.utf8))
+
+        for url in [p.rememberedFile, p.localPasswordFile, passwordFile(p)] { try FileManager.default.removeItem(at: url) }
+        let asked = VaultStore(paths: p, computerName: "Mac-1")
+        XCTAssertEqual(try asked.open(), .locked)
+        XCTAssertEqual(asked.remembered, .missing)
+        XCTAssertThrowsError(try asked.unlock(password: "wrong pass")) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
+        try asked.unlock(password: pw)
+        XCTAssertTrue(asked.usesDefaultPassword)
+        XCTAssertEqual(asked.defaultPasswordText, pw)
+        for url in [p.rememberedFile, p.localPasswordFile, passwordFile(p)] { XCTAssertTrue(exists(url), url.lastPathComponent) }
+        XCTAssertEqual(try VaultStore(paths: p, computerName: "Mac-1").open(), .unlocked)
+    }
+
+    /// A file of 0.61 – 0.68 with the one password everybody knew: it opens, and gets a default
+    /// password of its own at once, with its backups.
+    func testOldCommonPassword() throws {
+        func oldFile(_ p: VaultPaths, keyCopy: Bool) throws -> String {
+            let kdf = VaultCrypto.KdfParams.new()
+            let k = try VaultCrypto.deriveKey(password: VaultStore.legacyDefaultPassword, params: kdf)
+            var n = Node(kind: .ssh, name: "server", parentId: nil, order: 0)
+            n.password = try VaultCrypto.encrypt("pw 1", key: k)
+            var settings = Settings()
+            settings.masterPassword = true
+            let f = VaultFile(kdf: kdf, sentinel: try VaultCrypto.makeSentinel(key: k), nodes: [n], settings: settings, trust: nil)
+            try writeAtomic(f.serialized(), to: p.vault)
+            let name = "Connections-2026-02-01T00-00-00-000Z-manual.orkestro"
+            try writeAtomic(f.serialized(), to: p.backupDir.appendingPathComponent(name))
+            if keyCopy { try writeAtomic(Data(k.base64EncodedString().utf8), to: p.rememberedFile) }
+            return name
+        }
+        for keyCopy in [true, false] {
+            let p = paths(tempDir())
+            let backup = try oldFile(p, keyCopy: keyCopy)
+            let store = VaultStore(paths: p, computerName: "Mac-1")
+            XCTAssertEqual(try store.open(), .unlocked)
+            XCTAssertNil(store.passwordError)
+            let pw = try XCTUnwrap(store.defaultPasswordText)
+            XCTAssertTrue(store.usesDefaultPassword)
+            XCTAssertTrue(store.isMasterPassword(pw))
+            XCTAssertFalse(store.isMasterPassword(VaultStore.legacyDefaultPassword))
+            XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw 1")
+            XCTAssertEqual(try Data(contentsOf: passwordFile(p)), Data(pw.utf8))
+            // The backup followed: the common password opens it no more.
+            let back = try VaultFile.parse(Data(contentsOf: p.backupDir.appendingPathComponent(backup)))
+            let common = try VaultCrypto.deriveKey(password: VaultStore.legacyDefaultPassword, params: try XCTUnwrap(back.kdf))
+            XCTAssertFalse(VaultCrypto.checkKey(back.sentinel, key: common))
+            XCTAssertEqual(access(store, backup), .key)
+
+            let again = VaultStore(paths: p, computerName: "Mac-1")
+            XCTAssertEqual(try again.open(), .unlocked)
+            XCTAssertEqual(again.defaultPasswordText, pw)
+            XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "pw 1")
+        }
+    }
+
+    /// The user's own password: the default one is forgotten here and its file among the
+    /// backups goes; this Mac remembers the new one; without the copy, or with a copy of
     /// another password, it is asked for and remembered again.
-    func testOwnPasswordIsRemembered() throws {
+    func testOwnPassword() throws {
         let p = paths(tempDir())
         let store = try storeWithServer(p, password: "pw 1")
-        try store.enableMasterPassword("master pass 1")
+        let pw = try XCTUnwrap(store.defaultPasswordText)
+        let before = try store.backup(label: "manual").lastPathComponent
+        let done = try store.enableMasterPassword("master pass 1")
+        XCTAssertEqual(done.previous, pw)
+        XCTAssertEqual(done.skipped, 0)
         XCTAssertTrue(store.hasOwnPassword)
         XCTAssertFalse(store.usesDefaultPassword)
-        XCTAssertFalse(store.isMasterPassword(VaultStore.defaultPassword))
+        XCTAssertNil(store.defaultPasswordText)
+        XCTAssertFalse(store.isMasterPassword(pw))
+        XCTAssertEqual(passwordFiles(p.backupDir), [])
+        XCTAssertFalse(exists(p.localPasswordFile))
+        XCTAssertTrue(exists(p.rememberedFile))
+        XCTAssertEqual(access(store, before), .key)
+        // No temporary files are left in the backup folder.
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: p.backupDir.path).filter { $0.hasSuffix(".tmp") }, [])
 
-        let again = VaultStore(paths: p)
+        let again = VaultStore(paths: p, computerName: "Mac-1")
         XCTAssertEqual(try again.open(), .unlocked)
         XCTAssertEqual(again.remembered, .used)
         XCTAssertTrue(again.hasOwnPassword)
         XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "pw 1")
+        // With one's own password no password file is ever written.
+        try again.backup(label: "manual")
+        XCTAssertEqual(passwordFiles(p.backupDir), [])
 
         try FileManager.default.removeItem(at: p.rememberedFile)
-        let missing = VaultStore(paths: p)
+        let missing = VaultStore(paths: p, computerName: "Mac-1")
         XCTAssertEqual(try missing.open(), .locked)
         XCTAssertEqual(missing.remembered, .missing)
         XCTAssertThrowsError(try missing.unlock(password: "wrong pass")) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
+        XCTAssertThrowsError(try missing.unlock(password: pw)) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
         XCTAssertFalse(exists(p.rememberedFile))
         try missing.unlock(password: "master pass 1")
         XCTAssertEqual(missing.remembered, .used)
+        XCTAssertTrue(missing.hasOwnPassword)
         XCTAssertTrue(exists(p.rememberedFile))
 
         try writeAtomic(Data(VaultCrypto.newKey().base64EncodedString().utf8), to: p.rememberedFile)
-        let other = VaultStore(paths: p)
+        let other = VaultStore(paths: p, computerName: "Mac-1")
         XCTAssertEqual(try other.open(), .locked)
         XCTAssertEqual(other.remembered, .didNotFit)
         try other.unlock(password: "master pass 1")
-        XCTAssertEqual(try VaultStore(paths: p).open(), .unlocked)
+        XCTAssertEqual(try VaultStore(paths: p, computerName: "Mac-1").open(), .unlocked)
     }
 
     /// "Remember the password on this Mac" off: no copy on the disk, the password at every
@@ -168,7 +282,7 @@ final class MasterPasswordTests: XCTestCase {
         XCTAssertFalse(exists(p.rememberedFile))
         XCTAssertEqual(store.remembered, .off)
 
-        let again = VaultStore(paths: p)
+        let again = VaultStore(paths: p, computerName: "Mac-1")
         XCTAssertEqual(try again.open(), .locked)
         XCTAssertEqual(again.remembered, .off)
         try again.unlock(password: "master pass 1")
@@ -177,16 +291,16 @@ final class MasterPasswordTests: XCTestCase {
         try again.changeMasterPassword(current: "master pass 1", to: "new pass 2")
         XCTAssertFalse(exists(p.rememberedFile))
 
-        let third = VaultStore(paths: p)
+        let third = VaultStore(paths: p, computerName: "Mac-1")
         XCTAssertEqual(try third.open(), .locked)
         try third.unlock(password: "new pass 2", remember: true)
         XCTAssertTrue(third.settings.rememberMaster)
         XCTAssertTrue(exists(p.rememberedFile))
-        XCTAssertEqual(try VaultStore(paths: p).open(), .unlocked)
+        XCTAssertEqual(try VaultStore(paths: p, computerName: "Mac-1").open(), .unlocked)
     }
 
     func testCheckAndBackupAfterThePasswordChanges() throws {
-        let store = VaultStore(paths: paths(tempDir()))
+        let store = VaultStore(paths: paths(tempDir()), computerName: "Mac-1")
         try store.open()
         XCTAssertFalse(store.isMasterPassword("anything"))
         try store.backup(label: "manual")
@@ -198,56 +312,12 @@ final class MasterPasswordTests: XCTestCase {
         var list = store.listBackups(checkAccess: true)
         XCTAssertEqual(list.map(\.access), [.key, .key])
         XCTAssertEqual(list.first?.kind, .auto)
-        try store.disableMasterPassword(current: "master pass 1", backupKeep: 7)
+        try store.changeMasterPassword(current: "master pass 1", to: "master pass 2", backupKeep: 7)
         list = store.listBackups(checkAccess: true)
         XCTAssertEqual(list.map(\.access), [.key, .key, .key])
         // Without the argument no backup is made (backups are off in Settings).
-        try store.enableMasterPassword("master pass 3")
+        try store.changeMasterPassword(current: "master pass 2", to: "master pass 3")
         XCTAssertEqual(store.listBackups().count, 3)
-    }
-
-    /// The user's own password: the backup made before opens with it and with nothing else.
-    /// Back to the default password: the backups made meanwhile open without a question.
-    func testBackupsFollowThePassword() throws {
-        let p = paths(tempDir())
-        let store = try storeWithServer(p, password: "pw 1")
-        let before = try store.backup(label: "manual").lastPathComponent
-        XCTAssertEqual(access(store, before), .key)
-
-        try store.enableMasterPassword("master pass 1")
-        try store.setRemember(false)
-        XCTAssertEqual(access(store, before), .key)
-        // No temporary files are left in the backup folder.
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: p.backupDir.path).filter { $0.hasSuffix(".tmp") }, [])
-        XCTAssertEqual(try store.restoreBackup(before), .locked)
-        XCTAssertEqual(access(store, before), .master)
-        XCTAssertThrowsError(try store.unlock(password: "wrong pass")) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
-        XCTAssertThrowsError(try store.unlock(password: VaultStore.defaultPassword)) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
-        try store.unlock(password: "master pass 1")
-        XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw 1")
-        XCTAssertTrue(store.settings.masterPassword)
-
-        let during = try store.backup(label: "auto").lastPathComponent
-        // Going back to the default password takes the password: a wrong one changes nothing.
-        let fileBefore = try Data(contentsOf: p.vault)
-        XCTAssertThrowsError(try store.disableMasterPassword(current: "wrong pass")) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
-        XCTAssertThrowsError(try store.disableMasterPassword(current: "")) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
-        XCTAssertEqual(try Data(contentsOf: p.vault), fileBefore)
-        XCTAssertTrue(store.hasOwnPassword)
-        try store.disableMasterPassword(current: "master pass 1")
-        XCTAssertTrue(store.usesDefaultPassword)
-        XCTAssertThrowsError(try store.disableMasterPassword(current: VaultStore.defaultPassword)) {
-            XCTAssertEqual($0 as? VaultError, .masterNotOn)
-        }
-        for name in [before, during] { XCTAssertEqual(access(store, name), .key, name) }
-        XCTAssertEqual(try store.restoreBackup(during), .unlocked)
-        XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw 1")
-        XCTAssertTrue(store.hasMasterPassword)
-
-        // A new start: the file opens without a question.
-        let again = VaultStore(paths: p)
-        XCTAssertEqual(try again.open(), .unlocked)
-        XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "pw 1")
     }
 
     /// Changing the password: the current one is checked; the file and the backups then open
@@ -270,17 +340,17 @@ final class MasterPasswordTests: XCTestCase {
         XCTAssertTrue(store.isMasterPassword("new pass 2"))
         XCTAssertFalse(store.isMasterPassword("master pass 1"))
         XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw 1")
-
-        // This Mac's copy is of the new password; without it the new password is asked for.
+        XCTAssertEqual(access(store, old), .key)
         XCTAssertEqual(try store.restoreBackup(old), .unlocked)
-        try FileManager.default.removeItem(at: p.rememberedFile)
-        XCTAssertEqual(try store.restoreBackup(old), .locked)
-        XCTAssertThrowsError(try store.unlock(password: "master pass 1"))
-        try store.unlock(password: "new pass 2")
         XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw 1")
 
-        let again = VaultStore(paths: p)
-        XCTAssertEqual(try again.open(), .unlocked)
+        // This Mac's copy is of the new password; without it the new password is asked for.
+        XCTAssertEqual(try VaultStore(paths: p, computerName: "Mac-1").open(), .unlocked)
+        try FileManager.default.removeItem(at: p.rememberedFile)
+        let again = VaultStore(paths: p, computerName: "Mac-1")
+        XCTAssertEqual(try again.open(), .locked)
+        XCTAssertThrowsError(try again.unlock(password: "master pass 1"))
+        try again.unlock(password: "new pass 2")
         XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "pw 1")
     }
 
@@ -302,68 +372,137 @@ final class MasterPasswordTests: XCTestCase {
         more.password = try store.encrypt("pw 2")
         nodes.append(more)
         try store.save(nodes: nodes)
-        try store.disableMasterPassword(current: "master pass 1")
+        try store.changeMasterPassword(current: "master pass 1", to: "master pass 2")
         try store.save(nodes: store.nodes)
-        try store.enableMasterPassword("master pass 2")
         XCTAssertEqual(try store.nodes.map { try store.decrypt($0.password!) }, ["pw 1", "pw 2"])
     }
 
     /// A file spoilt that way before 0.62, and a backup made of it: the file still saves and
-    /// still changes its password (the dead password stays dead, the others live), the backup
-    /// is left alone and is shown as damaged.
+    /// still changes its password (the dead password stays dead, the others live); the backup
+    /// is left alone and shown as damaged — and because it could not follow, the file with the
+    /// default password stays among the backups.
     func testAFileWithADeadPassword() throws {
         let p = paths(tempDir())
-        let store = try storeWithServer(p, password: "good")
+        let pw = try XCTUnwrap(try storeWithServer(p, password: "good").defaultPasswordText)
         var f = try VaultFile.parse(Data(contentsOf: p.vault))
         var dead = Node(kind: .ssh, name: "dead", parentId: nil, order: 1)
         dead.password = try VaultCrypto.encrypt("lost", key: VaultCrypto.newKey())
         f.nodes.append(dead)
         try writeAtomic(f.serialized(), to: p.vault)
-        _ = store
 
-        let again = VaultStore(paths: p)
+        let again = VaultStore(paths: p, computerName: "Mac-1")
         XCTAssertEqual(try again.open(), .unlocked)
         let spoilt = try again.backup(label: "manual").lastPathComponent
         let spoiltData = try Data(contentsOf: p.backupDir.appendingPathComponent(spoilt))
         XCTAssertEqual(access(again, spoilt), .damaged)
         try again.save(nodes: again.nodes)
-        try again.enableMasterPassword("master pass 1")
+        let done = try again.enableMasterPassword("master pass 1")
+        XCTAssertEqual(done.previous, pw)
+        XCTAssertEqual(done.skipped, 1)
+        XCTAssertEqual(try Data(contentsOf: passwordFile(p)), Data(pw.utf8))
+        XCTAssertFalse(exists(p.localPasswordFile))
         XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "good")
         XCTAssertThrowsError(try again.decrypt(again.nodes[1].password!))
         XCTAssertEqual(try Data(contentsOf: p.backupDir.appendingPathComponent(spoilt)), spoiltData)
-        try again.disableMasterPassword(current: "master pass 1")
+        try again.changeMasterPassword(current: "master pass 1", to: "master pass 2")
         XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "good")
     }
 
-    /// Another Mac's file or backup with the default password opens here without a question.
-    func testAnotherMacsDefaultPassword() throws {
+    /// Restoring a backup never changes the file's password: a backup of another computer is
+    /// read with its own password (asked for, or found in its password file) and comes back
+    /// re-encrypted, so the other backups in the folder keep opening.
+    func testRestoreKeepsThePassword() throws {
         let p = paths(tempDir())
         let store = try storeWithServer(p, password: "mine")
-        let foreignStore = try storeWithServer(paths(tempDir()), password: "foreign")
-        let foreign = p.backupDir.appendingPathComponent("Connections-2026-02-02T00-00-00-000Z-manual.orkestro")
-        try FileManager.default.createDirectory(at: p.backupDir, withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: try foreignStore.backup(label: "manual"), to: foreign)
-        XCTAssertEqual(access(store, foreign.lastPathComponent), .key)
-        XCTAssertEqual(try store.restoreBackup(foreign.lastPathComponent), .unlocked)
+        let pw = try XCTUnwrap(store.defaultPasswordText)
+        let mine = try store.backup(label: "manual").lastPathComponent
+
+        let op = paths(tempDir())
+        let other = try storeWithServer(op, password: "foreign", computer: "Mac-2")
+        let otherPw = try XCTUnwrap(other.defaultPasswordText)
+        let foreign = "Connections-2026-02-02T00-00-00-000Z-manual.orkestro"
+        try FileManager.default.copyItem(at: try other.backup(label: "manual"), to: p.backupDir.appendingPathComponent(foreign))
+
+        // Without its password file the password is asked for; nothing changes until it is right.
+        XCTAssertEqual(access(store, foreign), .master)
+        let fileBefore = try Data(contentsOf: p.vault)
+        XCTAssertThrowsError(try store.restoreBackup(foreign)) { XCTAssertEqual($0 as? VaultError, .backupNeedsPassword) }
+        XCTAssertThrowsError(try store.restoreBackup(foreign, password: "wrong pass")) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
+        XCTAssertEqual(try Data(contentsOf: p.vault), fileBefore)
+        XCTAssertFalse(store.listBackups().contains { $0.kind == .restore })
+
+        XCTAssertEqual(try store.restoreBackup(foreign, password: otherPw), .unlocked)
         XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "foreign")
-        // The copy of the key is this file's now.
-        let again = VaultStore(paths: p)
+        XCTAssertEqual(store.defaultPasswordText, pw)
+        XCTAssertTrue(store.isMasterPassword(pw))
+        XCTAssertFalse(store.isMasterPassword(otherPw))
+        XCTAssertEqual(access(store, mine), .key)
+        XCTAssertTrue(store.listBackups().contains { $0.kind == .restore })
+
+        // A new start opens without a question, and the backup of before restores.
+        let again = VaultStore(paths: p, computerName: "Mac-1")
         XCTAssertEqual(try again.open(), .unlocked)
-        XCTAssertEqual(again.remembered, .used)
+        XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "foreign")
+        XCTAssertEqual(try again.restoreBackup(mine), .unlocked)
+        XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "mine")
+
+        // With the other computer's password file in the folder nothing is asked.
+        try FileManager.default.copyItem(at: passwordFile(op, "Mac-2"), to: passwordFile(p, "Mac-2"))
+        XCTAssertEqual(access(again, foreign), .key)
+        XCTAssertEqual(try again.restoreBackup(foreign), .unlocked)
+        XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "foreign")
+        XCTAssertTrue(again.isMasterPassword(pw))
+        XCTAssertEqual(passwordFiles(p.backupDir), ["Connections-password-Mac-1.txt", "Connections-password-Mac-2.txt"])
     }
 
-    /// The connections file is deleted to look at a fresh start: the backup made before restores.
+    /// A backup with an earlier password of the user's own (copied aside before the password
+    /// was changed): that password is asked for.
+    func testRestoreOfABackupWithAnEarlierOwnPassword() throws {
+        let p = paths(tempDir())
+        let store = try storeWithServer(p, password: "pw 1")
+        try store.enableMasterPassword("old own 1")
+        let aside = try Data(contentsOf: try store.backup(label: "manual"))
+        try store.changeMasterPassword(current: "old own 1", to: "new own 2")
+        let name = "Connections-2026-01-01T00-00-00-000Z-manual.orkestro"
+        try writeAtomic(aside, to: p.backupDir.appendingPathComponent(name))
+        XCTAssertEqual(access(store, name), .master)
+        XCTAssertThrowsError(try store.restoreBackup(name)) { XCTAssertEqual($0 as? VaultError, .backupNeedsPassword) }
+        XCTAssertEqual(try store.restoreBackup(name, password: "old own 1"), .unlocked)
+        XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw 1")
+        XCTAssertTrue(store.isMasterPassword("new own 2"))
+        XCTAssertFalse(store.isMasterPassword("old own 1"))
+        XCTAssertEqual(try VaultStore(paths: p, computerName: "Mac-1").open(), .unlocked)
+    }
+
+    /// The computer got another name: its password file is written under the new name and the
+    /// one under the old name goes. A file with another password is not touched.
+    func testComputerRenamed() throws {
+        let p = paths(tempDir())
+        let pw = try XCTUnwrap(try storeWithServer(p, password: "pw 1").defaultPasswordText)
+        try Data("abcde-abcde-abcde-abcde".utf8).write(to: passwordFile(p, "Other"))
+        let renamed = VaultStore(paths: p, computerName: "Mac 1 (2)")
+        XCTAssertEqual(try renamed.open(), .unlocked)
+        XCTAssertEqual(passwordFiles(p.backupDir), ["Connections-password-Mac 1 (2).txt", "Connections-password-Other.txt"])
+        XCTAssertEqual(try Data(contentsOf: passwordFile(p, "Mac 1 (2)")), Data(pw.utf8))
+        XCTAssertEqual(try Data(contentsOf: passwordFile(p, "Other")), Data("abcde-abcde-abcde-abcde".utf8))
+    }
+
+    /// The connections file is deleted to look at a fresh start: the new file gets the default
+    /// password this Mac had, and the backup made before restores without a question.
     func testDeletedConnectionsFile() throws {
         let p = paths(tempDir())
         let store = try storeWithServer(p, password: "pw 1")
+        let pw = try XCTUnwrap(store.defaultPasswordText)
         let backup = try store.backup(label: "manual").lastPathComponent
         try FileManager.default.removeItem(at: p.vault)
-        let fresh = VaultStore(paths: p)
+        let fresh = VaultStore(paths: p, computerName: "Mac-1")
         try fresh.open()
         XCTAssertTrue(fresh.nodes.isEmpty)
+        XCTAssertEqual(fresh.defaultPasswordText, pw)
         XCTAssertEqual(access(fresh, backup), .key)
         _ = try fresh.restoreBackup(backup)
         XCTAssertEqual(try fresh.decrypt(fresh.nodes[0].password!), "pw 1")
+        XCTAssertEqual(passwordFiles(p.backupDir), ["Connections-password-Mac-1.txt"])
     }
 }
 
@@ -544,8 +683,10 @@ final class LiveBehaviourTests: XCTestCase {
     }
 }
 
-/// Settings → Security → Backups → Folder.
+/// Settings → Security → Backups → Folder. The password file goes where the backups go.
 final class BackupFolderTests: XCTestCase {
+    let passwordName = "Connections-password-Mac-1.txt"
+
     func paths(_ dir: URL) -> VaultPaths {
         VaultPaths(documents: dir.appendingPathComponent("d"), support: dir.appendingPathComponent("s"))
     }
@@ -554,8 +695,11 @@ final class BackupFolderTests: XCTestCase {
         ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
     }
 
+    func backups(_ dir: URL) -> [String] { names(dir).filter { $0.hasSuffix(".orkestro") } }
+    func others(_ dir: URL) -> [String] { names(dir).filter { !$0.hasSuffix(".orkestro") } }
+
     func storeWithServer(_ p: VaultPaths) throws -> VaultStore {
-        let store = VaultStore(paths: p)
+        let store = VaultStore(paths: p, computerName: "Mac-1")
         try store.open()
         var n = Node(kind: .ssh, name: "server", parentId: nil, order: 0)
         n.password = try store.encrypt("pw 1")
@@ -563,8 +707,8 @@ final class BackupFolderTests: XCTestCase {
         return store
     }
 
-    /// Choosing a folder moves the backups into it; new ones go there; other files in either
-    /// folder are left alone, also when old backups are thrown away.
+    /// Choosing a folder moves the backups and the password file into it; new ones go there;
+    /// other files in either folder are left alone, also when old backups are thrown away.
     func testChosenFolder() throws {
         let dir = tempDir()
         let p = paths(dir)
@@ -572,6 +716,7 @@ final class BackupFolderTests: XCTestCase {
         let first = try store.backup(label: "manual").lastPathComponent
         XCTAssertNil(store.chosenBackupDir)
         XCTAssertEqual(store.backupDir.path, p.backupDir.path)
+        XCTAssertEqual(others(p.backupDir), [passwordName])
         try Data("mine".utf8).write(to: p.backupDir.appendingPathComponent("notes.txt"))
 
         let chosen = dir.appendingPathComponent("archive")
@@ -580,20 +725,24 @@ final class BackupFolderTests: XCTestCase {
         XCTAssertNil(store.chosenBackupDir)
         try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
         try Data("other".utf8).write(to: chosen.appendingPathComponent("contract.pdf"))
+        XCTAssertFalse(store.hasBackups(in: chosen))
         try store.setBackupFolder(chosen)
+        XCTAssertTrue(store.hasBackups(in: chosen))
         XCTAssertEqual(store.chosenBackupDir?.path, chosen.path)
         XCTAssertFalse(store.chosenBackupDirMissing)
         XCTAssertEqual(names(p.backupDir), ["notes.txt"])
-        XCTAssertEqual(names(chosen), [first, "contract.pdf"].sorted())
+        XCTAssertEqual(backups(chosen), [first])
+        XCTAssertEqual(others(chosen), [passwordName, "contract.pdf"])
         XCTAssertEqual(store.listBackups().map(\.name), [first])
 
         // New backups go there; keeping one of them leaves the other files alone.
         let second = try store.backup(label: "auto", keep: 1).lastPathComponent
-        XCTAssertEqual(names(chosen), [second, "contract.pdf"].sorted())
+        XCTAssertEqual(backups(chosen), [second])
+        XCTAssertEqual(others(chosen), [passwordName, "contract.pdf"])
         XCTAssertEqual(names(p.backupDir), ["notes.txt"])
 
         // A new start reads the folder from the file, also before the file is opened.
-        let again = VaultStore(paths: p)
+        let again = VaultStore(paths: p, computerName: "Mac-1")
         XCTAssertNil(try again.backupIfNewVersion("0.1"))
         let third = try XCTUnwrap(try again.backupIfNewVersion("0.2")).lastPathComponent
         XCTAssertTrue(names(chosen).contains(third))
@@ -601,15 +750,18 @@ final class BackupFolderTests: XCTestCase {
         try again.open()
         XCTAssertEqual(again.listBackups().count, 2)
 
-        // Back to the standard folder: the backups come back.
+        // Back to the standard folder: the backups and the password file come back.
         try again.setBackupFolder(p.backupDir)
         XCTAssertNil(again.chosenBackupDir)
         XCTAssertEqual(names(chosen), ["contract.pdf"])
         XCTAssertEqual(again.listBackups().count, 2)
+        XCTAssertEqual(others(p.backupDir), [passwordName, "notes.txt"])
     }
 
-    /// The chosen folder is not there (a disk that is not plugged in): backups go to the
-    /// standard folder, and move into the chosen one when it is back.
+    /// The chosen folder is not there (a disk that is not plugged in): backups and a password
+    /// file go to the standard folder, and move into the chosen one when it is back. A
+    /// password set meanwhile reaches only what is here: the backup on the disk keeps the
+    /// default password, and its password file there keeps opening it.
     func testChosenFolderGoneAndBack() throws {
         let dir = tempDir()
         let p = paths(dir)
@@ -617,6 +769,8 @@ final class BackupFolderTests: XCTestCase {
         let chosen = dir.appendingPathComponent("disk")
         try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
         try store.setBackupFolder(chosen)
+        XCTAssertEqual(others(chosen), [passwordName])
+        XCTAssertEqual(names(p.backupDir), [])
         let first = try store.backup(label: "manual").lastPathComponent
 
         let away = dir.appendingPathComponent("unplugged")
@@ -624,19 +778,45 @@ final class BackupFolderTests: XCTestCase {
         XCTAssertTrue(store.chosenBackupDirMissing)
         XCTAssertEqual(store.backupDir.path, p.backupDir.path)
         let second = try store.backup(label: "auto").lastPathComponent
-        XCTAssertEqual(names(p.backupDir), [second])
+        XCTAssertEqual(backups(p.backupDir), [second])
+        XCTAssertEqual(others(p.backupDir), [passwordName])
         XCTAssertEqual(store.listBackups().map(\.name), [second])
-        // The password changes meanwhile: the backup that is here follows it.
-        try store.enableMasterPassword("master pass 1")
+
+        let done = try store.enableMasterPassword("master pass 1")
+        XCTAssertEqual(done.skipped, 0)
         XCTAssertEqual(store.listBackups(checkAccess: true).map(\.access), [.key])
+        XCTAssertEqual(others(p.backupDir), [])
+        XCTAssertEqual(others(away), [passwordName])
 
         try FileManager.default.moveItem(at: away, to: chosen)
         XCTAssertFalse(store.chosenBackupDirMissing)
         XCTAssertEqual(store.gatherBackups(), 1)
         XCTAssertEqual(names(p.backupDir), [])
-        XCTAssertEqual(names(chosen), [first, second].sorted())
-        // The one that was away still has the password of its time (the default one here).
+        XCTAssertEqual(backups(chosen), [first, second].sorted())
+        XCTAssertEqual(others(chosen), [passwordName])
         XCTAssertEqual(store.listBackups(checkAccess: true).first { $0.name == first }?.access, .key)
+        XCTAssertEqual(try store.restoreBackup(first), .unlocked)
+        XCTAssertTrue(store.isMasterPassword("master pass 1"))
+        XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw 1")
+    }
+
+    /// With the default password: a password file written in the standard folder while the
+    /// chosen one was away does not stay there once the backups have moved.
+    func testPasswordFileFollowsGatheredBackups() throws {
+        let dir = tempDir()
+        let p = paths(dir)
+        let store = try storeWithServer(p)
+        let chosen = dir.appendingPathComponent("disk")
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+        try store.setBackupFolder(chosen)
+        let away = dir.appendingPathComponent("unplugged")
+        try FileManager.default.moveItem(at: chosen, to: away)
+        let made = try store.backup(label: "auto").lastPathComponent
+        XCTAssertEqual(names(p.backupDir), [made, passwordName].sorted())
+        try FileManager.default.moveItem(at: away, to: chosen)
+        XCTAssertEqual(store.gatherBackups(), 1)
+        XCTAssertEqual(names(p.backupDir), [])
+        XCTAssertEqual(names(chosen), [made, passwordName].sorted())
     }
 
     /// A change of the password reaches the backups in the chosen folder; restoring a backup
@@ -650,10 +830,9 @@ final class BackupFolderTests: XCTestCase {
         try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
         try store.setBackupFolder(chosen)
         try store.enableMasterPassword("master pass 1")
-        try FileManager.default.removeItem(at: p.rememberedFile)
-        XCTAssertEqual(try store.restoreBackup(early), .locked)
-        XCTAssertThrowsError(try store.unlock(password: VaultStore.defaultPassword))
-        try store.unlock(password: "master pass 1")
+        XCTAssertEqual(others(chosen), [])
+        XCTAssertEqual(try store.restoreBackup(early), .unlocked)
+        XCTAssertTrue(store.isMasterPassword("master pass 1"))
         XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw 1")
         XCTAssertEqual(store.chosenBackupDir?.path, chosen.path)
         XCTAssertEqual(try VaultFile.parse(Data(contentsOf: p.vault)).settings.string("backupFolder"), chosen.path)
@@ -661,7 +840,7 @@ final class BackupFolderTests: XCTestCase {
     }
 }
 
-/// A file of before 0.61 has no password: its key is in the key file. Opening it gives it the
+/// A file of before 0.61 has no password: its key is in the key file. Opening it gives it a
 /// default password, with every backup its keys open; the key files then go.
 final class OldKeyFileTests: XCTestCase {
     func paths(_ dir: URL) -> VaultPaths {
@@ -682,7 +861,7 @@ final class OldKeyFileTests: XCTestCase {
             .filter { $0.hasPrefix("vault.key") }.sorted()
     }
 
-    func testOldFileGetsTheDefaultPassword() throws {
+    func testOldFileGetsADefaultPassword() throws {
         let p = paths(tempDir())
         let key = VaultCrypto.newKey()
         let earlier = VaultCrypto.newKey()
@@ -701,15 +880,18 @@ final class OldKeyFileTests: XCTestCase {
         let b4 = "Connections-2025-11-01T00-00-00-000Z-manual.orkestro"
         try Data("not json".utf8).write(to: p.backupDir.appendingPathComponent(b4))
 
-        let store = VaultStore(paths: p)
+        let store = VaultStore(paths: p, computerName: "Mac-1")
         XCTAssertEqual(try store.open(), .unlocked)
         XCTAssertNil(store.passwordError)
         XCTAssertTrue(store.hasMasterPassword)
         XCTAssertTrue(store.usesDefaultPassword)
+        let pw = try XCTUnwrap(store.defaultPasswordText)
+        XCTAssertTrue(DefaultPassword.looksGenerated(pw))
         XCTAssertTrue(store.settings.masterPassword)
         XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw now")
         XCTAssertEqual(keyFiles(p), [])
         XCTAssertTrue(FileManager.default.fileExists(atPath: p.rememberedFile.path))
+        XCTAssertEqual(try Data(contentsOf: p.backupDir.appendingPathComponent("Connections-password-Mac-1.txt")), Data(pw.utf8))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: p.backupDir.path).filter { $0.hasSuffix(".tmp") }, [])
 
         func access(_ name: String) -> BackupInfo.Access? { store.listBackups(checkAccess: true).first { $0.name == name }?.access }
@@ -721,13 +903,15 @@ final class OldKeyFileTests: XCTestCase {
 
         // A new start, also without this Mac's copy of the key; the backups restore.
         try FileManager.default.removeItem(at: p.rememberedFile)
-        let again = VaultStore(paths: p)
+        let again = VaultStore(paths: p, computerName: "Mac-1")
         XCTAssertEqual(try again.open(), .unlocked)
+        XCTAssertEqual(again.defaultPasswordText, pw)
         XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "pw now")
         XCTAssertEqual(try again.restoreBackup(b2), .unlocked)
         XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "pw earlier")
         XCTAssertEqual(try again.restoreBackup(b1), .unlocked)
         XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "pw backup")
+        XCTAssertTrue(again.isMasterPassword(pw))
     }
 
     /// The key file holds another key, the file's own key is kept beside it (the connections
@@ -738,7 +922,7 @@ final class OldKeyFileTests: XCTestCase {
         try writeAtomic(try oldFile(password: "pw 1", key: key), to: p.vault)
         try writeAtomic(keyText(VaultCrypto.newKey()), to: p.keyFile)
         try writeAtomic(keyText(key), to: URL(fileURLWithPath: p.keyFile.path + ".20260101-000000"))
-        let store = VaultStore(paths: p)
+        let store = VaultStore(paths: p, computerName: "Mac-1")
         XCTAssertEqual(try store.open(), .unlocked)
         XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw 1")
         XCTAssertTrue(store.usesDefaultPassword)
@@ -750,15 +934,17 @@ final class OldKeyFileTests: XCTestCase {
         let p = paths(tempDir())
         let data = try oldFile(password: "pw 1", key: VaultCrypto.newKey())
         try writeAtomic(data, to: p.vault)
-        XCTAssertThrowsError(try VaultStore(paths: p).open()) { XCTAssertEqual($0 as? VaultError, .noKey) }
+        XCTAssertThrowsError(try VaultStore(paths: p, computerName: "Mac-1").open()) { XCTAssertEqual($0 as? VaultError, .noKey) }
         XCTAssertEqual(try Data(contentsOf: p.vault), data)
     }
 
-    /// An old backup whose key is still here restores into a file with a password.
+    /// An old backup whose key is still here restores into a file with a password, which keeps
+    /// its password.
     func testOldBackupRestores() throws {
         let p = paths(tempDir())
-        let store = VaultStore(paths: p)
+        let store = VaultStore(paths: p, computerName: "Mac-1")
         try store.open()
+        let pw = try XCTUnwrap(store.defaultPasswordText)
         let key = VaultCrypto.newKey()
         try writeAtomic(keyText(key), to: p.keyFile)
         let name = "Connections-2026-02-01T00-00-00-000Z-manual.orkestro"
@@ -767,7 +953,8 @@ final class OldKeyFileTests: XCTestCase {
         XCTAssertEqual(try store.restoreBackup(name), .unlocked)
         XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "old pw")
         XCTAssertTrue(store.usesDefaultPassword)
-        XCTAssertEqual(keyFiles(p), [])
+        XCTAssertTrue(store.isMasterPassword(pw))
+        XCTAssertEqual(try VaultStore(paths: p, computerName: "Mac-1").open(), .unlocked)
     }
 }
 

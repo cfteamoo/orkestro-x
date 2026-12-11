@@ -140,8 +140,12 @@ struct TreeRow: View {
     var body: some View {
         let s = model.settings
         let selected = model.selectedId == node.id
+        // While its name is edited the row looks like a text field — the field's own background
+        // with an accent outline, as in Finder — not like a selected row: the caret is drawn in
+        // the accent colour and could not be seen on the accent fill (up to 0.68).
+        let renaming = model.renamingId == node.id
         // Selected in a focused list: blue with white; otherwise grey (as in Orkestro).
-        let active = selected && model.treeFocused
+        let active = selected && model.treeFocused && !renaming
         let live = model.openNodeIds.contains(node.id)
         let rowHeight = CGFloat(s.int("listRowHeight"))
         let iconSize = CGFloat(s.int("listIconSize"))
@@ -189,8 +193,14 @@ struct TreeRow: View {
         .frame(height: rowHeight)
         .background(
             RoundedRectangle(cornerRadius: 5)
-                .fill(active ? Color.accentColor : selected ? Color.primary.opacity(0.12) : Color.clear)
+                .fill(renaming ? Color(nsColor: .textBackgroundColor)
+                      : active ? Color.accentColor : selected ? Color.primary.opacity(0.12) : Color.clear)
         )
+        .overlay {
+            if renaming {
+                RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: 1.5)
+            }
+        }
         .overlay {
             if drop == .into {
                 RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: 2)

@@ -580,11 +580,13 @@ struct SecuritySettings: View {
     /// Changing the master password: the three fields are shown (as in Orkestro Classic).
     @State private var changing = false
     @State private var currentPassword = ""
+    /// "Set My Password…" was pressed: the two fields are shown.
+    @State private var setting = false
 
     var body: some View {
         let b = SettingsBindings(model: model)
         Form {
-            Section(L.t("app.masterPassword")) {
+            Section(L.t(model.store.hasOwnPassword ? "settings.masterTitleOwn" : "settings.masterTitleDefault")) {
                 if model.store.hasOwnPassword {
                     Text(L.t("settings.masterOn"))
                     // Only with a password of the user's own: the default one is no secret, the
@@ -598,15 +600,13 @@ struct SecuritySettings: View {
                             } catch { model.toast(model.message(error), tone: .error) }
                         }))
                     Hint(L.t("settings.rememberHint"))
-                    HStack {
-                        Button(L.t("settings.changePassword")) {
-                            changing.toggle()
-                            currentPassword = ""
-                            newPassword = ""
-                            repeatPassword = ""
-                            error = nil
-                        }
-                        Button(L.t("settings.turnOff")) { turnOff() }
+                    // There is no way back to a default password: one's own is only changed.
+                    Button(L.t("settings.changePasswordMore")) {
+                        changing.toggle()
+                        currentPassword = ""
+                        newPassword = ""
+                        repeatPassword = ""
+                        error = nil
                     }
                     if changing {
                         SecureField(L.t("settings.currentPassword"), text: $currentPassword)
@@ -617,12 +617,21 @@ struct SecuritySettings: View {
                             .disabled(currentPassword.isEmpty || newPassword.isEmpty)
                     }
                 } else {
-                    Text(L.t("settings.masterOff", VaultStore.defaultPassword))
-                    SecureField(L.t("settings.password"), text: $newPassword)
-                    SecureField(L.t("settings.again"), text: $repeatPassword)
-                    if let error { Text(error).foregroundStyle(.red).font(.callout) }
-                    Button(L.t("settings.turnOn")) { turnOn() }
-                        .disabled(newPassword.isEmpty)
+                    // The default password itself is never shown: it is in its file among the backups.
+                    Text(L.t("settings.masterOff"))
+                    Button(L.t("settings.turnOnMore")) {
+                        setting.toggle()
+                        newPassword = ""
+                        repeatPassword = ""
+                        error = nil
+                    }
+                    if setting {
+                        SecureField(L.t("settings.password"), text: $newPassword)
+                        SecureField(L.t("settings.again"), text: $repeatPassword)
+                        if let error { Text(error).foregroundStyle(.red).font(.callout) }
+                        Button(L.t("settings.turnOn")) { turnOn() }
+                            .disabled(newPassword.isEmpty)
+                    }
                 }
                 Hint(L.t("settings.masterHint"))
             }
@@ -672,7 +681,8 @@ struct SecuritySettings: View {
                         }
                         Spacer()
                         Text(L.bytes(bk.size)).foregroundStyle(.secondary).font(.caption)
-                        // A backup that can't be opened here says why, and can't be restored.
+                        // A backup that can't be opened here says why, and can't be restored
+                        // (one with another password can: the password is asked for).
                         Button(L.t("backup.restore")) { restore(bk) }
                             .disabled(bk.access == .otherKey || bk.access == .damaged)
                     }
@@ -698,6 +708,20 @@ struct SecuritySettings: View {
         panel.directoryURL = model.store.backupDir
         panel.prompt = L.t("backup.choose")
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        // Backups of somebody else in the folder: "keep the last N" counts them with one's own
+        // and will throw the oldest away. Said once, here; nothing else is done about it. Not
+        // for the standard folder (only one's own backups are there) nor the folder in use.
+        let standard = url.standardizedFileURL.path == model.store.paths.backupDir.standardizedFileURL.path
+        let same = url.standardizedFileURL.path == model.store.backupDir.standardizedFileURL.path
+        if !standard, !same, model.store.hasBackups(in: url) {
+            let a = NSAlert()
+            a.alertStyle = .warning
+            a.messageText = L.t("backup.folderHasBackups")
+            a.informativeText = L.t("backup.folderHasBackupsText", model.settings.int("backupKeep"))
+            a.addButton(withTitle: L.t("backup.chooseThis"))
+            a.addButton(withTitle: L.t("common.cancel"))
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+        }
         do {
             try model.store.setBackupFolder(url)
             model.settings = model.store.settings
@@ -729,13 +753,33 @@ struct SecuritySettings: View {
             return
         }
         do {
-            try model.store.enableMasterPassword(newPassword, backupKeep: backupKeepNow)
+            let done = try model.store.enableMasterPassword(newPassword, backupKeep: backupKeepNow)
             model.passwordChanged()
             newPassword = ""
             repeatPassword = ""
             error = nil
+            setting = false
             reload()
+            ownPasswordSet(done)
         } catch { self.error = model.message(error) }
+    }
+
+    /// "Your password is set", once: the default password the file had still opens backups
+    /// copied elsewhere earlier, and this is the last place to take it from. It is copied, not
+    /// shown.
+    private func ownPasswordSet(_ done: VaultStore.OwnPasswordResult) {
+        let a = NSAlert()
+        a.messageText = L.t("settings.ownSet")
+        a.informativeText = (done.skipped == 0 ? L.t("settings.ownSetText") : L.t("settings.ownSetSkipped", done.skipped))
+            + "\n\n" + L.t("settings.ownSetEarlier")
+        a.addButton(withTitle: L.t("common.done"))
+        if done.previous != nil { a.addButton(withTitle: L.t("settings.copyEarlier")) }
+        if a.runModal() == .alertSecondButtonReturn, let previous = done.previous {
+            let board = NSPasteboard.general
+            board.clearContents()
+            board.setString(previous, forType: .string)
+            model.toast(L.t("settings.earlierCopied"))
+        }
     }
 
     /// The current password is checked; the file and the backups get the new one.
@@ -758,54 +802,54 @@ struct SecuritySettings: View {
         } catch { self.error = model.message(error) }
     }
 
-    private func turnOff() {
-        // The password is asked for once more: an open, unlocked app must not be enough to put
-        // the key back on the disk.
-        let a = NSAlert()
-        a.messageText = L.t("settings.masterOffConfirm")
-        a.informativeText = L.t("settings.masterOffPassword")
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        a.accessoryView = field
-        a.addButton(withTitle: L.t("settings.turnOff"))
-        a.addButton(withTitle: L.t("common.cancel"))
-        a.window.initialFirstResponder = field
-        guard a.runModal() == .alertFirstButtonReturn else { return }
-        do {
-            try model.store.disableMasterPassword(current: field.stringValue, backupKeep: backupKeepNow)
-            model.passwordChanged()
-            changing = false
-            newPassword = ""
-            repeatPassword = ""
-            error = nil
-            reload()
-        } catch { model.toast(model.message(error), tone: .error) }
-    }
-
     private func restore(_ b: BackupInfo) {
         let a = NSAlert()
         a.messageText = L.t("backup.restoreConfirm", b.time.formatted(date: .abbreviated, time: .shortened))
         a.addButton(withTitle: L.t("backup.restore"))
         a.addButton(withTitle: L.t("common.cancel"))
         guard a.runModal() == .alertFirstButtonReturn else { return }
-        do {
-            let status = try model.store.restoreBackup(b.name)
-            model.settings = model.store.settings
-            if status == .locked {
-                model.phase = .locked
-            } else {
-                model.nodes = model.store.nodes
+        var password: String?
+        while true {
+            do {
+                let status = try model.store.restoreBackup(b.name, password: password)
+                model.settings = model.store.settings
+                if status == .locked {
+                    model.phase = .locked
+                } else {
+                    model.nodes = model.store.nodes
+                }
+                model.toast(L.t("backup.restored"))
+                break
+            } catch let e as VaultError where e == .backupNeedsPassword || (e == .wrongPassword && password != nil) {
+                // A backup locked by a password the app does not know: it is asked for, and the
+                // backup comes back re-encrypted with the file's own password.
+                guard let typed = askBackupPassword(wrong: e == .wrongPassword) else { break }
+                password = typed
+            } catch {
+                // Nothing was changed; the reason is said (a backup made with another key, a damaged file).
+                let why = NSAlert()
+                why.alertStyle = .warning
+                why.messageText = L.t("backup.restoreFailed")
+                why.informativeText = model.message(error)
+                why.addButton(withTitle: L.t("common.ok"))
+                why.runModal()
+                break
             }
-            model.toast(L.t("backup.restored"))
-        } catch {
-            // Nothing was changed; the reason is said (a backup made with another key, a damaged file).
-            let why = NSAlert()
-            why.alertStyle = .warning
-            why.messageText = L.t("backup.restoreFailed")
-            why.informativeText = model.message(error)
-            why.addButton(withTitle: L.t("common.ok"))
-            why.runModal()
         }
         reload()
+    }
+
+    private func askBackupPassword(wrong: Bool) -> String? {
+        let a = NSAlert()
+        a.messageText = L.t("backup.restoreTitle")
+        a.informativeText = (wrong ? L.t("vault.wrongMaster") + "\n\n" : "") + L.t("backup.restorePassword")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        a.accessoryView = field
+        a.addButton(withTitle: L.t("backup.restore"))
+        a.addButton(withTitle: L.t("common.cancel"))
+        a.window.initialFirstResponder = field
+        guard a.runModal() == .alertFirstButtonReturn, !field.stringValue.isEmpty else { return nil }
+        return field.stringValue
     }
 }
 #endif

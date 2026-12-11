@@ -27,7 +27,9 @@ enum Phase: Equatable {
 final class AppModel {
     static let shared = AppModel()
 
-    let store = VaultStore(paths: .standard())
+    /// The Mac's name as System Settings → General → Sharing shows it: it goes into the name of
+    /// the password file among the backups.
+    let store = VaultStore(paths: .standard(), computerName: Host.current().localizedName)
     let version: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0"
 
     var phase: Phase = .loading

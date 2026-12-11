@@ -1,5 +1,38 @@
 # Orkestro X release notes
 
+## 0.69
+
+**A default password of its own for every connections file**
+
+- The one default password everybody knew (0.61 – 0.68) is gone. Out of the box the app makes a
+  password for each connections file. Its key is kept on this Mac, so nothing is asked, and the
+  password lies as a text file among the backups — `Connections-password-<computer>.txt`, only
+  the password in it — so that losing this Mac's folder loses nothing. Whoever has the backup
+  folder can open everything; your own password is what protects from that.
+- At the first start of this version a file with the old default password gets its new one,
+  with its backups (a backup is made first; nothing is asked). Other programs that open the
+  same file will ask for the password: it is in the text file.
+- The password file is looked at on every start and before every backup, and written again when
+  it is missing or was changed. It moves wherever the backups move.
+- Settings → Security shows "Master Password: Default" or "Master Password: Your Own". "Back to
+  the Default Password" is gone: your own password can only be changed. After "Set My Password…"
+  a window offers to copy the earlier password once (backups copied elsewhere open with it).
+- Restoring a backup no longer changes the file's password: the backup comes back re-encrypted
+  with the password the file has. A backup locked by a password the app does not know asks for it.
+- Choosing a backup folder that already holds backups warns that "Keep: the last N" counts them
+  together with yours.
+
+**Smaller things**
+
+- Renaming in the tree: the caret could not be seen (accent on accent). The row looks like a text
+  field while its name is edited.
+- The app icon follows the system's icon style: orange with white rings by default, dark with
+  orange rings in the dark style.
+- The example in Settings → Appearance → Tabs reads "Company (AB-03)".
+
+Not checked on a Mac: the Security section and its windows, the row while renaming (both
+themes), the two looks of the icon.
+
 ## 0.68
 
 - **"Connect As…"** in the tree's right-click menu, after "Connect", for every kind of

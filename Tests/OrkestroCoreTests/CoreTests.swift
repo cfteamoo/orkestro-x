@@ -218,7 +218,8 @@ final class VaultStoreTests: XCTestCase {
         XCTAssertThrowsError(try locked.unlock(password: "bad")) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
         try locked.unlock(password: "m1")
         XCTAssertEqual(try locked.decrypt(locked.nodes[0].password!), "secret")
-        try locked.disableMasterPassword(current: "m1")
+        try locked.changeMasterPassword(current: "m1", to: "m2")
+        XCTAssertFalse(locked.isMasterPassword("m1"))
         let open = VaultStore(paths: store.paths)
         XCTAssertEqual(try open.open(), .unlocked)
         XCTAssertEqual(try open.decrypt(open.nodes[0].password!), "secret")

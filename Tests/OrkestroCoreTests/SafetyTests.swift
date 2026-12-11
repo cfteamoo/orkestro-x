@@ -124,16 +124,13 @@ final class BackupRestoreTests: XCTestCase {
         XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw")
         XCTAssertFalse(store.listBackups().contains { $0.kind == .restore })
 
-        // A backup with the user's own password restores; without this Mac's copy of the key
-        // it is locked until the password.
+        // A backup with the user's own password restores, and the file stays open.
         try store.enableMasterPassword("master pass 1")
         let now = try store.backup(label: "manual").lastPathComponent
         XCTAssertEqual(access(now), .key)
-        try FileManager.default.removeItem(at: paths.rememberedFile)
-        XCTAssertEqual(try store.restoreBackup(now), .locked)
-        XCTAssertEqual(access(now), .master)
-        try store.unlock(password: "master pass 1")
+        XCTAssertEqual(try store.restoreBackup(now), .unlocked)
         XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "pw")
+        XCTAssertTrue(store.isMasterPassword("master pass 1"))
 
         // A damaged file is told apart and refused as well.
         let broken = paths.backupDir.appendingPathComponent("Connections-2026-01-01T00-00-00-000Z-manual.orkestro")
