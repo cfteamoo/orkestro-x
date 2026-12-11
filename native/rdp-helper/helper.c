@@ -1283,6 +1283,17 @@ int main(int argc, char** argv) {
   }
   if (stdin_ev) CloseHandle(stdin_ev);
 
+  // Why the server closed the session, when it said so (another logon with this account, an
+  // administrator's disconnect, the idle limit...): its "error info" by name, for the tab.
+  {
+    UINT32 info = freerdp_error_info(context->instance);
+    if (info != ERRINFO_SUCCESS && info != ERRINFO_NONE) {
+      char msg[160];
+      snprintf(msg, sizeof(msg), "ended: %s 0x%08x", freerdp_get_error_info_name(info), (unsigned)info);
+      send_log(msg);
+    }
+  }
+
   freerdp_disconnect(context->instance);
   gdi_free(context->instance);
   g_context = NULL;

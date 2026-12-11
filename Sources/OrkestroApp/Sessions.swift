@@ -358,6 +358,17 @@ final class Sessions {
         }
     }
 
+    /// The server closed a working RDP session and said why: the tab is ended, with that line
+    /// under "Session ended" (none when the user logged off themselves). Not an error: nothing
+    /// broke. A tab already ended for a reason of ours (its VPN went down) keeps that reason.
+    func endedByServer(_ id: String, reason: String?) {
+        guard let st = states[id], st.status != .error, st.status != .closed else { return }
+        st.status = .closed
+        st.error = reason
+        st.details = nil
+        VpnController.shared.sessionEnded(id)
+    }
+
     func sendCtrlAltDel() { sendCtrlAltDel(tab: AppModel.shared.activeTabId) }
 
     /// To one tab (its right-click menu), whichever tab is in front.

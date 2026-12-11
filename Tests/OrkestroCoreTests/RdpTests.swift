@@ -15,6 +15,36 @@ final class TabTitleTests: XCTestCase {
     }
 }
 
+final class RdpEndReasonTests: XCTestCase {
+    func testKinds() {
+        XCTAssertEqual(RdpEndReason.kind("ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION 0x00000005"), .otherLogon)
+        XCTAssertEqual(RdpEndReason.kind("ERRINFO_RPC_INITIATED_DISCONNECT 0x00000001"), .disconnected)
+        XCTAssertEqual(RdpEndReason.kind("ERRINFO_RPC_INITIATED_LOGOFF 0x00000002"), .loggedOff)
+        XCTAssertEqual(RdpEndReason.kind("ERRINFO_IDLE_TIMEOUT 0x00000003"), .idle)
+        XCTAssertEqual(RdpEndReason.kind("ERRINFO_LOGON_TIMEOUT 0x00000004"), .timeLimit)
+        XCTAssertEqual(RdpEndReason.kind("ERRINFO_OUT_OF_MEMORY 0x00000006"), .memory)
+        XCTAssertEqual(RdpEndReason.kind("ERRINFO_SERVER_DENIED_CONNECTION 0x00000007"), .denied)
+        XCTAssertEqual(RdpEndReason.kind("ERRINFO_LICENSE_NO_LICENSE_SERVER 0x00000101"), .license)
+        XCTAssertEqual(RdpEndReason.kind("ERRINFO_LOGOFF_BY_USER 0x0000000c"), .byUser)
+        XCTAssertEqual(RdpEndReason.kind("ERRINFO_RPC_INITIATED_DISCONNECT_BY_USER 0x0000000b"), .byUser)
+        XCTAssertEqual(RdpEndReason.kind("ERRINFO_UNKNOWN 0x00000042"), .unknown)
+        XCTAssertEqual(RdpEndReason.kind(""), .unknown)
+    }
+
+    func testText() {
+        // The user ended it themselves: nothing is said.
+        XCTAssertNil(RdpEndReason.text("ERRINFO_LOGOFF_BY_USER 0x0000000c"))
+        // Every other kind has its line in both languages.
+        for kind in RdpEndReason.Kind.allCases where kind != .byUser {
+            XCTAssertNotNil(L.en["rdpEnd.\(kind.rawValue)"], kind.rawValue)
+            XCTAssertNotNil(L.ru["rdpEnd.\(kind.rawValue)"], kind.rawValue)
+        }
+        // An unknown one is shown by its name, or by its code when the library has no name.
+        XCTAssertTrue(RdpEndReason.text("ERRINFO_SERVER_DWM_CRASH 0x00000010")?.contains("ERRINFO_SERVER_DWM_CRASH") == true)
+        XCTAssertTrue(RdpEndReason.text("ERRINFO_UNKNOWN 0x00000042")?.contains("0x00000042") == true)
+    }
+}
+
 final class RdpFileTests: XCTestCase {
     func testAddressAndPortOnly() {
         XCTAssertEqual(RdpFile.text(host: "server.example.test", port: 3389), "full address:s:server.example.test:3389\r\n")

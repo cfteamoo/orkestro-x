@@ -20,6 +20,8 @@ final class RdpSession {
     @ObservationIgnored private var helperError: String?
     /// `helperError` is FreeRDP's own text (not one of our messages): say it in plain words.
     @ObservationIgnored private var helperErrorRaw = false
+    /// Why the server closed the session, as the helper passed it on (RdpEndReason).
+    @ObservationIgnored private var serverEnded: String?
     let canvas: RdpCanvasView
     /// The view size the last resize request was for.
     @ObservationIgnored private var lastRequest: RdpGeometry?
@@ -65,6 +67,7 @@ final class RdpSession {
         ready = false
         helperError = nil
         helperErrorRaw = false
+        serverEnded = nil
         info = [:]
         let tid = state.id
         h.onEvent = { [weak self, weak h] e in
@@ -139,6 +142,8 @@ final class RdpSession {
             } else if text.hasPrefix("error:") {
                 helperError = String(text.dropFirst(6)).trimmingCharacters(in: .whitespaces)
                 helperErrorRaw = true
+            } else if text.hasPrefix("ended:") {
+                serverEnded = String(text.dropFirst(6)).trimmingCharacters(in: .whitespaces)
             }
         case .cursorNew(let id, let w, let hgt, let hx, let hy, let rgba):
             canvas.addCursor(id: id, width: w, height: hgt, hotX: hx, hotY: hy, rgba: rgba)
@@ -233,6 +238,13 @@ final class RdpSession {
             } else {
                 resolveWaiter(ConnectError(message: text, noAnswer: noAnswer))
             }
+            return
+        }
+        // The server said why it closed the session: that is what the tab shows (a library's
+        // error beside it says the same in other words).
+        if let why = serverEnded {
+            Log.shared.info("rdp session \(tab.prefix(8)) ended by the server: \(why)")
+            Sessions.shared.endedByServer(tab, reason: RdpEndReason.text(why))
             return
         }
         Log.shared.info("rdp session \(tab.prefix(8)) ended (\(status))\(helperError.map { ": \($0)" } ?? "")")

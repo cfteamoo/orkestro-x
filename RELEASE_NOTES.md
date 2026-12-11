@@ -1,5 +1,16 @@
 # Orkestro X release notes
 
+## 0.71
+
+- **RDP: why the server closed the session.** When a working session is closed by the server,
+  the tab says why under "Session ended": somebody logged on with this account from another
+  computer, the session was disconnected or logged off on the server, the idle or the time
+  limit, no memory, licences. When you log off yourself nothing is added. A VPN that went
+  down is still told as before.
+- **The app icon is dark in both of the system's icon styles again**, as before 0.69.
+
+Not checked on a Mac: the reasons (which one the server sends in which case), the icon.
+
 ## 0.70
 
 Three things about the default password of 0.69, as the Windows version does them.
