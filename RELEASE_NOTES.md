@@ -1,5 +1,19 @@
 # Orkestro X release notes
 
+## 0.70
+
+Three things about the default password of 0.69, as the Windows version does them.
+
+- **The new password is written down before anything is re-encrypted with it.** Had the change
+  from the old default password stopped half-way (the backups done, the connections file not —
+  a full disk, say), the password of those backups was saved nowhere. The next start goes on
+  with the same password.
+- **Another default password under this Mac's name is kept.** A password file left by an
+  earlier installation on a Mac of the same name is renamed to "…-2.txt" instead of being
+  overwritten: its backups need it.
+- **Backups made in the standard folder while the chosen one was away** move back when the app
+  starts, not only before the next backup.
+
 ## 0.69
 
 **A default password of its own for every connections file**

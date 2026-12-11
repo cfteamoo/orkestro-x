@@ -487,6 +487,48 @@ final class MasterPasswordTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: passwordFile(p, "Other")), Data("abcde-abcde-abcde-abcde".utf8))
     }
 
+    /// Another default password lies under this computer's name (an earlier installation on a
+    /// computer of the same name): its file is kept as "…-2.txt", not overwritten.
+    func testAnotherPasswordUnderThisName() throws {
+        let p = paths(tempDir())
+        let earlier = "abcde-abcde-abcde-abcde"
+        try FileManager.default.createDirectory(at: p.backupDir, withIntermediateDirectories: true)
+        try Data(earlier.utf8).write(to: passwordFile(p))
+        try Data("fghjk-fghjk-fghjk-fghjk".utf8).write(to: passwordFile(p, "Mac-1-2"))
+        // The local copy is another password, so the new file does not take the earlier one.
+        try writeAtomic(Data("mnpqr-mnpqr-mnpqr-mnpqr".utf8), to: p.localPasswordFile)
+        let store = try storeWithServer(p, password: "pw 1")
+        XCTAssertEqual(store.defaultPasswordText, "mnpqr-mnpqr-mnpqr-mnpqr")
+        XCTAssertEqual(passwordFiles(p.backupDir), [
+            "Connections-password-Mac-1-2.txt", "Connections-password-Mac-1-3.txt", "Connections-password-Mac-1.txt",
+        ])
+        XCTAssertEqual(try Data(contentsOf: passwordFile(p)), Data("mnpqr-mnpqr-mnpqr-mnpqr".utf8))
+        XCTAssertEqual(try Data(contentsOf: passwordFile(p, "Mac-1-2")), Data("fghjk-fghjk-fghjk-fghjk".utf8))
+        XCTAssertEqual(try Data(contentsOf: passwordFile(p, "Mac-1-3")), Data(earlier.utf8))
+        // Nothing more happens on the next start.
+        XCTAssertEqual(try VaultStore(paths: p, computerName: "Mac-1").open(), .unlocked)
+        XCTAssertEqual(passwordFiles(p.backupDir).count, 3)
+    }
+
+    /// A file with the old common password whose change stopped half-way at an earlier start:
+    /// the password written down then is the one the file gets now.
+    func testChangeTakenUpWithTheSamePassword() throws {
+        let p = paths(tempDir())
+        let kdf = VaultCrypto.KdfParams.new()
+        let k = try VaultCrypto.deriveKey(password: VaultStore.legacyDefaultPassword, params: kdf)
+        var settings = Settings()
+        settings.masterPassword = true
+        let f = VaultFile(kdf: kdf, sentinel: try VaultCrypto.makeSentinel(key: k), nodes: [], settings: settings, trust: nil)
+        try writeAtomic(f.serialized(), to: p.vault)
+        let written = "stuvw-stuvw-stuvw-stuvw"
+        try writeAtomic(Data(written.utf8), to: p.localPasswordFile)
+        let store = VaultStore(paths: p, computerName: "Mac-1")
+        XCTAssertEqual(try store.open(), .unlocked)
+        XCTAssertEqual(store.defaultPasswordText, written)
+        XCTAssertTrue(store.isMasterPassword(written))
+        XCTAssertEqual(try Data(contentsOf: passwordFile(p)), Data(written.utf8))
+    }
+
     /// The connections file is deleted to look at a fresh start: the new file gets the default
     /// password this Mac had, and the backup made before restores without a question.
     func testDeletedConnectionsFile() throws {
@@ -815,6 +857,24 @@ final class BackupFolderTests: XCTestCase {
         XCTAssertEqual(names(p.backupDir), [made, passwordName].sorted())
         try FileManager.default.moveItem(at: away, to: chosen)
         XCTAssertEqual(store.gatherBackups(), 1)
+        XCTAssertEqual(names(p.backupDir), [])
+        XCTAssertEqual(names(chosen), [made, passwordName].sorted())
+    }
+
+    /// The backups made in the standard folder while the chosen one was away are gathered when
+    /// the app starts, too (backups may be off, and Settings never opened).
+    func testGatheredAtTheStart() throws {
+        let dir = tempDir()
+        let p = paths(dir)
+        let store = try storeWithServer(p)
+        let chosen = dir.appendingPathComponent("disk")
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+        try store.setBackupFolder(chosen)
+        let away = dir.appendingPathComponent("unplugged")
+        try FileManager.default.moveItem(at: chosen, to: away)
+        let made = try store.backup(label: "auto").lastPathComponent
+        try FileManager.default.moveItem(at: away, to: chosen)
+        XCTAssertEqual(try VaultStore(paths: p, computerName: "Mac-1").open(), .unlocked)
         XCTAssertEqual(names(p.backupDir), [])
         XCTAssertEqual(names(chosen), [made, passwordName].sorted())
     }

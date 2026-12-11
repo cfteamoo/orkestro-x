@@ -226,16 +226,20 @@ public final class VaultStore {
             renew = autoUnlock()
         }
         if renew { giveDefaultPassword() }
-        ensurePasswordFile()
+        // Backups made in the standard folder while the chosen one was away come back to it;
+        // the password file is looked at (gatherBackups ends with that).
+        gatherBackups()
         return status
     }
 
     /// A default password of its own for a file opened with a key file or with the old common
     /// password. Should that fail (a backup that can't be rewritten, a full disk), the file is
     /// open all the same, as it was, and the next start tries again.
+    /// The password is this Mac's copy when there is one: an attempt that failed half-way
+    /// (see setPassword) is taken up again with the same password, not a new one.
     private func giveDefaultPassword() {
         do {
-            _ = try setPassword(DefaultPassword.generate(), isDefault: true, backupKeep: nil)
+            _ = try setPassword(readLocalPassword() ?? DefaultPassword.generate(), isDefault: true, backupKeep: nil)
             passwordError = nil
         } catch {
             passwordError = (error as? VaultError)?.message ?? "\(error)"
@@ -545,15 +549,36 @@ public final class VaultStore {
     /// password.
     public func ensurePasswordFile() {
         guard key != nil, usesDefaultPassword, let pw = defaultPasswordText else { return }
+        writePasswordFile(pw)
+    }
+
+    /// Write `pw` as this computer's password file in the backup folder. Another password that
+    /// lies under this computer's name is not lost: its backups need it (an earlier
+    /// installation on a computer of the same name, say), so that file is kept as "…-2.txt"
+    /// ("-3"…). Only something that is no default password — the file was edited by hand — is
+    /// overwritten.
+    private func writePasswordFile(_ pw: String) {
         let fm = FileManager.default
         let dir = backupDir
-        let mine = dir.appendingPathComponent(DefaultPassword.fileName(computer: computerName))
-        if DefaultPassword.read(mine) != pw {
+        let name = DefaultPassword.fileName(computer: computerName)
+        let mine = dir.appendingPathComponent(name)
+        let there = DefaultPassword.read(mine)
+        if there != pw {
+            if let there, DefaultPassword.looksGenerated(there) {
+                let base = String(name.dropLast(DefaultPassword.fileSuffix.count))
+                var n = 2
+                var kept = dir.appendingPathComponent("\(base)-\(n)\(DefaultPassword.fileSuffix)")
+                while fm.fileExists(atPath: kept.path) {
+                    n += 1
+                    kept = dir.appendingPathComponent("\(base)-\(n)\(DefaultPassword.fileSuffix)")
+                }
+                guard (try? fm.moveItem(at: mine, to: kept)) != nil else { return }
+            }
             guard (try? writeAtomic(Data(pw.utf8), to: mine, permissions: 0o600)) != nil else { return }
         }
-        for name in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
-        where DefaultPassword.isFileName(name) && name != mine.lastPathComponent {
-            let url = dir.appendingPathComponent(name)
+        for other in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+        where DefaultPassword.isFileName(other) && other != name {
+            let url = dir.appendingPathComponent(other)
             if DefaultPassword.read(url) == pw { try? fm.removeItem(at: url) }
         }
     }
@@ -601,6 +626,16 @@ public final class VaultStore {
         let before = defaultPasswordText
         let kdf = VaultCrypto.KdfParams.new()
         let newKey = try VaultCrypto.deriveKey(password: password, params: kdf)
+        if isDefault {
+            // A password nobody has typed is written down before anything is re-encrypted with
+            // it — here, and among the backups. Should the change stop half-way (the backups
+            // done, the connections file not), the password is not lost, and the next start
+            // goes on with the same one.
+            if readLocalPassword() != password {
+                try writeAtomic(Data(password.utf8), to: paths.localPasswordFile, permissions: 0o600)
+            }
+            writePasswordFile(password)
+        }
         var keys = [key!]
         if let k = readKeyFile() { keys.append(k) }
         keys += keptKeyFiles().compactMap(Self.readKey)
