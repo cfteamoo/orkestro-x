@@ -18,12 +18,29 @@ enum DialogColors {
     /// The outline of a tab (soft: the owner's variant 6).
     static let tabBorder = dynamic(light: 0xD1D1D6, dark: 0x3A3A3C)
     /// The strip behind the tabs. Light theme: the colour of the set chosen in Settings →
-    /// Appearance → Tabs → Colours (nil = the system's window colour). Dark theme: the system's
-    /// window background as measured on the owner's Mac, whatever the set.
+    /// Appearance → Tabs → Colors. Dark theme: the system's window background as measured on
+    /// the owner's Mac, whatever the set.
     static func tabStrip(_ colors: TabColors) -> Color {
-        let light = colors.strip.flatMap { NSColor(Color(hex: $0) ?? .white) } ?? NSColor.windowBackgroundColor
+        lightFrom(colors.strip, dark: 0x1E1E1E)
+    }
+    /// The background of Home and of the screens a tab shows before and after a session
+    /// (connecting, "Session ended"). Light theme: the strip's colour (the owner's wish, 0.73),
+    /// so the strip and the page below it are one colour. Dark theme: the grey of 0.56.
+    static func page(_ colors: TabColors) -> Color {
+        lightFrom(colors.strip, dark: 0x252527)
+    }
+    /// The active tab's sides in the light theme (0.73, the owner's choice of the mock-ups): a
+    /// 1-pt line a little darker than any strip of the sets, darker than the hairlines between
+    /// the other tabs.
+    static let tabActiveSide = Color.black.opacity(0.22)
+
+    private static func lightFrom(_ hex: String, dark: UInt32) -> Color {
+        let light = NSColor(Color(hex: hex) ?? .white)
         return Color(nsColor: NSColor(name: nil) { a in
-            a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(srgbRed: 0x1E / 255.0, green: 0x1E / 255.0, blue: 0x1E / 255.0, alpha: 1) : light
+            a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                ? NSColor(srgbRed: CGFloat(dark >> 16 & 0xFF) / 255, green: CGFloat(dark >> 8 & 0xFF) / 255,
+                          blue: CGFloat(dark & 0xFF) / 255, alpha: 1)
+                : light
         })
     }
     /// The active tab in the dark theme: a lighter grey on the strip. In the light theme the
@@ -40,8 +57,6 @@ enum DialogColors {
     /// Cards and messages at the lower right: almost opaque, as in Orkestro, so they read the
     /// same over a black terminal, a Windows desktop or Home.
     static let notice = dynamic(light: 0xFFFFFF, dark: 0x2C2C2E).opacity(0.96)
-    /// The grey of Home and of an ended session (the tone of the Settings window).
-    static let page = dynamic(light: 0xF2F2F4, dark: 0x252527)
 
     static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { a in

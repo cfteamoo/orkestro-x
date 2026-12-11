@@ -168,15 +168,11 @@ struct TabBackgrounds: View {
         let hover = g.hoverId
         // Settings → Appearance → Tabs → Style: flat rectangles (the default) or capsules.
         let rounded = model.settings.string("tabStyle") == "rounded"
-        // Light theme: the colours of the set chosen in Settings → Appearance → Tabs → Colours.
-        // Only the "accent" set tints the active tab with the accent colour and marks it: a thin
-        // outline on the capsule, a 2-pt line under the square tab. The dark theme keeps the grey
-        // active tab of 0.56 (the owner's choice, 9.12), whatever the set.
+        // Light theme: the active tab has the colour of the set chosen in Settings → Appearance →
+        // Tabs → Colors, with a 1-pt line on each side (square) or an outline in the same colour
+        // (rounded). The dark theme keeps the grey active tab of 0.56 (the owner's choice, 9.12).
         let dark = scheme == .dark
-        let colors = model.tabColors
-        let marks = !dark && colors.accentMarks
-        let activeFill = dark ? DialogColors.tabSelected
-            : colors.active.flatMap { Color(hex: $0) } ?? Color.accentColor.opacity(0.15)
+        let activeFill = dark ? DialogColors.tabSelected : Color(hex: model.tabColors.active) ?? .white
         // The company labels (the owner's choice: a small label in the top right corner, the
         // name stays in the middle). Drawn here because the tabs' scroll view is 28 pt tall and
         // clips what is above it.
@@ -210,7 +206,7 @@ struct TabBackgrounds: View {
                         if id == active {
                             c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(activeFill))
                             c.stroke(Path(roundedRect: shape.insetBy(dx: 0.5, dy: 0.5), cornerRadius: (h - 1) / 2),
-                                     with: .color(dark ? DialogColors.tabSelectedOutline : marks ? Color.accentColor.opacity(0.45) : .clear), lineWidth: 1)
+                                     with: .color(dark ? DialogColors.tabSelectedOutline : DialogColors.tabActiveSide), lineWidth: 1)
                         } else if id == hover {
                             c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(Color.primary.opacity(0.07)))
                         }
@@ -223,8 +219,15 @@ struct TabBackgrounds: View {
                         let r = CGRect(x: x0, y: 0, width: x1 - x0, height: size.height)
                         if id == active {
                             ctx.fill(Path(r), with: .color(activeFill))
-                            if marks {
-                                ctx.fill(Path(CGRect(x: r.minX, y: r.maxY - 2, width: r.width, height: 2)), with: .color(Color.accentColor))
+                            if !dark {
+                                // The sides only where they are the tab's own (not cut by the
+                                // strip's edge when the tab is scrolled halfway out).
+                                if f.minX >= lo - 0.5 {
+                                    ctx.fill(Path(CGRect(x: r.minX, y: 0, width: 1, height: r.height)), with: .color(DialogColors.tabActiveSide))
+                                }
+                                if f.maxX <= hi + 0.5 {
+                                    ctx.fill(Path(CGRect(x: r.maxX - 1, y: 0, width: 1, height: r.height)), with: .color(DialogColors.tabActiveSide))
+                                }
                             }
                         } else if id == hover {
                             ctx.fill(Path(r), with: .color(Color.primary.opacity(0.06)))
@@ -277,7 +280,8 @@ struct TabFramesKey: PreferenceKey {
 /// A tab's content; its shape is drawn by TabBackgrounds in one of two styles (Settings →
 /// Appearance → Tabs → Style). Square, the default: the strip's full height with a hairline on
 /// the right. Rounded: a capsule almost as tall as the row. Light theme: the strip and
-/// the active tab take the colours of the set chosen under Colours (TabColors). Dark theme: the
+/// the active tab take the colours of the set chosen under Colors (TabColors); the active tab has
+/// a thin line on each side, or an outline when rounded. Dark theme: the
 /// active tab is a lighter grey and the other tabs' names a bit dimmer. The active tab's name is
 /// a bit bolder; a closed session is dimmed. On hover the close button takes the icon's place.
 struct TabChip: View {

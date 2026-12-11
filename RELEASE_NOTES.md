@@ -1,5 +1,21 @@
 # Orkestro X release notes
 
+## 0.73
+
+- **New tab colour sets (light theme), lightest first:** "Like menus", "Like Finder",
+  "Light grey", "Like macOS tabs" (the default, the strip of 0.72's "Grey strip") and "Custom".
+  The active tab is white in all of them. "As in the system", "Blue tab" and "Dark grey strip"
+  are gone: a file that had one of them gets "Like macOS tabs".
+- **The active tab has a thin grey line on each side** (rounded tabs: an outline round the
+  capsule), so a white tab shows on the lightest strips too. The blue line and the blue tint of
+  0.58 – 0.72 are gone.
+- **The screens a tab shows before and after a session take the strip's colour:** connecting
+  (the VPN and the server steps), "Session ended" and Home. They were always a light blue-grey.
+
+The dark theme is unchanged.
+
+Not checked on a Mac: the sets, the lines, the screens' colour.
+
 ## 0.72
 
 - **Tab colours can be chosen (light theme).** Settings → Appearance → Tabs has a new item,

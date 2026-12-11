@@ -32,7 +32,7 @@ public struct Settings: Equatable, Sendable {
         "sidebarWidth": 280,
         "tabCompanyMode": "same",
         "tabStyle": "square",
-        "tabColors": "grey",
+        "tabColors": "macos",
         "tabStripColor": "#E8E8E8",
         "tabActiveColor": "#FFFFFF",
         "tabCompanyWidth": "medium",

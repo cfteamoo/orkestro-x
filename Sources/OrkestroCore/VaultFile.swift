@@ -93,6 +93,11 @@ extension VaultFile {
             if saved["filesConflict"]?.stringValue == "replace" { s.set("filesConflict", "ask") }
             s.set("defaultsVersion", 1)
         }
+        // 0.73: the tab colour sets of 0.72 were replaced; a set that no longer exists becomes
+        // the default (0.72's "grey" is the same colour as the new default).
+        if let set = saved["tabColors"]?.stringValue, TabColors.migrated(set) != set {
+            s.set("tabColors", TabColors.migrated(set))
+        }
         // Toolbars saved before the current version get the new buttons appended once.
         let savedVersion = saved["toolbarVersion"]?.intValue ?? 1
         if let savedToolbar = saved["toolbar"]?.arrayValue?.compactMap({ $0.stringValue }),

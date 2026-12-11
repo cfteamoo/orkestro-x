@@ -1371,19 +1371,23 @@ final class DeadServerTests: XCTestCase {
 }
 
 final class TabColorsTests: XCTestCase {
-    func testNewFileHasTheGreyStripAndAWhiteActiveTab() {
+    func testNewFileHasTheStripOfMacOSTabsAndAWhiteActiveTab() {
         let s = Settings()
-        XCTAssertEqual(s.string("tabColors"), TabColors.defaultSet)
+        XCTAssertEqual(s.string("tabColors"), "macos")
         let c = TabColors.of(set: s.string("tabColors"), customStrip: s.string("tabStripColor"), customActive: s.string("tabActiveColor"))
-        XCTAssertEqual(c, TabColors(strip: "#E8E8E8", active: "#FFFFFF", accentMarks: false))
+        XCTAssertEqual(c, TabColors(strip: "#E8E8E8", active: "#FFFFFF"))
     }
 
-    func testOnlyTheAccentSetHasAccentMarks() {
-        for set in TabColors.sets {
-            XCTAssertEqual(TabColors.of(set: set).accentMarks, set == "accent", set)
+    func testSetsGoFromTheLightestStripToTheDarkest() {
+        XCTAssertEqual(TabColors.sets, ["menu", "finder", "lightGrey", "macos", "custom"])
+        let strips = TabColors.sets.dropLast().map { TabColors.of(set: $0).strip }
+        XCTAssertEqual(strips, ["#F7F7F7", "#F1F2F2", "#EFEFEF", "#E8E8E8"])
+        func light(_ h: String) -> Int {
+            let v = Int(h.dropFirst(), radix: 16)!
+            return (v >> 16 & 0xFF) + (v >> 8 & 0xFF) + (v & 0xFF)
         }
-        XCTAssertNil(TabColors.of(set: "accent").active)
-        XCTAssertNil(TabColors.of(set: "system").strip)
+        XCTAssertEqual(strips.map(light), strips.map(light).sorted(by: >))
+        for set in TabColors.sets.dropLast() { XCTAssertEqual(TabColors.of(set: set).active, "#FFFFFF", set) }
     }
 
     func testCustomColoursAndFallback() {
@@ -1394,6 +1398,16 @@ final class TabColorsTests: XCTestCase {
         XCTAssertEqual(bad.strip, TabColors.defaultStrip)
         XCTAssertEqual(bad.active, TabColors.defaultActive)
         XCTAssertEqual(TabColors.of(set: "no such set"), TabColors.of(set: TabColors.defaultSet))
+    }
+
+    /// The sets of 0.72 that are gone become the default when a file is opened; the rest stay.
+    func testSetsOf072AreMigrated() throws {
+        let head = #"{"app":"orkestro","schema":2,"sentinel":{"ct":"a","iv":"b","tag":"c"},"nodes":[],"#
+        for (saved, now) in [("grey", "macos"), ("system", "macos"), ("darkGrey", "macos"), ("accent", "macos"),
+                             ("lightGrey", "lightGrey"), ("custom", "custom")] {
+            let f = try VaultFile.parse(Data((head + #""settings":{"tabColors":"\#(saved)"}}"#).utf8))
+            XCTAssertEqual(f.settings.string("tabColors"), now, saved)
+        }
     }
 
     func testEverySetHasAName() {
