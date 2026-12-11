@@ -1369,3 +1369,37 @@ final class DeadServerTests: XCTestCase {
         XCTAssertTrue(b.waitFreed(timeout: 10))
     }
 }
+
+final class TabColorsTests: XCTestCase {
+    func testNewFileHasTheGreyStripAndAWhiteActiveTab() {
+        let s = Settings()
+        XCTAssertEqual(s.string("tabColors"), TabColors.defaultSet)
+        let c = TabColors.of(set: s.string("tabColors"), customStrip: s.string("tabStripColor"), customActive: s.string("tabActiveColor"))
+        XCTAssertEqual(c, TabColors(strip: "#E8E8E8", active: "#FFFFFF", accentMarks: false))
+    }
+
+    func testOnlyTheAccentSetHasAccentMarks() {
+        for set in TabColors.sets {
+            XCTAssertEqual(TabColors.of(set: set).accentMarks, set == "accent", set)
+        }
+        XCTAssertNil(TabColors.of(set: "accent").active)
+        XCTAssertNil(TabColors.of(set: "system").strip)
+    }
+
+    func testCustomColoursAndFallback() {
+        let c = TabColors.of(set: "custom", customStrip: "#d0d0d0", customActive: " #F5F5F5 ")
+        XCTAssertEqual(c.strip, "#D0D0D0")
+        XCTAssertEqual(c.active, "#F5F5F5")
+        let bad = TabColors.of(set: "custom", customStrip: "grey", customActive: "")
+        XCTAssertEqual(bad.strip, TabColors.defaultStrip)
+        XCTAssertEqual(bad.active, TabColors.defaultActive)
+        XCTAssertEqual(TabColors.of(set: "no such set"), TabColors.of(set: TabColors.defaultSet))
+    }
+
+    func testEverySetHasAName() {
+        for set in TabColors.sets {
+            XCTAssertNotNil(L.en["settings.tabColorSets.\(set)"], set)
+            XCTAssertNotNil(L.ru["settings.tabColorSets.\(set)"], set)
+        }
+    }
+}

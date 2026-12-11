@@ -66,9 +66,9 @@ struct ReadyView: View {
                     .clipped()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                // Behind the toolbar row: the tab strip's colour (the grey of Home in the light
-                // theme, as up to 0.54).
-                .background(DialogColors.tabStrip, ignoresSafeAreaEdges: .top)
+                // Behind the toolbar row: the tab strip's colour (Settings → Appearance → Tabs →
+                // Colours).
+                .background(DialogColors.tabStrip(model.tabColors), ignoresSafeAreaEdges: .top)
                 // The icons and the tabs are WindowStrip, a title bar accessory; the window's own
                 // toolbar (MainWindow) only keeps the row's height.
             }

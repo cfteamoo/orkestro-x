@@ -160,6 +160,12 @@ final class AppModel {
 
     /// What the helpers' sandboxes hide: the folders of connections, backups and keys, with
     /// the backup folder chosen in Settings.
+    /// Settings → Appearance → Tabs → Colours (light theme).
+    var tabColors: TabColors {
+        TabColors.of(set: settings.string("tabColors"), customStrip: settings.string("tabStripColor"),
+                     customActive: settings.string("tabActiveColor"))
+    }
+
     var hiddenFolders: [String] {
         VaultPaths.privateFolders() + (store.chosenBackupDir.map { [$0.path] } ?? [])
     }

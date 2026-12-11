@@ -1,5 +1,22 @@
 # Orkestro X release notes
 
+## 0.72
+
+- **Tab colours can be chosen (light theme).** Settings → Appearance → Tabs has a new item,
+  "Colors", under "Style":
+  - **Grey strip** (the default): a grey strip with a white active tab, the look of 0.57.
+  - **Light grey strip** and **Dark grey strip**: the same with a lighter or a darker strip.
+  - **As in the system**: the strip in the system's window colour, the active tab grey.
+  - **Blue tab**: the look of 0.58 – 0.71, the active tab tinted with the accent colour, with
+    the line under a square tab and the outline round a rounded one.
+  - **Custom**: two more items, "Tab strip" and "Active tab", each opens the Colors window.
+
+  Only "Blue tab" has the accent line and outline. Tab names stay black whatever the colours.
+  After the update the tabs look like "Grey strip"; the style (square or rounded) stays as it
+  was. The dark theme is unchanged.
+
+Not checked on a Mac: the shades of every set, the two colour items.
+
 ## 0.71
 
 - **RDP: why the server closed the session.** When a working session is closed by the server,

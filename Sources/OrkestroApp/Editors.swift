@@ -17,15 +17,20 @@ enum DialogColors {
     static let separator = Color.primary.opacity(0.1)
     /// The outline of a tab (soft: the owner's variant 6).
     static let tabBorder = dynamic(light: 0xD1D1D6, dark: 0x3A3A3C)
-    /// The strip behind the tabs: in the light theme the grey of Home, as up to 0.54 (the owner
-    /// went back to it after trying the system's white and Safari's grey); in the dark theme the
-    /// system's window background as measured on the owner's Mac.
-    static let tabStrip = dynamic(light: 0xF2F2F4, dark: 0x1E1E1E)
+    /// The strip behind the tabs. Light theme: the colour of the set chosen in Settings →
+    /// Appearance → Tabs → Colours (nil = the system's window colour). Dark theme: the system's
+    /// window background as measured on the owner's Mac, whatever the set.
+    static func tabStrip(_ colors: TabColors) -> Color {
+        let light = colors.strip.flatMap { NSColor(Color(hex: $0) ?? .white) } ?? NSColor.windowBackgroundColor
+        return Color(nsColor: NSColor(name: nil) { a in
+            a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(srgbRed: 0x1E / 255.0, green: 0x1E / 255.0, blue: 0x1E / 255.0, alpha: 1) : light
+        })
+    }
     /// The active tab in the dark theme: a lighter grey on the strip. In the light theme the
-    /// active tab is tinted with the accent colour instead (TabBackgrounds).
+    /// active tab has the colour of the chosen set (TabBackgrounds).
     static let tabSelected = dynamic(light: 0xFFFFFF, dark: 0x58585C)
-    /// The thin outline of the active rounded tab in the dark theme. In the light theme the
-    /// outline is the accent colour (TabBackgrounds).
+    /// The thin outline of the active rounded tab in the dark theme. In the light theme only
+    /// the "accent" set has an outline, in the accent colour (TabBackgrounds).
     static let tabSelectedOutline = Color(nsColor: NSColor(name: nil) { a in
         a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.12) : NSColor.clear
     })

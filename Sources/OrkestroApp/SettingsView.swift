@@ -153,6 +153,16 @@ struct ListSettings: View {
                         Text(L.t("settings.tabStyles.\(m)")).tag(m)
                     }
                 }
+                // Light theme only: the strip's and the active tab's colours.
+                Picker(L.t("settings.tabColors"), selection: b.string("tabColors")) {
+                    ForEach(TabColors.sets, id: \.self) { m in
+                        Text(L.t("settings.tabColorSets.\(m)")).tag(m)
+                    }
+                }
+                if s.string("tabColors") == "custom" {
+                    TabColorRow(title: L.t("settings.tabStripColor"), hex: b.string("tabStripColor"), fallback: TabColors.defaultStrip)
+                    TabColorRow(title: L.t("settings.tabActiveColor"), hex: b.string("tabActiveColor"), fallback: TabColors.defaultActive)
+                }
                 Picker(L.t("settings.tabCompany"), selection: b.string("tabCompanyMode")) {
                     ForEach(["always", "same", "never"], id: \.self) { m in
                         Text(L.t("settings.tabCompanyModes.\(m)")).tag(m)
@@ -181,6 +191,27 @@ struct ListSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// One colour of the tabs' own set: a swatch that opens the macOS Colors window.
+struct TabColorRow: View {
+    let title: String
+    @Binding var hex: String
+    let fallback: String
+    @State private var panel = ColorPanelLink()
+
+    var body: some View {
+        let shown = Color(hex: TabColors.valid(hex) ?? fallback) ?? .white
+        LabeledContent(title) {
+            RoundedRectangle(cornerRadius: 5)
+                .fill(shown)
+                .frame(width: 44, height: 22)
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.25), lineWidth: 1))
+                .contentShape(Rectangle())
+                .onTapGesture { panel.open(start: shown) { hex = $0 } }
+                .help(L.t("settings.customColor"))
+        }
     }
 }
 
