@@ -1400,6 +1400,33 @@ final class TabColorsTests: XCTestCase {
         XCTAssertNil(TabColors.of(set: "macos").bar)
     }
 
+    /// Compact: rounded tabs and Finder's compact colours; back to normal: the style chosen
+    /// before and "finder". The compact set is never in use in the normal size.
+    func testSwitchingTheTabSize() {
+        var s = Settings()
+        s.set("tabStyle", "square")
+        s.set("tabColors", "lightGrey")
+        s.setTabSize("compact")
+        XCTAssertEqual(s.string("tabStyle"), "rounded")
+        XCTAssertEqual(TabColors.setName(in: s), "finderCompact")
+        s.set("tabColors", "macos")
+        XCTAssertEqual(TabColors.setName(in: s), "finderCompact")
+        s.set("tabStyle", "square")
+        s.setTabSize("normal")
+        XCTAssertEqual(s.string("tabStyle"), "square")
+        XCTAssertEqual(TabColors.setName(in: s), "finder")
+
+        var r = Settings()
+        r.set("tabStyle", "rounded")
+        r.setTabSize("compact")
+        r.setTabSize("normal")
+        XCTAssertEqual(r.string("tabStyle"), "rounded")
+        r.set("tabColors", "finderCompact")
+        XCTAssertEqual(TabColors.setName(in: r), "finder")
+        XCTAssertFalse(TabColors.normalSets.contains("finderCompact"))
+        XCTAssertEqual(TabColors.current(r), TabColors.of(set: "finder"))
+    }
+
     func testCustomColoursAndFallback() {
         let c = TabColors.of(set: "custom", customStrip: "#d0d0d0", customActive: " #F5F5F5 ")
         XCTAssertEqual(c.strip, "#D0D0D0")

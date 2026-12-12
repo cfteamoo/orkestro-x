@@ -290,7 +290,8 @@ struct TabBackgrounds: View {
                             ctx.fill(Path(CGRect(x: f.maxX - 0.5, y: 0, width: 0.5, height: size.height)), with: .color(DialogColors.tabBorder))
                         }
                     }
-                    if let label = labels[id] {
+                    // Compact size: the company is after the name (TabChip), not in the corner.
+                    if !compact, let label = labels[id] {
                         // In a capsule the label keeps clear of the round end.
                         let side: CGFloat = rounded || compact ? 12 : 7
                         let room = min(label.width ?? .greatestFiniteMagnitude, f.width - 2 * side)
@@ -383,19 +384,35 @@ struct TabChip: View {
             // The name in the middle. The company (the connection's folder) is a small label in
             // the tab's top right corner, drawn by TabBackgrounds above the 28 pt of the tab; here
             // it only makes a short tab wide enough for it (the label spans the icon's side too).
-            ZStack {
-                if let company {
-                    Text(company.text)
-                        .font(.system(size: TabBackgrounds.companyFont))
+            // Compact size: no room above the name in a 32-pt row, so the company follows it in
+            // grey, "Terminal Admin · Acme" (the owner's variant A, 0.77).
+            if compact, let company {
+                HStack(spacing: 0) {
+                    Text(tab.title)
                         .lineLimit(1)
-                        .frame(maxWidth: company.width)
-                        .padding(.horizontal, -16)
-                        .frame(height: 1)
-                        .hidden()
+                        .truncationMode(.middle)
+                        .layoutPriority(1)
+                    Text(" · " + company.text)
+                        .fontWeight(.regular)
+                        .foregroundStyle(Color.secondary.opacity(0.75))
+                        .lineLimit(1)
+                        .frame(maxWidth: company.width.map { $0 + 12 }, alignment: .leading)
                 }
-                Text(tab.kind == .home ? L.t("tabs.home") : tab.title)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+            } else {
+                ZStack {
+                    if let company {
+                        Text(company.text)
+                            .font(.system(size: TabBackgrounds.companyFont))
+                            .lineLimit(1)
+                            .frame(maxWidth: company.width)
+                            .padding(.horizontal, -16)
+                            .frame(height: 1)
+                            .hidden()
+                    }
+                    Text(tab.kind == .home ? L.t("tabs.home") : tab.title)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
         }
         .font(.system(size: compact ? 11 : 12, weight: active ? .medium : .regular))

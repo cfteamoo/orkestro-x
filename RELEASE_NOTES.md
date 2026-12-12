@@ -1,5 +1,18 @@
 # Orkestro X release notes
 
+## 0.77
+
+- **Settings → Appearance → Tabs: "Size" is the first item.**
+- **Compact size brings the rounded style and Finder's compact colours.** "Colors" is hidden
+  in the compact size; "Style" stays and can be changed. Going back to "Regular" brings back
+  the style chosen before "Compact" and the "Like Finder" colours. "Like Finder (compact)" is no
+  longer in the list in the regular size.
+- **Compact size: the company follows the tab's name in grey** ("Terminal Admin · Acme"); the
+  small label in the tab's corner overlapped the name in the 32-pt row. The regular size keeps
+  the corner label.
+
+Not checked on a Mac: the settings items, the company after the name.
+
 ## 0.76
 
 - **Compact tabs: clicks work again.** In 0.75 the compact row was drawn over the window's

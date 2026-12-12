@@ -145,35 +145,36 @@ struct ListSettings: View {
             }
             // The buttons are in the system toolbar, always compact and without labels.
             Section {
+                // First (the owner's wish, 0.77). Normal: the toolbar row of macOS. Compact: a
+                // plain title bar's row with the tabs in one capsule, as Finder's; it brings the
+                // rounded style and its own colours; going back brings the style chosen before
+                // and "finder" (Settings.setTabSize).
+                Picker(L.t("settings.tabSize"), selection: Binding(
+                    get: { s.string("tabSize") },
+                    set: { v in model.updateSettings { $0.setTabSize(v) } })) {
+                    ForEach(["normal", "compact"], id: \.self) { m in
+                        Text(L.t("settings.tabSizes.\(m)")).tag(m)
+                    }
+                }
                 Picker(L.t("settings.tabStyle"), selection: b.string("tabStyle")) {
                     ForEach(["square", "rounded"], id: \.self) { m in
                         Text(L.t("settings.tabStyles.\(m)")).tag(m)
                     }
                 }
-                // Normal: the toolbar row of macOS. Compact: a 34-pt row with the tabs in one
-                // capsule, as Finder's; it brings its own colours, and going back brings "finder"
-                // (the owner's choice, 0.75).
-                Picker(L.t("settings.tabSize"), selection: Binding(
-                    get: { s.string("tabSize") },
-                    set: { v in
-                        model.updateSettings {
-                            $0.set("tabSize", v)
-                            $0.set("tabColors", TabColors.set(forSize: v))
+                // Light theme only: the strip's and the active tab's colours. Hidden in the
+                // compact size, which always has its own (the owner's wish, 0.77).
+                if s.string("tabSize") != "compact" {
+                    Picker(L.t("settings.tabColors"), selection: Binding(
+                        get: { TabColors.setName(in: s) },
+                        set: { v in model.updateSettings { $0.set("tabColors", v) } })) {
+                        ForEach(TabColors.normalSets, id: \.self) { m in
+                            Text(L.t("settings.tabColorSets.\(m)")).tag(m)
                         }
-                    })) {
-                    ForEach(["normal", "compact"], id: \.self) { m in
-                        Text(L.t("settings.tabSizes.\(m)")).tag(m)
                     }
-                }
-                // Light theme only: the strip's and the active tab's colours.
-                Picker(L.t("settings.tabColors"), selection: b.string("tabColors")) {
-                    ForEach(TabColors.sets, id: \.self) { m in
-                        Text(L.t("settings.tabColorSets.\(m)")).tag(m)
+                    if TabColors.setName(in: s) == "custom" {
+                        TabColorRow(title: L.t("settings.tabStripColor"), hex: b.string("tabStripColor"), fallback: TabColors.defaultStrip)
+                        TabColorRow(title: L.t("settings.tabActiveColor"), hex: b.string("tabActiveColor"), fallback: TabColors.defaultActive)
                     }
-                }
-                if s.string("tabColors") == "custom" {
-                    TabColorRow(title: L.t("settings.tabStripColor"), hex: b.string("tabStripColor"), fallback: TabColors.defaultStrip)
-                    TabColorRow(title: L.t("settings.tabActiveColor"), hex: b.string("tabActiveColor"), fallback: TabColors.defaultActive)
                 }
                 Picker(L.t("settings.tabCompany"), selection: b.string("tabCompanyMode")) {
                     ForEach(["always", "same", "never"], id: \.self) { m in

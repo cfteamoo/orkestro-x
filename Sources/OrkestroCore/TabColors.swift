@@ -35,6 +35,23 @@ public struct TabColors: Equatable, Sendable {
         size == "compact" ? "finderCompact" : "finder"
     }
 
+    /// The sets offered under Colors in the normal size: all but the compact size's own (0.77;
+    /// in the compact size the item is hidden and its set is always used).
+    public static let normalSets = sets.filter { $0 != "finderCompact" }
+
+    /// The set in use: the compact size always has its own; the normal size never has it (a
+    /// file that chose it in 0.75 – 0.76 gets "finder", as going back to normal gives).
+    public static func setName(in s: Settings) -> String {
+        if s.string("tabSize") == "compact" { return "finderCompact" }
+        let set = s.string("tabColors")
+        return set == "finderCompact" ? "finder" : set
+    }
+
+    /// The colours in use (see `setName(in:)`).
+    public static func current(_ s: Settings) -> TabColors {
+        of(set: setName(in: s), customStrip: s.string("tabStripColor"), customActive: s.string("tabActiveColor"))
+    }
+
     /// The colours of a set. `customStrip` and `customActive` are used by "custom" only; a
     /// value that is not "#RRGGBB" falls back to the default set's colour. An unknown set is
     /// the default one.
@@ -64,5 +81,25 @@ public struct TabColors: Equatable, Sendable {
         let s = hex.trimmingCharacters(in: .whitespaces).uppercased()
         guard s.count == 7, s.hasPrefix("#"), s.dropFirst().allSatisfy({ $0.isHexDigit }) else { return nil }
         return s
+    }
+}
+
+extension Settings {
+    /// Settings → Appearance → Tabs → Size (the owner's choices, 0.75 and 0.77). Compact: the
+    /// rounded style and Finder's compact colours; the style chosen before is kept and comes
+    /// back with the normal size, the colours come back as "finder".
+    public mutating func setTabSize(_ size: String) {
+        let was = string("tabSize")
+        guard size != was else { return }
+        if size == "compact" {
+            set("tabStyleNormal", string("tabStyle"))
+            set("tabStyle", "rounded")
+        } else {
+            let before = string("tabStyleNormal")
+            if before == "square" || before == "rounded" { set("tabStyle", before) }
+            set("tabStyleNormal", "")
+        }
+        set("tabSize", size)
+        set("tabColors", TabColors.set(forSize: size))
     }
 }

@@ -38,6 +38,9 @@ public struct Settings: Equatable, Sendable {
         // Settings → Appearance → Tabs → Size: "normal" (the toolbar row of macOS) or "compact"
         // (a 34-pt row of our own with the tabs in one capsule, as Finder's and TextEdit's).
         "tabSize": "normal",
+        // The tab style chosen before switching to the compact size; it comes back with the
+        // normal size ("" = none saved).
+        "tabStyleNormal": "",
         "tabStripColor": "#E8E8E8",
         "tabActiveColor": "#FFFFFF",
         "tabCompanyWidth": "medium",
