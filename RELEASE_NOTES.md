@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 0.84
+
+- **Tabs, Square and Rounded styles:** the grey bar reaches the end of the row, the VPN
+  indicator inside it on the right; the tabs keep the width of their names; a separator follows
+  the last tab (none next to the active tab or the one under the pointer).
+
+Not checked on a Mac: the bar's length, the indicator inside it, many tabs scrolled.
+
 ## 0.83
 
 - **Tabs → Outline** (Square and Rounded styles): the active tab's outline in one of three

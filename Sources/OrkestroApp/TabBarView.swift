@@ -85,16 +85,23 @@ struct TabBarView: View {
             .scrollIndicators(.never)
             // An explicit width (the strip minus the indicator): nothing left to negotiate.
             .frame(width: tabsWidth, height: Self.height, alignment: .leading)
-            // Behind the scroll view, not in it (it would clip them to its own height).
-            .backgroundPreferenceValue(TabAnchorsKey.self) { anchors in TabBackgrounds(anchors: anchors) }
             // Inside the same toolbar item: as an item of its own, its changing width made
             // macOS re-lay the toolbar and now and then hide it in ».
             // The wrapper is always there, so its width goes back to 0 with the indicator.
+            // Square and rounded: inside the grey bar, which reaches the strip's end (0.84), away
+            // from its rounded end.
             HStack(spacing: 0) { VpnIndicator() }
+                .padding(.trailing, TabColors.isBarStyle(TabColors.style(in: model.settings)) ? 8 : 0)
                 .fixedSize()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { vpnWidth = $0 }
         }
         .frame(width: width, height: Self.height)
+        // Behind the whole strip, not in the scroll view (it would clip them to its own height):
+        // the grey bar of the square and rounded styles reaches the strip's end, under the VPN
+        // indicator; the tabs are drawn up to the indicator.
+        .backgroundPreferenceValue(TabAnchorsKey.self) { anchors in
+            TabBackgrounds(anchors: anchors, tabsEnd: tabsWidth)
+        }
         .coordinateSpace(name: "strip")
         .background(MenuAnchor(box: anchor))
         .onPreferenceChange(StripFramesKey.self) { f in TabMenuMonitor.shared.frames = f }
@@ -160,6 +167,8 @@ struct TabBackgrounds: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     let anchors: [String: Anchor<CGRect>]
+    /// Where the tabs' scroll view ends in this view: the VPN indicator is after it.
+    let tabsEnd: CGFloat
     static let companyFont: CGFloat = 9.5
     /// Square and rounded styles: the grey bar that holds the tabs fills the row less 2 pt above,
     /// below and on the left (the owner's design, 0.80: 36 pt in the regular 40-pt row, 28 pt in
@@ -205,11 +214,11 @@ struct TabBackgrounds: View {
             let order = anchors.map { ($0.key, proxy[$0.value]) }.sorted { $0.1.minX < $1.1.minX }
             Canvas { ctx, size in
                 // The scroll view's visible part, in this view (which reaches past it on the left).
-                let lo = left, hi = size.width
-                // Square and rounded: from the first tab to the end of the last one (the owner's
-                // wish, 0.76), not further than the strip.
+                let lo = left, hi = min(size.width, lo + tabsEnd)
+                // Square and rounded: from the first tab to the strip's end, the VPN indicator
+                // inside it (the owner's wish, 0.84; 0.76 – 0.83 ended at the last tab).
                 let cb = Self.compactBar(row: size.height)
-                let barEnd = min(hi - cb.gap, order.last.map { $0.1.maxX } ?? lo)
+                let barEnd = size.width - cb.gap
                 let bar = CGRect(x: lo + cb.gap, y: (size.height - cb.height) / 2,
                                  width: max(0, barEnd - lo - cb.gap), height: cb.height)
                 let barRadius: CGFloat = rounded ? bar.height / 2 : 6
@@ -228,6 +237,8 @@ struct TabBackgrounds: View {
                     if barStyle {
                         var c = ctx
                         c.clip(to: Path(roundedRect: bar, cornerRadius: barRadius))
+                        // A tab scrolled under the VPN indicator is not drawn there.
+                        c.clip(to: Path(CGRect(x: lo, y: 0, width: max(0, hi - lo), height: size.height)))
                         let shape = CGRect(x: f.minX, y: bar.minY, width: f.width, height: bar.height)
                         let r: CGFloat = rounded ? shape.height / 2 : barRadius
                         if id == active {
@@ -239,9 +250,9 @@ struct TabBackgrounds: View {
                         } else if id == hover {
                             c.fill(Path(roundedRect: shape, cornerRadius: r), with: .color(Color.primary.opacity(0.06)))
                         }
-                        // Between two plain tabs only: none after the last tab, none next to
+                        // Between two plain tabs and after the last one (0.84); none next to
                         // the active tab or the one under the pointer.
-                        if id != active, id != hover, let next, next != active, next != hover {
+                        if id != active, id != hover, next == nil || (next != active && next != hover), f.maxX <= hi + 0.5 {
                             let lineH = min(20, (bar.height * 0.57).rounded())
                             c.fill(Path(CGRect(x: f.maxX - 0.5, y: size.height / 2 - lineH / 2, width: 1, height: lineH)),
                                    with: .color(DialogColors.compactSeparator))
