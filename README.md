@@ -1,11 +1,26 @@
 # Orkestro X
 
-A native macOS connection manager: a tree of folders and servers, tabs with RDP, an SSH terminal
-and files (SFTP, FTP, FTPS), saved passwords in an encrypted file, a VPN brought up before a
-connection, import from Remote Desktop Manager.
+A native macOS connection manager for Remote Desktop, SSH and FTP/SFTP (Swift, AppKit + SwiftUI).
 
-Orkestro X is the Swift (AppKit + SwiftUI) version of [Orkestro](https://github.com/cfteamoo/orkestro),
-an Electron app. The two live side by side and keep separate files.
+**Orkestro for Windows**: [cfteamoo/orkestro-w](https://github.com/cfteamoo/orkestro-w).
+
+- **Remote Desktop** on FreeRDP 3, in a helper process of its own, in a sandbox: NLA,
+  certificates, clipboard with files in both directions, sound.
+- **SSH** in a terminal drawn by SwiftTerm.
+- **Files** over SFTP, FTPS and FTP: browse, upload and download (drag and drop with Finder),
+  rename, delete. SSH, SFTP and FTP run in a helper process per tab, in a sandbox.
+- **Connection tree** with folders, drag and drop, search; sessions in tabs.
+- **VPN** of macOS brought up before a connection and taken down after the last tab.
+- **Passwords encrypted** (AES-256-GCM, key from the password with Argon2id). Every file has a
+  password: one the app makes or your own; this Mac can remember it.
+- **Backups** of the connections file, restore, a folder of your choice.
+- **Sharing** with another Orkestro: `.orkestro-share` files, encrypted with their own password.
+- **Remote Desktop Manager**: import and export of `.rdm` files, passwords included.
+- **Updates**: checks this repository's releases; beta versions if you turn them on.
+- English and Russian.
+
+Connections are kept in `~/Documents/Orkestro X/Connections.orkestro`. The file formats are the
+same as in Orkestro for Windows: files and `.orkestro-share` exports open in both.
 
 Builds so far are pre-releases (0.N): see [Releases](https://github.com/cfteamoo/orkestro-x/releases)
 and `RELEASE_NOTES.md`. What 1.0 must do is in `docs/FEATURES.md`; where things stand is in
