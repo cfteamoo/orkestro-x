@@ -135,9 +135,6 @@ struct ListSettings: View {
                 Picker(L.t("settings.fontWeight"), selection: b.string("listFontWeight")) {
                     ForEach(["regular", "medium", "semibold"], id: \.self) { Text(L.t("settings.weights.\($0)")).tag($0) }
                 }
-                Picker(L.t("settings.letterSpacing"), selection: b.string("listLetterSpacing")) {
-                    ForEach(["normal", "tight", "tighter"], id: \.self) { Text(L.t("settings.spacings.\($0)")).tag($0) }
-                }
                 Picker(L.t("settings.rowHeight"), selection: b.int("listRowHeight")) {
                     ForEach([22, 24, 28], id: \.self) { Text("\($0) px").tag($0) }
                 }

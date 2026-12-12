@@ -173,6 +173,7 @@ struct TabBackgrounds: View {
         // (rounded). The dark theme keeps the grey active tab of 0.56 (the owner's choice, 9.12).
         let dark = scheme == .dark
         let activeFill = dark ? DialogColors.tabSelected : Color(hex: model.tabColors.active) ?? .white
+        let side = DialogColors.tabActiveSide(model.tabColors)
         // The company labels (the owner's choice: a small label in the top right corner, the
         // name stays in the middle). Drawn here because the tabs' scroll view is 28 pt tall and
         // clips what is above it.
@@ -206,7 +207,7 @@ struct TabBackgrounds: View {
                         if id == active {
                             c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(activeFill))
                             c.stroke(Path(roundedRect: shape.insetBy(dx: 0.5, dy: 0.5), cornerRadius: (h - 1) / 2),
-                                     with: .color(dark ? DialogColors.tabSelectedOutline : DialogColors.tabActiveSide), lineWidth: 1)
+                                     with: .color(dark ? DialogColors.tabSelectedOutline : side), lineWidth: 1)
                         } else if id == hover {
                             c.fill(Path(roundedRect: shape, cornerRadius: h / 2), with: .color(Color.primary.opacity(0.07)))
                         }
@@ -221,12 +222,14 @@ struct TabBackgrounds: View {
                             ctx.fill(Path(r), with: .color(activeFill))
                             if !dark {
                                 // The sides only where they are the tab's own (not cut by the
-                                // strip's edge when the tab is scrolled halfway out).
-                                if f.minX >= lo - 0.5 {
-                                    ctx.fill(Path(CGRect(x: r.minX, y: 0, width: 1, height: r.height)), with: .color(DialogColors.tabActiveSide))
+                                // strip's edge when the tab is scrolled halfway out). No left
+                                // side on the first tab at the column's edge: the sidebar's
+                                // border is there already, two lines read as one thick one (0.74).
+                                if f.minX >= lo - 0.5 && r.minX > 0.5 {
+                                    ctx.fill(Path(CGRect(x: r.minX, y: 0, width: 1, height: r.height)), with: .color(side))
                                 }
                                 if f.maxX <= hi + 0.5 {
-                                    ctx.fill(Path(CGRect(x: r.maxX - 1, y: 0, width: 1, height: r.height)), with: .color(DialogColors.tabActiveSide))
+                                    ctx.fill(Path(CGRect(x: r.maxX - 1, y: 0, width: 1, height: r.height)), with: .color(side))
                                 }
                             }
                         } else if id == hover {

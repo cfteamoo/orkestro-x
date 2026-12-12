@@ -29,10 +29,19 @@ enum DialogColors {
     static func page(_ colors: TabColors) -> Color {
         lightFrom(colors.strip, dark: 0x252527)
     }
-    /// The active tab's sides in the light theme (0.73, the owner's choice of the mock-ups): a
-    /// 1-pt line a little darker than any strip of the sets, darker than the hairlines between
-    /// the other tabs.
-    static let tabActiveSide = Color.black.opacity(0.22)
+    /// The active tab's sides in the light theme (0.73, the owner's choice of the mock-ups): the
+    /// colour of the long line under the strip (the system separator, about 10 % black) laid
+    /// over the strip's colour, so both lines are one grey on every set (0.74; 0.73 drew 22 %
+    /// black over the white tab, which was darker).
+    static func tabActiveSide(_ colors: TabColors) -> Color {
+        let strip = NSColor(Color(hex: colors.strip) ?? .white).usingColorSpace(.sRGB) ?? .white
+        let line = NSColor.separatorColor.usingColorSpace(.sRGB) ?? NSColor(white: 0, alpha: 0.1)
+        let a = line.alphaComponent
+        func mix(_ s: CGFloat, _ l: CGFloat) -> CGFloat { l * a + s * (1 - a) }
+        return Color(nsColor: NSColor(srgbRed: mix(strip.redComponent, line.redComponent),
+                                      green: mix(strip.greenComponent, line.greenComponent),
+                                      blue: mix(strip.blueComponent, line.blueComponent), alpha: 1))
+    }
 
     private static func lightFrom(_ hex: String, dark: UInt32) -> Color {
         let light = NSColor(Color(hex: hex) ?? .white)

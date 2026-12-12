@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 0.74
+
+- **The active tab's side lines are the grey of the long line under the tabs** on every colour
+  set (they were darker in 0.73). Rounded tabs: the outline too.
+- **No double line at the left of the first tab:** next to the sidebar the tab has no left line
+  of its own, the sidebar's border is there.
+- **"Letter spacing" is gone** from Settings → Appearance; the tree always uses the normal spacing.
+
+Not checked on a Mac: the lines' grey, the first tab's left edge.
+
 ## 0.73
 
 - **New tab colour sets (light theme), lightest first:** "Like menus", "Like Finder",

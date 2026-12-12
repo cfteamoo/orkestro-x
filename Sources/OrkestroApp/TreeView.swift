@@ -181,7 +181,6 @@ struct TreeRow: View {
             } else {
                 Text(node.name.isEmpty ? L.t("common.unnamed") : node.name)
                     .font(.system(size: CGFloat(s.int("listFontSize")), weight: live ? liveWeight : fontWeight))
-                    .tracking(tracking)
                     .foregroundStyle(active ? Color.white : (s.string("contrast") == "normal" ? Color.primary : DialogColors.strongText))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -268,14 +267,6 @@ struct TreeRow: View {
         case "medium": return .medium
         case "semibold": return .semibold
         default: return .regular
-        }
-    }
-
-    private var tracking: CGFloat {
-        switch model.settings.string("listLetterSpacing") {
-        case "tight": return -0.2
-        case "tighter": return -0.4
-        default: return 0
         }
     }
 }

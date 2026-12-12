@@ -17,6 +17,8 @@ public struct Settings: Equatable, Sendable {
         "contrast": "high",
         "listFontSize": 13,
         "listFontWeight": "regular",
+        // Orkestro's letter spacing of the tree; no longer shown or used (0.74), kept so the file
+        // stays the same for Orkestro.
         "listLetterSpacing": "normal",
         "listRowHeight": 24,
         "listTextRendering": "macos",
