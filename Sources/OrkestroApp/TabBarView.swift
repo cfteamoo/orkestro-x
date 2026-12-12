@@ -88,17 +88,13 @@ struct TabBarView: View {
             // Inside the same toolbar item: as an item of its own, its changing width made
             // macOS re-lay the toolbar and now and then hide it in ».
             // The wrapper is always there, so its width goes back to 0 with the indicator.
-            // Square and rounded: inside the grey bar, which reaches the strip's end (0.84), away
-            // from its rounded end.
             HStack(spacing: 0) { VpnIndicator() }
-                .padding(.trailing, TabColors.isBarStyle(TabColors.style(in: model.settings)) ? 8 : 0)
                 .fixedSize()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { vpnWidth = $0 }
         }
         .frame(width: width, height: Self.height)
-        // Behind the whole strip, not in the scroll view (it would clip them to its own height):
-        // the grey bar of the square and rounded styles reaches the strip's end, under the VPN
-        // indicator; the tabs are drawn up to the indicator.
+        // Behind the whole strip, not in the scroll view (it would clip them to its own height);
+        // the tabs are drawn up to the VPN indicator.
         .backgroundPreferenceValue(TabAnchorsKey.self) { anchors in
             TabBackgrounds(anchors: anchors, tabsEnd: tabsWidth)
         }
@@ -170,10 +166,10 @@ struct TabBackgrounds: View {
     /// Where the tabs' scroll view ends in this view: the VPN indicator is after it.
     let tabsEnd: CGFloat
     static let companyFont: CGFloat = 9.5
-    /// Square and rounded styles: the grey bar that holds the tabs fills the row less 2 pt above,
-    /// below and on the left (the owner's design, 0.80: 36 pt in the regular 40-pt row, 28 pt in
-    /// the compact 32-pt one). The active tab fills the bar's height, with the bar's corners and
-    /// a 1-pt outline in the light theme (the owner's choice, 0.82; before: 2 pt inside it).
+    /// Square and rounded styles: the band of the active tab, the row less 2 pt above, below and
+    /// on the left (36 pt in the regular 40-pt row, 28 pt in the compact 32-pt one), with a 1-pt
+    /// outline in the light theme (0.82 – 0.83). Since 0.85 no grey bar holds the tabs: the row
+    /// has the Colors fill, as with flat tabs (the owner's wish).
     static func compactBar(row: CGFloat) -> (gap: CGFloat, height: CGFloat) {
         let h = max(18, row - 4)
         return (max(0, (row - h) / 2), h)
@@ -185,7 +181,7 @@ struct TabBackgrounds: View {
         let active = model.activeTabId
         let hover = g.hoverId
         // Settings → Appearance → Tabs → Style: flat (tabs over the row's height), square or rounded
-        // (all tabs in one grey bar with small corners or as a capsule, the active one inside).
+        // (the active tab a shape 2 pt inside the row, small corners or a capsule; 0.85).
         let style = TabColors.style(in: model.settings)
         let barStyle = TabColors.isBarStyle(style)
         let rounded = style == "rounded"
@@ -198,8 +194,6 @@ struct TabBackgrounds: View {
         let outline = DialogColors.tabActiveOutline(model.settings)
         // Compact size: the company follows the name (TabChip), there is no room in the corner.
         let compact = model.compactTabs
-        let barFill = DialogColors.compactBar(model.tabColors)
-        let barBorder = DialogColors.compactBarBorder(model.tabColors)
         // The company labels (the owner's choice: a small label in the top right corner, the
         // name stays in the middle). Drawn here because the tabs' scroll view is 28 pt tall and
         // clips what is above it.
@@ -215,18 +209,11 @@ struct TabBackgrounds: View {
             Canvas { ctx, size in
                 // The scroll view's visible part, in this view (which reaches past it on the left).
                 let lo = left, hi = min(size.width, lo + tabsEnd)
-                // Square and rounded: from the first tab to the strip's end, the VPN indicator
-                // inside it (the owner's wish, 0.84; 0.76 – 0.83 ended at the last tab).
+                // Square and rounded: the band the active tab fills, 2 pt inside the row (no grey
+                // bar since 0.85: the row itself has the Colors fill, as with flat tabs).
                 let cb = Self.compactBar(row: size.height)
-                let barEnd = size.width - cb.gap
-                let bar = CGRect(x: lo + cb.gap, y: (size.height - cb.height) / 2,
-                                 width: max(0, barEnd - lo - cb.gap), height: cb.height)
+                let bar = CGRect(x: lo, y: (size.height - cb.height) / 2, width: max(0, hi - lo), height: cb.height)
                 let barRadius: CGFloat = rounded ? bar.height / 2 : 6
-                if barStyle && bar.width > 0 {
-                    ctx.fill(Path(roundedRect: bar, cornerRadius: barRadius), with: .color(barFill))
-                    ctx.stroke(Path(roundedRect: bar.insetBy(dx: 0.25, dy: 0.25), cornerRadius: barRadius - 0.25),
-                               with: .color(barBorder), lineWidth: 0.5)
-                }
                 for (i, (id, f)) in order.enumerated() {
                     var x0 = max(f.minX, lo)
                     let x1 = min(f.maxX, hi)
@@ -236,7 +223,6 @@ struct TabBackgrounds: View {
                     let next = i + 1 < order.count ? order[i + 1].0 : nil
                     if barStyle {
                         var c = ctx
-                        c.clip(to: Path(roundedRect: bar, cornerRadius: barRadius))
                         // A tab scrolled under the VPN indicator is not drawn there.
                         c.clip(to: Path(CGRect(x: lo, y: 0, width: max(0, hi - lo), height: size.height)))
                         let shape = CGRect(x: f.minX, y: bar.minY, width: f.width, height: bar.height)

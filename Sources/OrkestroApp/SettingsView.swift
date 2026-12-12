@@ -160,23 +160,16 @@ struct ListSettings: View {
                         Text(L.t("settings.tabStyles.\(m)")).tag(m)
                     }
                 }
-                // Light theme only. Flat: the strip and the active tab. Square and rounded: the grey
-                // bar (stored apart, so each style keeps its own choice; the owner's wish, 0.81).
+                // Light theme only: the strip and the active tab, the same for every style (0.85).
                 let style = TabColors.style(in: s)
-                let colorsKey = TabColors.colorsKey(forStyle: style)
                 Picker(L.t("settings.tabColors"), selection: Binding(
-                    get: { TabColors.isBarStyle(style) ? TabColors.capsuleSetName(in: s) : TabColors.setName(in: s) },
-                    set: { v in model.updateSettings { $0.set(colorsKey, v) } })) {
+                    get: { TabColors.setName(in: s) },
+                    set: { v in model.updateSettings { $0.set("tabColors", v) } })) {
                     ForEach(TabColors.sets, id: \.self) { m in
                         Text(L.t("settings.tabColorSets.\(m)")).tag(m)
                     }
                 }
-                if TabColors.isBarStyle(style) {
-                    if TabColors.capsuleSetName(in: s) == "custom" {
-                        TabColorRow(title: L.t("settings.tabCapsuleColor"), hex: b.string("tabCapsuleColor"), fallback: TabColors.defaultStrip)
-                        TabColorRow(title: L.t("settings.tabActiveColor"), hex: b.string("tabActiveColor"), fallback: TabColors.defaultActive)
-                    }
-                } else if TabColors.setName(in: s) == "custom" {
+                if TabColors.setName(in: s) == "custom" {
                     TabColorRow(title: L.t("settings.tabStripColor"), hex: b.string("tabStripColor"), fallback: TabColors.defaultStrip)
                     TabColorRow(title: L.t("settings.tabActiveColor"), hex: b.string("tabActiveColor"), fallback: TabColors.defaultActive)
                 }

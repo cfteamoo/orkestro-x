@@ -43,15 +43,8 @@ enum DialogColors {
                                       blue: mix(strip.blueComponent, line.blueComponent), alpha: 1))
     }
 
-    /// Square and rounded tab styles: the grey bar that holds the tabs (Capsule color), its
-    /// 0.5-pt border and the short lines between tabs, as measured in Finder and TextEdit
-    /// (macOS 26, light theme).
-    static func compactBar(_ colors: TabColors) -> Color {
-        lightFrom(colors.bar ?? colors.strip, dark: 0x2C2C2E)
-    }
-    static func compactBarBorder(_ colors: TabColors) -> Color {
-        lightFrom(colors.barBorder ?? "#DCDCDC", dark: 0x3A3A3C)
-    }
+    /// Square and rounded tab styles: the short lines between tabs, as measured in Finder and
+    /// TextEdit (macOS 26, light theme).
     static let compactSeparator = dynamic(light: 0xCCCCCC, dark: 0x48484A)
     /// The active tab's outline in the square and rounded styles, light theme only (0.82;
     /// Settings → Appearance → Tabs → Outline since 0.83).

@@ -1380,7 +1380,6 @@ final class TabColorsTests: XCTestCase {
         XCTAssertNil(s.raw["toolbarIconSize"])
         XCTAssertEqual(TabColors.pageSetName(in: s), "finder")
         XCTAssertEqual(TabColors.current(s), TabColors(strip: "#F1F2F2", active: "#FFFFFF"))
-        XCTAssertEqual(TabColors.capsuleSetName(in: s), "macos")
     }
 
     func testSetsGoFromTheLightestStripToTheDarkest() {
@@ -1400,25 +1399,17 @@ final class TabColorsTests: XCTestCase {
         XCTAssertEqual(TabColors.of(set: "no such set"), TabColors.of(set: TabColors.defaultSet))
     }
 
-    /// Square and rounded: a white strip, Tabs → Colors gives the grey bar (its own setting);
-    /// flat: Tabs → Colors gives the strip. Background → Color gives the screens, whatever the
-    /// style and size (0.81).
+    /// Tabs → Colors gives the strip and the active tab whatever the style (0.85); Background →
+    /// Color gives the screens, whatever the style and size (0.81).
     func testColoursByStyle() {
         var s = Settings()
         s.set("tabColors", "lightGrey")
         s.set("pageColors", "menu")
         var c = TabColors.current(s)
         XCTAssertEqual(c.strip, "#EFEFEF")
-        XCTAssertNil(c.bar)
         XCTAssertEqual(c.page, "#F7F7F7")
         s.set("tabStyle", "rounded")
-        c = TabColors.current(s)
-        XCTAssertEqual(c.strip, "#FFFFFF")
-        XCTAssertEqual(c.bar, "#E8E8E8")
-        XCTAssertEqual(c.barBorder, "#DCDCDC")
-        XCTAssertEqual(c.page, "#F7F7F7")
-        XCTAssertEqual(TabColors.colorsKey(forStyle: "rounded"), "tabCapsuleColors")
-        XCTAssertEqual(TabColors.colorsKey(forStyle: "flat"), "tabColors")
+        XCTAssertEqual(TabColors.current(s), c)
         XCTAssertEqual(TabColors.outline(in: s), "#C7C7CC")
         s.set("tabOutline", "step")
         XCTAssertEqual(TabColors.outline(in: s), "#BCBCC0")
@@ -1426,19 +1417,19 @@ final class TabColorsTests: XCTestCase {
         XCTAssertEqual(TabColors.outline(in: s), "#D1D1D6")
         s.set("tabOutline", "gone")
         XCTAssertEqual(TabColors.outlineName(in: s), "lighter")
-        s.set("tabCapsuleColors", "custom")
-        s.set("tabCapsuleColor", "#e0e0e0")
+        s.set("tabColors", "custom")
+        s.set("tabStripColor", "#e0e0e0")
         s.set("tabActiveColor", "#FAFAFA")
         s.set("tabSize", "compact")
         c = TabColors.current(s)
-        XCTAssertEqual(c.bar, "#E0E0E0")
+        XCTAssertEqual(c.strip, "#E0E0E0")
         XCTAssertEqual(c.active, "#FAFAFA")
         s.set("pageColors", "custom")
         s.set("pageColor", "#ececec")
         XCTAssertEqual(TabColors.current(s).page, "#ECECEC")
         s.set("tabStyle", "flat")
-        XCTAssertEqual(TabColors.current(s).strip, "#EFEFEF")
-        XCTAssertEqual(TabColors.current(s).active, "#FFFFFF")
+        XCTAssertEqual(TabColors.current(s).strip, "#E0E0E0")
+        XCTAssertEqual(TabColors.current(s).active, "#FAFAFA")
     }
 
     /// A file saved before 0.80 with "square" (the flat look) gets "flat" once; a "square"

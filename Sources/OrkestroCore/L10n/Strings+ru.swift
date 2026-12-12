@@ -604,7 +604,6 @@ extension L {
         "settings.speeds.slow": "Медленно",
         "settings.systemColor": "Системный",
         "settings.tabActiveColor": "Активная вкладка",
-        "settings.tabCapsuleColor": "Капсула",
         "settings.tabColorSets.custom": "Свои",
         "settings.tabColorSets.finder": "Как в Finder",
         "settings.tabColorSets.lightGrey": "Светло-серая",

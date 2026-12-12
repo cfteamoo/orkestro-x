@@ -604,7 +604,6 @@ extension L {
         "settings.speeds.slow": "Slow",
         "settings.systemColor": "System",
         "settings.tabActiveColor": "Active tab",
-        "settings.tabCapsuleColor": "Capsule",
         "settings.tabColorSets.custom": "Custom",
         "settings.tabColorSets.finder": "Like Finder",
         "settings.tabColorSets.lightGrey": "Light grey",

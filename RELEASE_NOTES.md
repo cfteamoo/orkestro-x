@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 0.85
+
+- **Tabs, Square and Rounded styles:** no grey bar any more — the whole row has the colour
+  chosen under Colors, as with Flat; the active tab is a shape 2 pt inside the row (small
+  corners or a capsule) with its outline.
+- **Tabs → Colors** is one setting for all three styles (the row and the active tab); the
+  separate bar colour of Square and Rounded is gone.
+
+Not checked on a Mac: the row and the active tab in both styles and sizes.
+
 ## 0.84
 
 - **Tabs, Square and Rounded styles:** the grey bar reaches the end of the row, the VPN

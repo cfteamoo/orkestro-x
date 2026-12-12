@@ -42,9 +42,6 @@ public struct Settings: Equatable, Sendable {
         "tabSize": "normal",
         "tabStripColor": "#E8E8E8",
         "tabActiveColor": "#FFFFFF",
-        // Square and rounded styles: the grey bar's colour (Tabs → Colors for these styles).
-        "tabCapsuleColors": "macos",
-        "tabCapsuleColor": "#E8E8E8",
         // Square and rounded styles: the active tab's outline ("step", "lighter", "lightest").
         "tabOutline": "lighter",
         // Settings → Appearance → Background → Color: the screens in a tab (Home, connecting,
