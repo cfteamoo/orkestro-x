@@ -10,7 +10,9 @@ A native macOS connection manager for Remote Desktop, SSH and FTP/SFTP (Swift, A
 - **Files** over SFTP, FTPS and FTP: browse, upload and download (drag and drop with Finder),
   rename, delete. SSH, SFTP and FTP run in a helper process per tab, in a sandbox.
 - **Connection tree** with folders, drag and drop, search; sessions in tabs.
-- **VPN** of macOS brought up before a connection and taken down after the last tab.
+- **VPN without a separate client**: the VPN connections already set up in macOS (System Settings →
+  VPN) are set once on a folder; Orkestro X connects the right one before a session and
+  disconnects it after the last tab.
 - **Passwords encrypted** (AES-256-GCM, key from the password with Argon2id). Every file has a
   password: one the app makes or your own; this Mac can remember it.
 - **Backups** of the connections file, restore, a folder of your choice.
@@ -25,6 +27,47 @@ same as in Orkestro for Windows: files and `.orkestro-share` exports open in bot
 Builds so far are pre-releases (0.N): see [Releases](https://github.com/cfteamoo/orkestro-x/releases)
 and `RELEASE_NOTES.md`. What 1.0 must do is in `docs/FEATURES.md`; where things stand is in
 `docs/STATUS.md`.
+
+## Screenshots
+
+<img src="docs/screenshots/main-window.png" width="860" alt="The main window: the connection tree">
+
+### Appearance
+
+Almost everything in the window can be set: the tree's order, the icons' colour, weight and size,
+the text's size and weight, row height and contrast, the tabs' style, size and colours, the
+background, the toolbar.
+
+<img src="docs/screenshots/appearance.png" width="860" alt="Settings: Appearance">
+
+### Remote Desktop
+
+The options of FreeRDP at hand: full Retina resolution, picture scale, resolution, colour depth,
+graphics mode (GFX with H.264, without H.264, classic) that a folder or a connection can override,
+drawing with Metal or Core Graphics.
+
+<img src="docs/screenshots/rdp-settings.png" width="430" alt="Settings: RDP">
+
+### VPN
+
+No separate VPN client: Orkestro X uses the VPN connections already set up in macOS. A VPN is set
+once on a folder; before a session the app connects it and waits for it, after the last tab it
+disconnects it. It can disconnect another company's VPN first and asks before switching.
+
+<img src="docs/screenshots/folder-vpn.png" width="430" alt="A folder's properties: its VPN"> <img src="docs/screenshots/vpn-settings.png" width="430" alt="Settings: VPN">
+
+### SSH, SFTP and FTP
+
+A terminal for SSH; files over SFTP, FTP and FTPS in a tab of their own, opened from the SSH
+connection in one click.
+
+<img src="docs/screenshots/ssh.png" width="860" alt="An SSH session">
+
+<img src="docs/screenshots/sftp.png" width="860" alt="Files over SFTP">
+
+### Menus
+
+<img src="docs/screenshots/menu-rdp.png" width="182" alt="The menu of an RDP connection"> <img src="docs/screenshots/menu-ssh.png" width="269" alt="The menu of an SSH connection">
 
 ## Requirements
 
