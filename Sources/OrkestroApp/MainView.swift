@@ -66,8 +66,9 @@ struct ReadyView: View {
                     .clipped()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                // Behind the toolbar row: the tab strip's colour (Settings → Appearance → Tabs →
-                // Colors).
+                // Under the tabs: Background → Color (the screen without tabs shows it; 0.81).
+                .background(DialogColors.page(model.tabColors), ignoresSafeAreaEdges: [])
+                // Behind the toolbar row only: the tab strip's colour (Tabs → Colors).
                 .background(DialogColors.tabStrip(model.tabColors), ignoresSafeAreaEdges: .top)
                 // The icons and the tabs are WindowStrip, a title bar accessory; the window's own
                 // toolbar (MainWindow) only keeps the row's height; the compact size has none.

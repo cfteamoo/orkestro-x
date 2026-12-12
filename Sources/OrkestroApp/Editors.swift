@@ -24,9 +24,8 @@ enum DialogColors {
         lightFrom(colors.strip, dark: 0x1E1E1E)
     }
     /// The background of Home and of the screens a tab shows before and after a session
-    /// (connecting, "Session ended"). Light theme: the colour of the set chosen under Colors —
-    /// the flat style's strip (the owner's wish, 0.73); with the square and rounded styles the
-    /// strip is white and Colors gives only this background (0.80). Dark theme: the grey of 0.56.
+    /// (connecting, "Session ended", no tabs). Light theme: Settings → Appearance → Background →
+    /// Color, whatever the tab style (0.81). Dark theme: the grey of 0.56.
     static func page(_ colors: TabColors) -> Color {
         lightFrom(colors.page, dark: 0x252527)
     }

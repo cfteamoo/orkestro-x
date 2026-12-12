@@ -1,5 +1,17 @@
 # Orkestro X release notes
 
+## 0.81
+
+- **Settings → Appearance → Background → Color** (new section, before Toolbar): the background
+  of Home, the connecting screen, "Session ended" and the screen without tabs, whatever the tab
+  style. The same greys as the tabs' colours and "Custom"; "Like Finder" by default.
+- **Tabs → Colors** now depends on the style: Flat — only the tab strip (and the active tab);
+  Square and Rounded — the grey bar. The "Capsule color" item is gone. Each keeps its own
+  choice: "Like Finder" for Flat, "Like macOS tabs" for the bar by default.
+- The temporary "Icon size" item of the toolbar is gone; the icons are 17 pt, as before 0.78.
+
+Not checked on a Mac: the Background section, the Colors item per style, the screen without tabs.
+
 ## 0.80
 
 - **Tabs: three styles, each the same in both sizes.** Settings → Appearance → Tabs → Style:

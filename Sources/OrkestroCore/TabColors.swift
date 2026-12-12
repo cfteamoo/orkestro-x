@@ -1,22 +1,23 @@
 import Foundation
 
-/// Settings → Appearance → Tabs: the tab bar's colours in the light theme (the dark theme has one
-/// look and does not read this). Three styles (0.80, the owner's design):
-/// - "flat": tabs over the row's whole height; the row and the active tab take the colours of
-///   the set chosen under Colors;
+/// Settings → Appearance → Tabs and Background: the tab bar's and the screens' colours in the
+/// light theme (the dark theme has one look and does not read this). Three tab styles (0.80):
+/// - "flat": tabs over the row's whole height; Tabs → Colors gives the row and the active tab;
 /// - "square" and "rounded": a white row (as Finder's) with all tabs in one grey bar — small
-///   corners or a capsule — the active tab a white shape inside it; Colors gives the screens'
-///   background and the active tab, Capsule color gives the bar.
-/// The screens shown in a tab before and after a session (connecting, "Session ended", Home)
-/// take `page`.
+///   corners or a capsule — the active tab a white shape inside it; Tabs → Colors gives the bar
+///   (stored apart, so each style keeps its own choice, 0.81).
+/// Background → Color gives the screens shown in a tab before and after a session (connecting,
+/// "Session ended", Home, no tabs) — `page`, whatever the style (0.81).
 public struct TabColors: Equatable, Sendable {
     /// The names of the sets, strips lightest first, then the user's own colours. The greys were
     /// measured by the owner on his Mac (light theme).
     public static let sets = ["menu", "finder", "lightGrey", "macos", "custom"]
     /// Colors of a new file: Finder's grey (the owner's choice, 0.80).
     public static let defaultSet = "finder"
-    /// Capsule color of a new file: the grey of macOS's own tabs (measured in Finder and TextEdit).
+    /// The bar's colour of a new file: the grey of macOS's own tabs (measured in Finder and TextEdit).
     public static let defaultCapsuleSet = "macos"
+    /// Background → Color of a new file: Finder's grey (the owner's choice, 0.81).
+    public static let defaultPageSet = "finder"
     public static let defaultStrip = "#E8E8E8"
     public static let defaultActive = "#FFFFFF"
     /// The 0.5-pt border of the grey bar (Finder's).
@@ -55,18 +56,33 @@ public struct TabColors: Equatable, Sendable {
     /// The Colors set in use (an unknown one is the default).
     public static func setName(in s: Settings) -> String { migrated(s.string("tabColors")) }
 
-    /// The Capsule color set in use.
+    /// The bar's set in use (square and rounded styles).
     public static func capsuleSetName(in s: Settings) -> String {
         let v = s.string("tabCapsuleColors")
         return sets.contains(v) ? v : defaultCapsuleSet
     }
 
+    /// Background → Color: the set in use.
+    public static func pageSetName(in s: Settings) -> String {
+        let v = s.string("pageColors")
+        return sets.contains(v) ? v : defaultPageSet
+    }
+
+    /// The settings key that Tabs → Colors edits for a style: the row's set for flat tabs, the
+    /// bar's set for square and rounded.
+    public static func colorsKey(forStyle style: String) -> String {
+        isBarStyle(style) ? "tabCapsuleColors" : "tabColors"
+    }
+
     /// The colours in use, for the style in use.
     public static func current(_ s: Settings) -> TabColors {
-        let set = of(set: setName(in: s), customStrip: s.string("tabStripColor"), customActive: s.string("tabActiveColor"))
-        guard isBarStyle(style(in: s)) else { return set }
-        let capsule = of(set: capsuleSetName(in: s), customStrip: s.string("tabCapsuleColor")).strip
-        return TabColors(strip: "#FFFFFF", active: set.active, bar: capsule, barBorder: barBorderColor, page: set.strip)
+        let page = of(set: pageSetName(in: s), customStrip: s.string("pageColor")).strip
+        guard isBarStyle(style(in: s)) else {
+            let set = of(set: setName(in: s), customStrip: s.string("tabStripColor"), customActive: s.string("tabActiveColor"))
+            return TabColors(strip: set.strip, active: set.active, page: page)
+        }
+        let bar = of(set: capsuleSetName(in: s), customStrip: s.string("tabCapsuleColor"), customActive: s.string("tabActiveColor"))
+        return TabColors(strip: "#FFFFFF", active: bar.active, bar: bar.strip, barBorder: barBorderColor, page: page)
     }
 
     /// The colours of a set. `customStrip` and `customActive` are used by "custom" only; a

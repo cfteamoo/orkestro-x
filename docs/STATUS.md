@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.80** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.81** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **0.81 (not checked on a Mac):** Background → Color (`pageColors` / `pageColor`, default "finder") gives `TabColors.page` for every style; Tabs → Colors edits `tabColors` (flat) or `tabCapsuleColors` (square, rounded) — `TabColors.colorsKey(forStyle:)`; the detail column's background is the page colour under the tabs and the strip colour behind the toolbar row. `toolbarIconSize` removed (icons 17 pt).
 - **0.80 (not checked on a Mac):** `tabStyle` "flat" / "square" / "rounded" (`TabColors.styles`, `isBarStyle`, `style(in:)`); saved "square" → "flat" once (`defaultsVersion` 2). `tabSize` only picks the row (toolbar or not); `setTabSize` / `tabStyleNormal` / `finderCompact` removed. `TabColors.current`: flat — strip = set; square/rounded — white strip, `page` = set's strip, `bar` = `tabCapsuleColors` / `tabCapsuleColor` (default "macos"). `TabBackgrounds.compactBar(row:)` = row − 4. Company in the corner in the regular size, after the name in compact.
 - **0.79 (not checked on a Mac):** `helper.c` no longer sends FreeRDP's blank (white-filled) screen buffer: `ork_post_connect` sends only SIZE, `ork_desktop_resize` sends SIZE only for a new size (FreeRDP also calls it when the graphics pipeline starts). FRAME now comes only from `ork_end_paint`, the server's drawing. `RdpSession.hasPicture` keeps `ConnectingOverlay` until the first FRAME.
 - **0.77 (not checked on a Mac):** "Size" first; `Settings.setTabSize` (compact: `tabStyleNormal` keeps the style, "rounded", colours "finderCompact"; normal: the kept style, "finder"); `TabColors.setName(in:)` / `current(_:)` — compact always "finderCompact", normal never; Colors hidden in compact, `normalSets` in normal. Compact: the company after the name ("name · company", grey) in `TabChip`, no corner label. 0.78: `toolbarIconSize` 13–17 pt (Settings → Appearance → Toolbar → Icon size, temporary: the owner picks the compact size's icon size, then it is fixed and the item removed); `compactToolbar` removed. In 0.78 the RDP code of 0.75 – 0.76 was removed (the owner's choice) but the black background of `RdpCanvasView`: no `hasPicture`, no `emptyFrameNext`, no black backgrounds of the picture layers, no redraw on a new size.

@@ -28,9 +28,6 @@ public struct Settings: Equatable, Sendable {
         "typeCustomColors": ["folder": "", "rdp": "", "ssh": "", "ftp": ""],
         "rdpRenderer": "metal",
         "toolbarSize": "small",
-        // The toolbar icons' size in points (0.78, for a while: the owner picks the size that
-        // suits the compact tab size, then it is fixed and the item goes). 17 = as before.
-        "toolbarIconSize": 17,
         "toolbarLabels": false,
         "toolbar": ["new-rdp", "new-ssh", "new-folder", "properties", "copy-user", "copy-pass", "settings", "collapse"],
         "toolbarVersion": 3,
@@ -45,9 +42,13 @@ public struct Settings: Equatable, Sendable {
         "tabSize": "normal",
         "tabStripColor": "#E8E8E8",
         "tabActiveColor": "#FFFFFF",
-        // Square and rounded styles: the grey bar's colour (a set of Colors, or "custom").
+        // Square and rounded styles: the grey bar's colour (Tabs → Colors for these styles).
         "tabCapsuleColors": "macos",
         "tabCapsuleColor": "#E8E8E8",
+        // Settings → Appearance → Background → Color: the screens in a tab (Home, connecting,
+        // "Session ended", no tabs). A set of the tabs' greys, or "custom".
+        "pageColors": "finder",
+        "pageColor": "#F1F2F2",
         "tabCompanyWidth": "medium",
         "tabCompanyPlain": true,
         "showHome": true,

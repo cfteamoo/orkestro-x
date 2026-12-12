@@ -160,31 +160,25 @@ struct ListSettings: View {
                         Text(L.t("settings.tabStyles.\(m)")).tag(m)
                     }
                 }
-                // Light theme only. Flat: the strip and the active tab. Square and rounded: the
-                // background of the screens in a tab and the active tab (the strip is white).
+                // Light theme only. Flat: the strip and the active tab. Square and rounded: the grey
+                // bar (stored apart, so each style keeps its own choice; the owner's wish, 0.81).
+                let style = TabColors.style(in: s)
+                let colorsKey = TabColors.colorsKey(forStyle: style)
                 Picker(L.t("settings.tabColors"), selection: Binding(
-                    get: { TabColors.setName(in: s) },
-                    set: { v in model.updateSettings { $0.set("tabColors", v) } })) {
+                    get: { TabColors.isBarStyle(style) ? TabColors.capsuleSetName(in: s) : TabColors.setName(in: s) },
+                    set: { v in model.updateSettings { $0.set(colorsKey, v) } })) {
                     ForEach(TabColors.sets, id: \.self) { m in
                         Text(L.t("settings.tabColorSets.\(m)")).tag(m)
                     }
                 }
-                if TabColors.setName(in: s) == "custom" {
-                    TabColorRow(title: L.t("settings.tabStripColor"), hex: b.string("tabStripColor"), fallback: TabColors.defaultStrip)
-                    TabColorRow(title: L.t("settings.tabActiveColor"), hex: b.string("tabActiveColor"), fallback: TabColors.defaultActive)
-                }
-                // Square and rounded: the grey bar that holds the tabs (the owner's wish, 0.80).
-                if TabColors.isBarStyle(TabColors.style(in: s)) {
-                    Picker(L.t("settings.tabCapsuleColors"), selection: Binding(
-                        get: { TabColors.capsuleSetName(in: s) },
-                        set: { v in model.updateSettings { $0.set("tabCapsuleColors", v) } })) {
-                        ForEach(TabColors.sets, id: \.self) { m in
-                            Text(L.t("settings.tabColorSets.\(m)")).tag(m)
-                        }
-                    }
+                if TabColors.isBarStyle(style) {
                     if TabColors.capsuleSetName(in: s) == "custom" {
                         TabColorRow(title: L.t("settings.tabCapsuleColor"), hex: b.string("tabCapsuleColor"), fallback: TabColors.defaultStrip)
+                        TabColorRow(title: L.t("settings.tabActiveColor"), hex: b.string("tabActiveColor"), fallback: TabColors.defaultActive)
                     }
+                } else if TabColors.setName(in: s) == "custom" {
+                    TabColorRow(title: L.t("settings.tabStripColor"), hex: b.string("tabStripColor"), fallback: TabColors.defaultStrip)
+                    TabColorRow(title: L.t("settings.tabActiveColor"), hex: b.string("tabActiveColor"), fallback: TabColors.defaultActive)
                 }
                 Picker(L.t("settings.tabCompany"), selection: b.string("tabCompanyMode")) {
                     ForEach(["always", "same", "never"], id: \.self) { m in
@@ -205,11 +199,23 @@ struct ListSettings: View {
                 Hint(L.t("settings.tabCompanyHint"))
             }
             // One row per button, as in Orkestro: icon and name, order arrows and a switch.
+            // Background (the owner's wish, 0.81): Home, the connecting screen, "Session ended" and
+            // the screen without tabs. Light theme only. Before the toolbar, the last section.
             Section {
-                // For a while (0.78): to pick the icon size that suits the compact tab size.
-                Picker(L.t("settings.toolbarIconSize"), selection: b.int("toolbarIconSize")) {
-                    ForEach(13...17, id: \.self) { Text("\($0) pt").tag($0) }
+                Picker(L.t("settings.backgroundColor"), selection: Binding(
+                    get: { TabColors.pageSetName(in: s) },
+                    set: { v in model.updateSettings { $0.set("pageColors", v) } })) {
+                    ForEach(TabColors.sets, id: \.self) { m in
+                        Text(L.t("settings.tabColorSets.\(m)")).tag(m)
+                    }
                 }
+                if TabColors.pageSetName(in: s) == "custom" {
+                    TabColorRow(title: L.t("settings.sections.background"), hex: b.string("pageColor"), fallback: TabColors.of(set: "finder").strip)
+                }
+            } header: {
+                Text(L.t("settings.sections.background"))
+            }
+            Section {
                 ToolbarEditor()
             } header: {
                 Text(L.t("settings.sections.toolbar"))

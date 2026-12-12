@@ -59,8 +59,8 @@ struct SidebarToolbar: View {
 
     var body: some View {
         let buttons = model.settings.toolbar.filter { OrkestroCore.Settings.allToolbarButtons.contains($0) }
-        // Settings → Appearance → Toolbar → Icon size (13–17 pt, for a while; 17 as before).
-        row(buttons, size: CGFloat(min(17, max(13, model.settings.int("toolbarIconSize")))))
+        // 17 pt (0.78 – 0.80 had a temporary Icon size item; the owner kept 17).
+        row(buttons, size: 17)
     }
 
     private var rowWidth: CGFloat? { width.map { max(30, $0.rounded(.down)) } }
