@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.75** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.76** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **0.76 (not checked on a Mac):** compact = only the toolbar taken away (`MainWindow.applyTabSize`); the strip stays a title bar accessory (a `.leading` accessory can't make the title bar taller, per AppKit's documentation), so the row is a plain title bar's height; `TabBackgrounds.compactBar(row:)` fits the capsule (28 pt at most, equal gaps), the capsule ends at the last tab. 0.75's overlay over the content got no left clicks (macOS 26 issue, FB18201935 on Apple's forums). RDP: `emptyFrameNext` skips the helper's empty frame after each `size`; `hasPicture` waits for the first real frame after "connected"; RDP view background black.
 - **0.75 (not checked on a Mac):** `tabSize` "normal" / "compact" (`AppModel.compactTabs`). Compact: `MainWindow.applyTabSize` takes the toolbar away and hides the title bar accessory (`StripAccessory.setHidden`); `ReadyView` draws `WindowStrip(inTitlebar: false)` over the window's top at `bar.x` (right of the zoom button), 34 pt (`AppModel.compactRow`), and pads both columns by the difference to the title bar (`titlebarHeight`). `TabBackgrounds` draws one capsule (`compactBar`, border `compactBarBorder`), the active tab inset 2 pt, 16-pt lines `compactSeparator`. Colour set "finderCompact" (`TabColors.bar`, `barBorder`); `TabColors.set(forSize:)`. RDP: `RdpSession.hasPicture` keeps `ConnectingOverlay` until the first `frameEnd` (5 s at most); picture layers black.
 - **0.73 (not checked on a Mac):** the light theme's strip and active tab come from the `tabColors` setting (`TabColors` in the core: "menu" #F7F7F7, "finder" #F1F2F2, "lightGrey" #EFEFEF, "macos" #E8E8E8 — the default —, "custom" with `tabStripColor` and `tabActiveColor`; the sets of 0.72 that are gone become "macos" when a file is opened). The active tab is white with a 1-pt line on each side (`DialogColors.tabActiveSide`: since 0.74 the system separator over the strip's colour, as the long line under the strip; none on the left of the first tab at the sidebar), an outline when rounded. `DialogColors.page(colors)` gives Home, the connecting screen and "Session ended" the strip's colour in the light theme.
 - **0.55 and 0.56 are not checked yet.** 0.58: light theme back to the colours of 0.54 (strip `DialogColors.tabStrip`, active tab tinted with the accent colour; 0.59: the capsule outlined in it; the square tab underlined), dark theme as in 0.56, "square" the default; a rounded tab is as tall as the row less `capsuleInset`. Tab styles: the `tabStyle` setting ("rounded", the default, or

@@ -16,8 +16,12 @@ final class RdpSession {
     private(set) var info: [String: String] = [:]
     /// The server's first picture has been shown. Until then the tab keeps the connecting
     /// screen: the server says "connected" about half a second before it sends a picture, and
-    /// in between the empty view flashed (0.75, the owner's recording).
+    /// in between the empty view flashed (the owner's recordings, 0.75 and 0.76).
     private(set) var hasPicture = false
+    /// The next frame is the helper's own empty one: it sends one right after every new size
+    /// (just before "connected", and when the server changes the desktop's size). It is not
+    /// the server's picture (0.75 took it for one).
+    @ObservationIgnored private var emptyFrameNext = false
     @ObservationIgnored private(set) var ready = false
     @ObservationIgnored private var helper: RdpHelperProcess?
     @ObservationIgnored private var waiter: CheckedContinuation<Void, Error>?
@@ -70,6 +74,7 @@ final class RdpSession {
         helper = h
         ready = false
         hasPicture = false
+        emptyFrameNext = false
         helperError = nil
         helperErrorRaw = false
         serverEnded = nil
@@ -122,13 +127,18 @@ final class RdpSession {
         guard h === helper else { return }
         switch e {
         case .size(let w, let hgt):
+            emptyFrameNext = true
             remoteSize = CGSize(width: w, height: hgt)
             canvas.resizeFramebuffer(width: w, height: hgt)
         case .tile(let x, let y, let w, let hgt, let rgba):
             canvas.drawTile(x: x, y: y, width: w, height: hgt, rgba: rgba)
         case .frameEnd:
             canvas.present()
-            if !hasPicture { hasPicture = true }
+            if emptyFrameNext {
+                emptyFrameNext = false
+            } else if ready && !hasPicture {
+                hasPicture = true
+            }
         case .info(let text):
             var d: [String: String] = [:]
             for line in text.split(separator: "\n") {
@@ -356,8 +366,10 @@ struct RdpTab: View {
         let s = Sessions.shared.rdp[tabId]
         ZStack(alignment: .top) {
             if let s {
+                // Black behind the remote picture (the owner's choice, 0.76): empty for a moment
+                // or around a picture of another size, it is black, as in Microsoft's client.
                 RdpHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
-                    .background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: [])
+                    .background(Color.black, ignoresSafeAreaEdges: [])
             }
             if let st {
                 if st.status == .connecting || (st.status == .ready && s?.hasPicture == false)

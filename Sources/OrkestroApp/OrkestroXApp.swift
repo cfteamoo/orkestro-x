@@ -109,9 +109,8 @@ final class MainWindow: NSObject, NSToolbarDelegate {
     }
 
     /// Settings → Appearance → Tabs → Size. Normal: the compact toolbar of macOS keeps the title
-    /// bar row's height, the icons and tabs are a title bar accessory (StripAccessory). Compact:
-    /// no toolbar, so the title bar is only as tall as the window buttons need; our own row
-    /// (ReadyView) is drawn over the window's top and the accessory is hidden.
+    /// bar row 40 pt tall. Compact: no toolbar, so the row is a plain title bar. Either way the
+    /// icons and tabs are a title bar accessory (StripAccessory), which takes the row's height.
     func applyTabSize() {
         guard let w = window, let tb = toolbar else { return }
         let compact = AppModel.shared.compactTabs
@@ -121,7 +120,6 @@ final class MainWindow: NSObject, NSToolbarDelegate {
             w.toolbar = tb
             w.toolbarStyle = .unifiedCompact
         }
-        StripAccessory.setHidden(compact)
     }
 
     private func make() -> NSWindow {

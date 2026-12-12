@@ -64,7 +64,7 @@ struct TabBarView: View {
                     }
                     // Compact size: the tabs start inside the capsule, as far from its edge as
                     // the capsule is from the row's top.
-                    .padding(.leading, model.compactTabs ? TabBackgrounds.compactGap : 0)
+                    .padding(.leading, model.compactTabs ? TabBackgrounds.compactBar(row: model.bar.height).gap : 0)
                     // Tabs never shrink: a stack offers its flexible children equal shares, and
                     // tabs that could truncate took just half the strip and squeezed into it.
                     .fixedSize(horizontal: true, vertical: false)
@@ -163,10 +163,13 @@ struct TabBackgrounds: View {
     /// The rounded style: a tab is a capsule over the row's height, less this much above and
     /// below it.
     static let capsuleInset: CGFloat = 2
-    /// Compact size: the gap between the row's edges and the capsule that holds the tabs (the
-    /// row is 34 pt, the capsule 28), and the active tab's inset inside it (24 pt tall), as in
-    /// Finder.
-    static let compactGap: CGFloat = 3
+    /// Compact size: the capsule that holds the tabs is 28 pt as Finder's, less where the row is
+    /// lower (macOS decides the row: a plain title bar), and as far from the row's left edge as
+    /// from its top and bottom; the active tab sits 2 pt inside it.
+    static func compactBar(row: CGFloat) -> (gap: CGFloat, height: CGFloat) {
+        let h = max(18, min(TabBarView.height, row - 4))
+        return (max(0, (row - h) / 2), h)
+    }
     static let compactActiveInset: CGFloat = 2
 
     var body: some View {
@@ -203,10 +206,14 @@ struct TabBackgrounds: View {
             Canvas { ctx, size in
                 // The scroll view's visible part, in this view (which reaches past it on the left).
                 let lo = left, hi = size.width
-                let bar = CGRect(x: lo + Self.compactGap, y: (size.height - TabBarView.height) / 2,
-                                 width: max(0, hi - lo - 2 * Self.compactGap), height: TabBarView.height)
+                // Compact: from the first tab to the end of the last one (the owner's wish, 0.76),
+                // not further than the strip.
+                let cb = Self.compactBar(row: size.height)
+                let barEnd = min(hi - cb.gap, order.last.map { $0.1.maxX } ?? lo)
+                let bar = CGRect(x: lo + cb.gap, y: (size.height - cb.height) / 2,
+                                 width: max(0, barEnd - lo - cb.gap), height: cb.height)
                 let barRadius: CGFloat = rounded ? bar.height / 2 : 6
-                if compact {
+                if compact && bar.width > 0 {
                     ctx.fill(Path(roundedRect: bar, cornerRadius: barRadius), with: .color(barFill))
                     ctx.stroke(Path(roundedRect: bar.insetBy(dx: 0.25, dy: 0.25), cornerRadius: barRadius - 0.25),
                                with: .color(barBorder), lineWidth: 0.5)
@@ -233,7 +240,8 @@ struct TabBackgrounds: View {
                         // Between two plain tabs only: none after the last tab, none next to
                         // the active tab or the one under the pointer.
                         if id != active, id != hover, let next, next != active, next != hover {
-                            c.fill(Path(CGRect(x: f.maxX - 0.5, y: size.height / 2 - 8, width: 1, height: 16)),
+                            let lineH = min(16, bar.height - 8)
+                            c.fill(Path(CGRect(x: f.maxX - 0.5, y: size.height / 2 - lineH / 2, width: 1, height: lineH)),
                                    with: .color(DialogColors.compactSeparator))
                         }
                     } else if rounded {

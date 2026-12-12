@@ -52,7 +52,6 @@ struct ReadyView: View {
                 set: { model.sidebarVisible = $0 != .detailOnly }
             )) {
                 SidebarView()
-                    .padding(.top, compactExtra)
                     .navigationSplitViewColumnWidth(min: 220, ideal: CGFloat(model.settings.int("sidebarWidth")), max: 520)
                     .background(WindowX(trailing: true) { x in if abs((model.sidebarMaxX ?? -9999) - x) >= 1 { model.sidebarMaxX = x } })
                     .toolbar(removing: .sidebarToggle)
@@ -66,27 +65,17 @@ struct ReadyView: View {
                     }
                     .clipped()
                 }
-                .padding(.top, compactExtra)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 // Behind the toolbar row: the tab strip's colour (Settings → Appearance → Tabs →
                 // Colors).
                 .background(DialogColors.tabStrip(model.tabColors), ignoresSafeAreaEdges: .top)
                 // The icons and the tabs are WindowStrip, a title bar accessory; the window's own
-                // toolbar (MainWindow) only keeps the row's height. Compact size: see below.
+                // toolbar (MainWindow) only keeps the row's height; the compact size has none.
             }
             // 60 pt up: clear of a remote Windows taskbar (40 pt on Windows 10, 48 on 11).
             NotificationStack()
                 .padding(.trailing, 12)
                 .padding(.bottom, 60)
-        }
-        // Compact tab size: no toolbar; the icons and the tabs are a row of our own over the
-        // window's top, from the window buttons on (StripView measures where).
-        .overlay(alignment: .topLeading) {
-            if model.compactTabs {
-                WindowStrip(inTitlebar: false)
-                    .offset(x: model.bar.x)
-                    .ignoresSafeArea(.container, edges: .top)
-            }
         }
         .onChange(of: model.settings.string("tabSize")) { MainWindow.shared.applyTabSize() }
         // Home hidden while it is the active tab: the last session instead (as in Orkestro).
@@ -102,11 +91,6 @@ struct ReadyView: View {
         .sheet(item: $model.credentialAsk) { ask in CredentialSheet(ask: ask) }
         .sheet(item: $model.importFlow) { flow in ImportSheet(flow: flow) }
         .sheet(item: $model.exportFlow) { flow in ExportSheet(flow: flow) }
-    }
-
-    /// Compact tab size: the columns start under the title bar; our row is taller by this much.
-    private var compactExtra: CGFloat {
-        model.compactTabs ? max(0, model.bar.height - model.titlebarHeight) : 0
     }
 
     private var homeHiddenActive: Bool {

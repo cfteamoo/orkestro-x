@@ -31,7 +31,9 @@ final class RdpCanvasView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        // Black behind the picture (0.76): the window's colour flashed white while the picture
+        // was being made anew, and showed around a picture of another size.
+        layer?.backgroundColor = NSColor.black.cgColor
         picture.contentsGravity = .resize
         // Under the remote picture: black, as a screen with nothing on it yet (a new size or a
         // new texture is empty for a moment; it flashed the window's white, 0.75).

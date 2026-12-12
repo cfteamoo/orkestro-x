@@ -1,5 +1,22 @@
 # Orkestro X release notes
 
+## 0.76
+
+- **Compact tabs: clicks work again.** In 0.75 the compact row was drawn over the window's
+  content, where macOS 26 takes the left clicks of such views under the title bar (only the
+  right-click menu worked). The row is in the title bar again, as in the regular size; without
+  a toolbar the title bar is as tall as macOS makes it (it can't be made taller from there), and
+  the capsule fits it: 28 pt where the row allows, otherwise a little lower, with the same gap
+  above, below and on the left.
+- **The compact capsule ends at the last tab.**
+- **RDP: the connecting screen stays until the server's own first picture.** The helper sends
+  an empty picture after every new desktop size (one just before "connected"); 0.75 took that
+  for the first picture. If no picture comes in 5 seconds, the session is shown anyway.
+- **The RDP tab is black behind the remote picture**, also around a picture of another size (it
+  was the window's colour, white).
+
+Not checked on a Mac: the compact row's height and clicks, the RDP connecting screen.
+
 ## 0.75
 
 - **Tabs can be compact.** Settings → Appearance → Tabs has a new item, "Size":

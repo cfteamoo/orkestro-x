@@ -11,19 +11,15 @@ import SwiftUI
 /// was too wide for a frame and macOS hid it in », or moved it. The strip's width depends only on
 /// the window's width, which a sidebar drag doesn't change, and inside it the layout is ours.
 ///
-/// In the compact tab size (Settings → Appearance → Tabs → Size) the same strip is a row of our
-/// own over the window's top (ReadyView) and the one in the title bar shows nothing: one strip
-/// at a time, so the tabs' menu and frames belong to the one on screen.
+/// In the compact tab size (Settings → Appearance → Tabs → Size) the window has no toolbar, so
+/// the title bar row is only as tall as macOS makes a title bar; the strip stays in it (0.75 drew
+/// it over the content, where macOS 26 takes the left clicks of SwiftUI views under the title bar).
 struct WindowStrip: View {
     @Environment(AppModel.self) private var model
-    /// In the title bar accessory (normal size) or in our own row (compact size).
-    var inTitlebar = true
 
     var body: some View {
         let g = model.bar
-        if inTitlebar == model.compactTabs {
-            Color.clear.frame(width: 0, height: 0)
-        } else if model.phase == .ready {
+        if model.phase == .ready {
             // The sidebar's edge: from the split view itself, read as it moves; if that gave
             // nothing, the sidebar's own measurement (a frame later, which here only means the
             // tabs trail the edge a little).
@@ -160,13 +156,8 @@ final class StripView: NSView {
     }
 
     private func refresh() {
-        guard let main else { return }
+        guard let main, let own = window else { return }
         let m = AppModel.shared
-        if m.compactTabs {
-            refreshCompact(main)
-            return
-        }
-        guard let own = window else { return }
         let x = convert(NSPoint.zero, to: nil).x
         // In full screen the title bar is in a window of its own; keep the last height there.
         let full = main.styleMask.contains(.fullScreen)
@@ -181,30 +172,6 @@ final class StripView: NSView {
         if abs(o.x - g.x) > 0.25 || abs(o.width - g.width) > 0.25 || abs(o.height - g.height) > 0.25 || abs(o.edge - g.edge) > 0.25 {
             m.bar = g
         }
-        setExtent(h)
-    }
-
-    /// The compact tab size: our own row across the window's top, from the window buttons to
-    /// the right edge, `compactRow` high (or the title bar's height, if that is more). The
-    /// buttons stay where macOS puts them.
-    private func refreshCompact(_ main: NSWindow) {
-        let m = AppModel.shared
-        let full = main.styleMask.contains(.fullScreen)
-        let title = full ? 0 : max(0, main.frame.height - main.contentLayoutRect.height)
-        let h = max(AppModel.compactRow, title)
-        var x: CGFloat = 8
-        if !full, let b = main.standardWindowButton(.zoomButton), b.superview != nil {
-            x = (b.convert(b.bounds, to: nil).maxX + 8).rounded()
-        }
-        let w = max(200, (main.frame.width - x).rounded(.down))
-        let edge = splitEdge()
-        applySavedWidth()
-        let g = BarGeometry(x: x, width: w, height: h, edge: edge)
-        let o = m.bar
-        if abs(o.x - g.x) > 0.25 || abs(o.width - g.width) > 0.25 || abs(o.height - g.height) > 0.25 || abs(o.edge - g.edge) > 0.25 {
-            m.bar = g
-        }
-        if abs(m.titlebarHeight - title) > 0.25 { m.titlebarHeight = title }
         setExtent(h)
     }
 
@@ -230,15 +197,8 @@ enum StripAccessory {
         let c = NSTitlebarAccessoryViewController()
         c.layoutAttribute = .leading
         c.view = StripView(main: w)
-        c.isHidden = AppModel.shared.compactTabs
         w.addTitlebarAccessoryViewController(c)
         controller = c
-    }
-
-    /// Hidden in the compact tab size: our own row is there instead (it would lie over it and
-    /// take its clicks).
-    static func setHidden(_ hidden: Bool) {
-        if let c = controller, c.isHidden != hidden { c.isHidden = hidden }
     }
 }
 
