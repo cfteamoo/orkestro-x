@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 0.83
+
+- **Tabs → Outline** (Square and Rounded styles): the active tab's outline in one of three
+  greys, all lighter than in 0.82 — "A step lighter", "Lighter" (default), "Lightest".
+- The macOS Colors window is shared by every colour row of Settings: the row that used it before
+  no longer receives the start colour of the next one (a colour could end up in the wrong
+  setting, e.g. the icons' own colour).
+
+Not checked on a Mac: the Outline item and the outline's look, the colour rows.
+
 ## 0.82
 
 - **The Orkestro X menu as in every Mac app:** About Orkestro X first, then Settings… and Check

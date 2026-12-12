@@ -180,6 +180,15 @@ struct ListSettings: View {
                     TabColorRow(title: L.t("settings.tabStripColor"), hex: b.string("tabStripColor"), fallback: TabColors.defaultStrip)
                     TabColorRow(title: L.t("settings.tabActiveColor"), hex: b.string("tabActiveColor"), fallback: TabColors.defaultActive)
                 }
+                if TabColors.isBarStyle(style) {
+                    Picker(L.t("settings.tabOutline"), selection: Binding(
+                        get: { TabColors.outlineName(in: s) },
+                        set: { v in model.updateSettings { $0.set("tabOutline", v) } })) {
+                        ForEach(TabColors.outlines, id: \.self) { m in
+                            Text(L.t("settings.tabOutlines.\(m)")).tag(m)
+                        }
+                    }
+                }
                 Picker(L.t("settings.tabCompany"), selection: b.string("tabCompanyMode")) {
                     ForEach(["always", "same", "never"], id: \.self) { m in
                         Text(L.t("settings.tabCompanyModes.\(m)")).tag(m)
@@ -309,6 +318,11 @@ final class ColorPanelLink: NSObject {
         self.onPick = onPick
         let p = NSColorPanel.shared
         p.showsAlpha = false
+        // The panel is shared by every colour row. Its previous row stops listening first:
+        // the start colour set below must not reach it (0.83 — the Background colour, for one,
+        // could end up as the icons' own colour, a near-white swatch with no dashed ring).
+        p.setTarget(nil)
+        p.setAction(nil)
         p.color = NSColor(start)
         p.setTarget(self)
         p.setAction(#selector(changed(_:)))

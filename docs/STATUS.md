@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.82** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.83** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **0.83 (not checked on a Mac):** `tabOutline` ("step" #BCBCC0, "lighter" #C7C7CC default, "lightest" #D1D1D6) — `TabColors.outline(in:)`, Settings → Tabs → Outline for square and rounded; `ColorPanelLink.open` clears the shared panel's target before setting the start colour.
 - **0.82 (not checked on a Mac):** app menu About → Settings → Check for Updates → Services → Hide → Quit (About out of Help); square and rounded: the active tab is the bar's full height with its corners and a 1-pt `TabColors.activeOutline` (#AEAEB2) outline in the light theme.
 - **0.81 (not checked on a Mac):** Background → Color (`pageColors` / `pageColor`, default "finder") gives `TabColors.page` for every style; Tabs → Colors edits `tabColors` (flat) or `tabCapsuleColors` (square, rounded) — `TabColors.colorsKey(forStyle:)`; the detail column's background is the page colour under the tabs and the strip colour behind the toolbar row. `toolbarIconSize` removed (icons 17 pt).
 - **0.80 (not checked on a Mac):** `tabStyle` "flat" / "square" / "rounded" (`TabColors.styles`, `isBarStyle`, `style(in:)`); saved "square" → "flat" once (`defaultsVersion` 2). `tabSize` only picks the row (toolbar or not); `setTabSize` / `tabStyleNormal` / `finderCompact` removed. `TabColors.current`: flat — strip = set; square/rounded — white strip, `page` = set's strip, `bar` = `tabCapsuleColors` / `tabCapsuleColor` (default "macos"). `TabBackgrounds.compactBar(row:)` = row − 4. Company in the corner in the regular size, after the name in compact.

@@ -16,9 +16,22 @@ public struct TabColors: Equatable, Sendable {
     public static let defaultSet = "finder"
     /// The bar's colour of a new file: the grey of macOS's own tabs (measured in Finder and TextEdit).
     public static let defaultCapsuleSet = "macos"
-    /// Square and rounded styles, light theme: the active tab's 1-pt outline, Apple's systemGray2
-    /// (the owner's choice, 0.82).
-    public static let activeOutline = "#AEAEB2"
+    /// Square and rounded styles, light theme: the active tab's 1-pt outline. Settings →
+    /// Appearance → Tabs → Outline, three of Apple's greys lighter than 0.82's #AEAEB2 (the
+    /// owner's wish, 0.83).
+    public static let outlines = ["step", "lighter", "lightest"]
+    public static let defaultOutline = "lighter"
+    public static func outlineName(in s: Settings) -> String {
+        let v = s.string("tabOutline")
+        return outlines.contains(v) ? v : defaultOutline
+    }
+    public static func outline(in s: Settings) -> String {
+        switch outlineName(in: s) {
+        case "step": return "#BCBCC0"
+        case "lightest": return "#D1D1D6"
+        default: return "#C7C7CC"
+        }
+    }
     /// Background → Color of a new file: Finder's grey (the owner's choice, 0.81).
     public static let defaultPageSet = "finder"
     public static let defaultStrip = "#E8E8E8"

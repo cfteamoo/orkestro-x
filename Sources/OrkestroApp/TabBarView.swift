@@ -186,6 +186,7 @@ struct TabBackgrounds: View {
         let dark = scheme == .dark
         let activeFill = dark ? DialogColors.tabSelected : Color(hex: model.tabColors.active) ?? .white
         let side = DialogColors.tabActiveSide(model.tabColors)
+        let outline = DialogColors.tabActiveOutline(model.settings)
         // Compact size: the company follows the name (TabChip), there is no room in the corner.
         let compact = model.compactTabs
         let barFill = DialogColors.compactBar(model.tabColors)
@@ -233,7 +234,7 @@ struct TabBackgrounds: View {
                             c.fill(Path(roundedRect: shape, cornerRadius: r), with: .color(activeFill))
                             if !dark, shape.width > 2 {
                                 c.stroke(Path(roundedRect: shape.insetBy(dx: 0.5, dy: 0.5), cornerRadius: max(0, r - 0.5)),
-                                         with: .color(DialogColors.tabActiveOutline), lineWidth: 1)
+                                         with: .color(outline), lineWidth: 1)
                             }
                         } else if id == hover {
                             c.fill(Path(roundedRect: shape, cornerRadius: r), with: .color(Color.primary.opacity(0.06)))
