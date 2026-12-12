@@ -93,8 +93,14 @@ extension VaultFile {
             if saved["filesConflict"]?.stringValue == "replace" { s.set("filesConflict", "ask") }
             s.set("defaultsVersion", 1)
         }
-        // 0.73: the tab colour sets of 0.72 were replaced; a set that no longer exists becomes
-        // the default (0.72's "grey" is the same colour as the new default).
+        // 0.80: "square" became a new style (the tabs in one grey bar); what was saved as
+        // "square" is the flat look, now called "flat" (the owner's choice). Once per file.
+        if (saved["defaultsVersion"]?.intValue ?? 0) < 2 {
+            if saved["tabStyle"]?.stringValue == "square" { s.set("tabStyle", "flat") }
+            s.set("defaultsVersion", 2)
+        }
+        s.raw["tabStyleNormal"] = nil
+        // 0.73 and 0.80: tab colour sets that no longer exist become today's (TabColors.migrated).
         if let set = saved["tabColors"]?.stringValue, TabColors.migrated(set) != set {
             s.set("tabColors", TabColors.migrated(set))
         }

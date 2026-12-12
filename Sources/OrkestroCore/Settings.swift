@@ -36,23 +36,25 @@ public struct Settings: Equatable, Sendable {
         "toolbarVersion": 3,
         "sidebarWidth": 280,
         "tabCompanyMode": "same",
-        "tabStyle": "square",
-        "tabColors": "macos",
-        // Settings → Appearance → Tabs → Size: "normal" (the toolbar row of macOS) or "compact"
-        // (a 34-pt row of our own with the tabs in one capsule, as Finder's and TextEdit's).
+        // Settings → Appearance → Tabs → Style: "flat" (tabs over the row's height), "square" or
+        // "rounded" (the tabs in one grey bar, as Finder's). Before 0.80 "square" was the flat look.
+        "tabStyle": "flat",
+        "tabColors": "finder",
+        // Settings → Appearance → Tabs → Size: "normal" (the toolbar row of macOS, 40 pt) or
+        // "compact" (no toolbar: a plain title bar's row). Only the row's height changes.
         "tabSize": "normal",
-        // The tab style chosen before switching to the compact size; it comes back with the
-        // normal size ("" = none saved).
-        "tabStyleNormal": "",
         "tabStripColor": "#E8E8E8",
         "tabActiveColor": "#FFFFFF",
+        // Square and rounded styles: the grey bar's colour (a set of Colors, or "custom").
+        "tabCapsuleColors": "macos",
+        "tabCapsuleColor": "#E8E8E8",
         "tabCompanyWidth": "medium",
         "tabCompanyPlain": true,
         "showHome": true,
         "filesDownloadMode": "downloads",
         "filesDownloadDir": "",
         "filesConflict": "ask",
-        "defaultsVersion": 1,
+        "defaultsVersion": 2,
         "filesDoubleClick": "auto",
         "filesEditor": "",
         "filesShowHidden": false,

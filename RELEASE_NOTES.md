@@ -1,5 +1,28 @@
 # Orkestro X release notes
 
+## 0.80
+
+- **Tabs: three styles, each the same in both sizes.** Settings → Appearance → Tabs → Style:
+  - **Flat** (new name of the regular size's "Square"): tabs over the row's whole height, the
+    active one white with a thin line on each side. A file that had "Square" gets "Flat" — the
+    tabs look as before.
+  - **Square**: all tabs in one grey bar with small corners, the active tab a white shape
+    inside it.
+  - **Rounded**: all tabs in one grey capsule, the active tab a white capsule inside it.
+- **"Size" changes only the row's height**: Regular 40 pt, Compact the height of a plain title
+  bar. The grey bar fills the row less 2 pt above, below and on the left (36 pt in Regular,
+  28 pt in Compact). Choosing a size no longer changes the style or the colours.
+- **Company label:** in the corner in Regular (all styles), after the name in Compact.
+- **Colors** is shown for every style. Flat: the tab strip and the active tab, as before.
+  Square and Rounded: the row is white, as Finder's; Colors gives the background of Home, the
+  connecting screen and "Session ended" (they were white with these styles) and the active
+  tab. New item **Capsule color** for Square and Rounded: the same choices, "Like macOS tabs"
+  (E8E8E8) by default. "Like Finder (compact)" is gone; a file that had it gets "Like Finder",
+  which is also the default of a new file.
+- Square and Rounded: the other tabs' names are grey in both sizes, as Finder's.
+
+Not checked on a Mac: the three styles in both sizes, the new settings items.
+
 ## 0.79
 
 - **RDP: no white screen before the remote desktop.** FreeRDP fills a new screen buffer with

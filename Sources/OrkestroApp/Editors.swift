@@ -24,10 +24,11 @@ enum DialogColors {
         lightFrom(colors.strip, dark: 0x1E1E1E)
     }
     /// The background of Home and of the screens a tab shows before and after a session
-    /// (connecting, "Session ended"). Light theme: the strip's colour (the owner's wish, 0.73),
-    /// so the strip and the page below it are one colour. Dark theme: the grey of 0.56.
+    /// (connecting, "Session ended"). Light theme: the colour of the set chosen under Colors —
+    /// the flat style's strip (the owner's wish, 0.73); with the square and rounded styles the
+    /// strip is white and Colors gives only this background (0.80). Dark theme: the grey of 0.56.
     static func page(_ colors: TabColors) -> Color {
-        lightFrom(colors.strip, dark: 0x252527)
+        lightFrom(colors.page, dark: 0x252527)
     }
     /// The active tab's sides in the light theme (0.73, the owner's choice of the mock-ups): the
     /// colour of the long line under the strip (the system separator, about 10 % black) laid
@@ -43,9 +44,9 @@ enum DialogColors {
                                       blue: mix(strip.blueComponent, line.blueComponent), alpha: 1))
     }
 
-    /// Compact tab size: the capsule that holds the tabs, its 0.5-pt border and the short lines
-    /// between tabs, as measured in Finder and TextEdit (macOS 26, light theme). A set without
-    /// a capsule colour gives the capsule the strip's colour.
+    /// Square and rounded tab styles: the grey bar that holds the tabs (Capsule color), its
+    /// 0.5-pt border and the short lines between tabs, as measured in Finder and TextEdit
+    /// (macOS 26, light theme).
     static func compactBar(_ colors: TabColors) -> Color {
         lightFrom(colors.bar ?? colors.strip, dark: 0x2C2C2E)
     }
@@ -66,11 +67,6 @@ enum DialogColors {
     /// The active tab in the dark theme: a lighter grey on the strip. In the light theme the
     /// active tab has the colour of the chosen set (TabBackgrounds).
     static let tabSelected = dynamic(light: 0xFFFFFF, dark: 0x58585C)
-    /// The thin outline of the active rounded tab in the dark theme. In the light theme only
-    /// the "accent" set has an outline, in the accent colour (TabBackgrounds).
-    static let tabSelectedOutline = Color(nsColor: NSColor(name: nil) { a in
-        a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.12) : NSColor.clear
-    })
     /// Names in the tree and on tabs at high contrast: pure black / white, as in Orkestro
     /// (--text). The system label colour is 85 % black and looked grey next to Royal TSX.
     static let strongText = dynamic(light: 0x000000, dark: 0xFFFFFF)

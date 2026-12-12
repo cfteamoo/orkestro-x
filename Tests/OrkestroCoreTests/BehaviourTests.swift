@@ -16,7 +16,7 @@ final class DefaultsTests: XCTestCase {
         let head = #"{"app":"orkestro","schema":2,"sentinel":{"ct":"a","iv":"b","tag":"c"},"nodes":[],"#
         let old = try VaultFile.parse(Data((head + #""settings":{"filesConflict":"replace"}}"#).utf8))
         XCTAssertEqual(old.settings.string("filesConflict"), "ask")
-        XCTAssertEqual(old.settings.int("defaultsVersion"), 1)
+        XCTAssertEqual(old.settings.int("defaultsVersion"), 2)
         let skip = try VaultFile.parse(Data((head + #""settings":{"filesConflict":"skip"}}"#).utf8))
         XCTAssertEqual(skip.settings.string("filesConflict"), "skip")
 
@@ -1371,61 +1371,22 @@ final class DeadServerTests: XCTestCase {
 }
 
 final class TabColorsTests: XCTestCase {
-    func testNewFileHasTheStripOfMacOSTabsAndAWhiteActiveTab() {
+    private let head = #"{"app":"orkestro","schema":2,"sentinel":{"ct":"a","iv":"b","tag":"c"},"nodes":[],"#
+
+    func testNewFile() {
         let s = Settings()
-        XCTAssertEqual(s.string("tabColors"), "macos")
-        let c = TabColors.of(set: s.string("tabColors"), customStrip: s.string("tabStripColor"), customActive: s.string("tabActiveColor"))
-        XCTAssertEqual(c, TabColors(strip: "#E8E8E8", active: "#FFFFFF"))
+        XCTAssertEqual(s.string("tabStyle"), "flat")
+        XCTAssertEqual(s.string("tabSize"), "normal")
+        XCTAssertEqual(s.int("toolbarIconSize"), 17)
+        XCTAssertEqual(TabColors.current(s), TabColors(strip: "#F1F2F2", active: "#FFFFFF"))
+        XCTAssertEqual(TabColors.capsuleSetName(in: s), "macos")
     }
 
     func testSetsGoFromTheLightestStripToTheDarkest() {
-        XCTAssertEqual(TabColors.sets, ["menu", "finder", "lightGrey", "macos", "finderCompact", "custom"])
-        let strips = TabColors.sets.prefix(4).map { TabColors.of(set: $0).strip }
+        XCTAssertEqual(TabColors.sets, ["menu", "finder", "lightGrey", "macos", "custom"])
+        let strips = TabColors.sets.dropLast().map { TabColors.of(set: $0).strip }
         XCTAssertEqual(strips, ["#F7F7F7", "#F1F2F2", "#EFEFEF", "#E8E8E8"])
-        func light(_ h: String) -> Int {
-            let v = Int(h.dropFirst(), radix: 16)!
-            return (v >> 16 & 0xFF) + (v >> 8 & 0xFF) + (v & 0xFF)
-        }
-        XCTAssertEqual(strips.map(light), strips.map(light).sorted(by: >))
         for set in TabColors.sets.dropLast() { XCTAssertEqual(TabColors.of(set: set).active, "#FFFFFF", set) }
-    }
-
-    /// Compact size: Finder's colours as measured (white row, grey capsule with a border).
-    func testCompactSetAndTheSetOfEachSize() {
-        XCTAssertEqual(Settings().string("tabSize"), "normal")
-        XCTAssertEqual(Settings().int("toolbarIconSize"), 17)
-        XCTAssertEqual(TabColors.of(set: "finderCompact"),
-                       TabColors(strip: "#FFFFFF", active: "#FFFFFF", bar: "#E8E8E8", barBorder: "#DCDCDC"))
-        XCTAssertEqual(TabColors.set(forSize: "compact"), "finderCompact")
-        XCTAssertEqual(TabColors.set(forSize: "normal"), "finder")
-        XCTAssertNil(TabColors.of(set: "macos").bar)
-    }
-
-    /// Compact: rounded tabs and Finder's compact colours; back to normal: the style chosen
-    /// before and "finder". The compact set is never in use in the normal size.
-    func testSwitchingTheTabSize() {
-        var s = Settings()
-        s.set("tabStyle", "square")
-        s.set("tabColors", "lightGrey")
-        s.setTabSize("compact")
-        XCTAssertEqual(s.string("tabStyle"), "rounded")
-        XCTAssertEqual(TabColors.setName(in: s), "finderCompact")
-        s.set("tabColors", "macos")
-        XCTAssertEqual(TabColors.setName(in: s), "finderCompact")
-        s.set("tabStyle", "square")
-        s.setTabSize("normal")
-        XCTAssertEqual(s.string("tabStyle"), "square")
-        XCTAssertEqual(TabColors.setName(in: s), "finder")
-
-        var r = Settings()
-        r.set("tabStyle", "rounded")
-        r.setTabSize("compact")
-        r.setTabSize("normal")
-        XCTAssertEqual(r.string("tabStyle"), "rounded")
-        r.set("tabColors", "finderCompact")
-        XCTAssertEqual(TabColors.setName(in: r), "finder")
-        XCTAssertFalse(TabColors.normalSets.contains("finderCompact"))
-        XCTAssertEqual(TabColors.current(r), TabColors.of(set: "finder"))
     }
 
     func testCustomColoursAndFallback() {
@@ -1438,20 +1399,62 @@ final class TabColorsTests: XCTestCase {
         XCTAssertEqual(TabColors.of(set: "no such set"), TabColors.of(set: TabColors.defaultSet))
     }
 
-    /// The sets of 0.72 that are gone become the default when a file is opened; the rest stay.
-    func testSetsOf072AreMigrated() throws {
-        let head = #"{"app":"orkestro","schema":2,"sentinel":{"ct":"a","iv":"b","tag":"c"},"nodes":[],"#
-        for (saved, now) in [("grey", "macos"), ("system", "macos"), ("darkGrey", "macos"), ("accent", "macos"),
+    /// Square and rounded: a white strip, Colors gives the screens' background and the active
+    /// tab, Capsule color the grey bar; the size changes nothing of it.
+    func testBarStylesColours() {
+        var s = Settings()
+        s.set("tabStyle", "rounded")
+        s.set("tabColors", "lightGrey")
+        var c = TabColors.current(s)
+        XCTAssertEqual(c.strip, "#FFFFFF")
+        XCTAssertEqual(c.page, "#EFEFEF")
+        XCTAssertEqual(c.bar, "#E8E8E8")
+        XCTAssertEqual(c.barBorder, "#DCDCDC")
+        s.set("tabCapsuleColors", "custom")
+        s.set("tabCapsuleColor", "#e0e0e0")
+        s.set("tabSize", "compact")
+        c = TabColors.current(s)
+        XCTAssertEqual(c.bar, "#E0E0E0")
+        XCTAssertEqual(c.page, "#EFEFEF")
+        s.set("tabStyle", "flat")
+        XCTAssertNil(TabColors.current(s).bar)
+        XCTAssertEqual(TabColors.current(s).page, "#EFEFEF")
+        XCTAssertEqual(TabColors.current(s).strip, "#EFEFEF")
+    }
+
+    /// A file saved before 0.80 with "square" (the flat look) gets "flat" once; a "square"
+    /// chosen afterwards stays.
+    func testSquareBecomesFlatOnce() throws {
+        let old = try VaultFile.parse(Data((head + #""settings":{"tabStyle":"square","defaultsVersion":1,"tabStyleNormal":"rounded"}}"#).utf8))
+        XCTAssertEqual(old.settings.string("tabStyle"), "flat")
+        XCTAssertEqual(old.settings.int("defaultsVersion"), 2)
+        XCTAssertNil(old.settings.raw["tabStyleNormal"])
+        var chosen = old
+        chosen.settings.set("tabStyle", "square")
+        let again = try VaultFile.parse(chosen.serialized())
+        XCTAssertEqual(again.settings.string("tabStyle"), "square")
+        let rounded = try VaultFile.parse(Data((head + #""settings":{"tabStyle":"rounded"}}"#).utf8))
+        XCTAssertEqual(rounded.settings.string("tabStyle"), "rounded")
+    }
+
+    /// Sets that are gone: 0.72's "grey" is "macos"; 0.75 – 0.79's "finderCompact" and the rest
+    /// are the default, "finder".
+    func testGoneSetsAreMigrated() throws {
+        for (saved, now) in [("grey", "macos"), ("finderCompact", "finder"), ("system", "finder"), ("accent", "finder"),
                              ("lightGrey", "lightGrey"), ("custom", "custom")] {
             let f = try VaultFile.parse(Data((head + #""settings":{"tabColors":"\#(saved)"}}"#).utf8))
             XCTAssertEqual(f.settings.string("tabColors"), now, saved)
         }
     }
 
-    func testEverySetHasAName() {
+    func testEveryNameExists() {
         for set in TabColors.sets {
             XCTAssertNotNil(L.en["settings.tabColorSets.\(set)"], set)
             XCTAssertNotNil(L.ru["settings.tabColorSets.\(set)"], set)
+        }
+        for style in TabColors.styles {
+            XCTAssertNotNil(L.en["settings.tabStyles.\(style)"], style)
+            XCTAssertNotNil(L.ru["settings.tabStyles.\(style)"], style)
         }
     }
 }
