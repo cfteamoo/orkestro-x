@@ -43,6 +43,17 @@ enum DialogColors {
                                       blue: mix(strip.blueComponent, line.blueComponent), alpha: 1))
     }
 
+    /// Compact tab size: the capsule that holds the tabs, its 0.5-pt border and the short lines
+    /// between tabs, as measured in Finder and TextEdit (macOS 26, light theme). A set without
+    /// a capsule colour gives the capsule the strip's colour.
+    static func compactBar(_ colors: TabColors) -> Color {
+        lightFrom(colors.bar ?? colors.strip, dark: 0x2C2C2E)
+    }
+    static func compactBarBorder(_ colors: TabColors) -> Color {
+        lightFrom(colors.barBorder ?? "#DCDCDC", dark: 0x3A3A3C)
+    }
+    static let compactSeparator = dynamic(light: 0xCCCCCC, dark: 0x48484A)
+
     private static func lightFrom(_ hex: String, dark: UInt32) -> Color {
         let light = NSColor(Color(hex: hex) ?? .white)
         return Color(nsColor: NSColor(name: nil) { a in

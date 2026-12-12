@@ -62,6 +62,9 @@ struct TabBarView: View {
                             Capsule().fill(Color.accentColor).frame(width: 2, height: 20)
                         }
                     }
+                    // Compact size: the tabs start inside the capsule, as far from its edge as
+                    // the capsule is from the row's top.
+                    .padding(.leading, model.compactTabs ? TabBackgrounds.compactGap : 0)
                     // Tabs never shrink: a stack offers its flexible children equal shares, and
                     // tabs that could truncate took just half the strip and squeezed into it.
                     .fixedSize(horizontal: true, vertical: false)
@@ -160,6 +163,11 @@ struct TabBackgrounds: View {
     /// The rounded style: a tab is a capsule over the row's height, less this much above and
     /// below it.
     static let capsuleInset: CGFloat = 2
+    /// Compact size: the gap between the row's edges and the capsule that holds the tabs (the
+    /// row is 34 pt, the capsule 28), and the active tab's inset inside it (24 pt tall), as in
+    /// Finder.
+    static let compactGap: CGFloat = 3
+    static let compactActiveInset: CGFloat = 2
 
     var body: some View {
         let g = model.strip
@@ -174,6 +182,12 @@ struct TabBackgrounds: View {
         let dark = scheme == .dark
         let activeFill = dark ? DialogColors.tabSelected : Color(hex: model.tabColors.active) ?? .white
         let side = DialogColors.tabActiveSide(model.tabColors)
+        // Settings → Appearance → Tabs → Size → Compact: all tabs in one capsule, the active one
+        // a smaller capsule inside it, short lines between the others (Finder, TextEdit). Square
+        // style: the same with small corners.
+        let compact = model.compactTabs
+        let barFill = DialogColors.compactBar(model.tabColors)
+        let barBorder = DialogColors.compactBarBorder(model.tabColors)
         // The company labels (the owner's choice: a small label in the top right corner, the
         // name stays in the middle). Drawn here because the tabs' scroll view is 28 pt tall and
         // clips what is above it.
@@ -189,6 +203,14 @@ struct TabBackgrounds: View {
             Canvas { ctx, size in
                 // The scroll view's visible part, in this view (which reaches past it on the left).
                 let lo = left, hi = size.width
+                let bar = CGRect(x: lo + Self.compactGap, y: (size.height - TabBarView.height) / 2,
+                                 width: max(0, hi - lo - 2 * Self.compactGap), height: TabBarView.height)
+                let barRadius: CGFloat = rounded ? bar.height / 2 : 6
+                if compact {
+                    ctx.fill(Path(roundedRect: bar, cornerRadius: barRadius), with: .color(barFill))
+                    ctx.stroke(Path(roundedRect: bar.insetBy(dx: 0.25, dy: 0.25), cornerRadius: barRadius - 0.25),
+                               with: .color(barBorder), lineWidth: 0.5)
+                }
                 for (i, (id, f)) in order.enumerated() {
                     var x0 = max(f.minX, lo)
                     let x1 = min(f.maxX, hi)
@@ -196,7 +218,25 @@ struct TabBackgrounds: View {
                     if i == 0 && abs(f.minX - lo) < 1 { x0 = 0 }
                     guard x1 > x0 else { continue }
                     let next = i + 1 < order.count ? order[i + 1].0 : nil
-                    if rounded {
+                    if compact {
+                        var c = ctx
+                        c.clip(to: Path(roundedRect: bar, cornerRadius: barRadius))
+                        let inset = Self.compactActiveInset
+                        let shape = CGRect(x: f.minX + inset, y: bar.minY + inset,
+                                           width: max(0, f.width - 2 * inset), height: bar.height - 2 * inset)
+                        let r: CGFloat = rounded ? shape.height / 2 : 5
+                        if id == active {
+                            c.fill(Path(roundedRect: shape, cornerRadius: r), with: .color(activeFill))
+                        } else if id == hover {
+                            c.fill(Path(roundedRect: shape, cornerRadius: r), with: .color(Color.primary.opacity(0.06)))
+                        }
+                        // Between two plain tabs only: none after the last tab, none next to
+                        // the active tab or the one under the pointer.
+                        if id != active, id != hover, let next, next != active, next != hover {
+                            c.fill(Path(CGRect(x: f.maxX - 0.5, y: size.height / 2 - 8, width: 1, height: 16)),
+                                   with: .color(DialogColors.compactSeparator))
+                        }
+                    } else if rounded {
                         // A capsule in the middle of the row's height, cut only where the strip
                         // ends (a tab scrolled halfway out keeps its round end inside).
                         var c = ctx
@@ -244,7 +284,7 @@ struct TabBackgrounds: View {
                     }
                     if let label = labels[id] {
                         // In a capsule the label keeps clear of the round end.
-                        let side: CGFloat = rounded ? 12 : 7
+                        let side: CGFloat = rounded || compact ? 12 : 7
                         let room = min(label.width ?? .greatestFiniteMagnitude, f.width - 2 * side)
                         func resolved(_ t: String) -> GraphicsContext.ResolvedText {
                             ctx.resolve(Text(t).font(.system(size: Self.companyFont)).foregroundStyle(Color.secondary))
@@ -261,7 +301,7 @@ struct TabBackgrounds: View {
                         var c = ctx
                         c.clip(to: Path(CGRect(x: lo, y: 0, width: max(0, hi - lo), height: size.height)))
                         c.opacity = label.dim ? 0.5 : 1
-                        c.draw(r, at: CGPoint(x: f.maxX - side, y: rounded ? 2.5 : 1.5), anchor: .topTrailing)
+                        c.draw(r, at: CGPoint(x: f.maxX - side, y: compact ? bar.minY + 1.5 : rounded ? 2.5 : 1.5), anchor: .topTrailing)
                     }
                 }
             }
@@ -303,6 +343,9 @@ struct TabChip: View {
         // Ended, with an error or without: grey icon, dimmed tab (the owner's choice).
         let closed = (status == .closed || status == .error) && tab.kind != .home
         let company = model.tabCompany(tab)
+        // Compact size: Finder's tabs — smaller type, the names of the other tabs grey.
+        let compact = model.compactTabs
+        let iconSize: CGFloat = compact ? 11 : 13
         HStack(spacing: 6) {
             ZStack {
                 if tab.kind != .home && hover {
@@ -315,16 +358,17 @@ struct TabChip: View {
                     .buttonStyle(.plain)
                     .help(L.t("tabs.close"))
                 } else if tab.kind == .home {
-                    icon.font(.system(size: 13))
+                    icon.font(.system(size: iconSize))
                 } else if status == .connecting {
                     TabSpinner()
                 } else if status == .ready {
                     // Connected: the label colour, as before 0.37; the active tab's icon has the
                     // tree's icon colour (the owner's choice, 4.12).
-                    icon.font(.system(size: 13))
-                        .foregroundStyle(active ? treeIconColor(model.settings, tab.kind == .rdp ? .rdp : tab.kind == .ssh ? .ssh : .ftp) : Color.primary)
+                    icon.font(.system(size: iconSize))
+                        .foregroundStyle(active ? treeIconColor(model.settings, tab.kind == .rdp ? .rdp : tab.kind == .ssh ? .ssh : .ftp)
+                                         : compact ? Color.secondary : Color.primary)
                 } else {
-                    icon.font(.system(size: 13)).foregroundStyle(Color.secondary)
+                    icon.font(.system(size: iconSize)).foregroundStyle(Color.secondary)
                 }
             }
             .frame(width: 16, height: 16)
@@ -346,12 +390,13 @@ struct TabChip: View {
                     .truncationMode(.middle)
             }
         }
-        .font(.system(size: 12, weight: active ? .medium : .regular))
+        .font(.system(size: compact ? 11 : 12, weight: active ? .medium : .regular))
         // Always the system's label colour (#242424 here, light in the dark theme), whatever the
         // tree's text contrast (the owner's choice, 4.12). In the dark theme the tabs that are
         // not the active one are a little dimmer; in the light one they read badly that way.
-        .foregroundStyle(Color.primary.opacity(active || scheme == .light ? 1 : 0.78))
-        .padding(.horizontal, 12)
+        // Compact size: the other tabs' names are grey, as Finder's.
+        .foregroundStyle(compact && !active ? Color.secondary : Color.primary.opacity(active || scheme == .light ? 1 : 0.78))
+        .padding(.horizontal, compact ? 10 : 12)
         .frame(height: TabBarView.height)
         .frame(maxWidth: 260)
         // The shape and the separators are TabBackgrounds': over the whole toolbar row, past

@@ -1379,8 +1379,8 @@ final class TabColorsTests: XCTestCase {
     }
 
     func testSetsGoFromTheLightestStripToTheDarkest() {
-        XCTAssertEqual(TabColors.sets, ["menu", "finder", "lightGrey", "macos", "custom"])
-        let strips = TabColors.sets.dropLast().map { TabColors.of(set: $0).strip }
+        XCTAssertEqual(TabColors.sets, ["menu", "finder", "lightGrey", "macos", "finderCompact", "custom"])
+        let strips = TabColors.sets.prefix(4).map { TabColors.of(set: $0).strip }
         XCTAssertEqual(strips, ["#F7F7F7", "#F1F2F2", "#EFEFEF", "#E8E8E8"])
         func light(_ h: String) -> Int {
             let v = Int(h.dropFirst(), radix: 16)!
@@ -1388,6 +1388,16 @@ final class TabColorsTests: XCTestCase {
         }
         XCTAssertEqual(strips.map(light), strips.map(light).sorted(by: >))
         for set in TabColors.sets.dropLast() { XCTAssertEqual(TabColors.of(set: set).active, "#FFFFFF", set) }
+    }
+
+    /// Compact size: Finder's colours as measured (white row, grey capsule with a border).
+    func testCompactSetAndTheSetOfEachSize() {
+        XCTAssertEqual(Settings().string("tabSize"), "normal")
+        XCTAssertEqual(TabColors.of(set: "finderCompact"),
+                       TabColors(strip: "#FFFFFF", active: "#FFFFFF", bar: "#E8E8E8", barBorder: "#DCDCDC"))
+        XCTAssertEqual(TabColors.set(forSize: "compact"), "finderCompact")
+        XCTAssertEqual(TabColors.set(forSize: "normal"), "finder")
+        XCTAssertNil(TabColors.of(set: "macos").bar)
     }
 
     func testCustomColoursAndFallback() {

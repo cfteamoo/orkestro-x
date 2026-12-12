@@ -150,6 +150,21 @@ struct ListSettings: View {
                         Text(L.t("settings.tabStyles.\(m)")).tag(m)
                     }
                 }
+                // Normal: the toolbar row of macOS. Compact: a 34-pt row with the tabs in one
+                // capsule, as Finder's; it brings its own colours, and going back brings "finder"
+                // (the owner's choice, 0.75).
+                Picker(L.t("settings.tabSize"), selection: Binding(
+                    get: { s.string("tabSize") },
+                    set: { v in
+                        model.updateSettings {
+                            $0.set("tabSize", v)
+                            $0.set("tabColors", TabColors.set(forSize: v))
+                        }
+                    })) {
+                    ForEach(["normal", "compact"], id: \.self) { m in
+                        Text(L.t("settings.tabSizes.\(m)")).tag(m)
+                    }
+                }
                 // Light theme only: the strip's and the active tab's colours.
                 Picker(L.t("settings.tabColors"), selection: b.string("tabColors")) {
                     ForEach(TabColors.sets, id: \.self) { m in

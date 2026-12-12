@@ -1,5 +1,24 @@
 # Orkestro X release notes
 
+## 0.75
+
+- **Tabs can be compact.** Settings → Appearance → Tabs has a new item, "Size":
+  - **Regular** (the default): as before.
+  - **Compact**: the row with the toolbar icons and the tabs is 34 pt instead of 40, so the
+    tabs' content gets more of the screen. The tabs sit in one grey capsule, the active tab a
+    white capsule inside it, short lines between the others, smaller grey names — as the tabs
+    of Finder and TextEdit (measured on macOS 26). The window buttons stay where macOS puts
+    them.
+  Choosing "Compact" also picks the new colour set "Like Finder (compact)"; going back to
+  "Regular" picks "Like Finder". "Style" and "Colors" go on working in both sizes.
+- **RDP: no white flashes before the remote picture.** The connecting screen stays until the
+  server's first picture (it went away when the server said "connected", about half a second
+  earlier, and the empty view showed white). Under the picture it is black, not the window's
+  colour, and a new remote size is drawn at once.
+
+Not checked on a Mac: the compact row (clicks and drags at the very top, the window buttons,
+full screen, switching the size while the window is open), the RDP connecting screen.
+
 ## 0.74
 
 - **The active tab's side lines are the grey of the long line under the tabs** on every colour

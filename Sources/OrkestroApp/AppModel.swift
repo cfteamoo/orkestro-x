@@ -65,6 +65,10 @@ final class AppModel {
     var strip = TabStripGeometry()
     /// Where WindowStrip is and where the sidebar ends (StripView measures both at once).
     var bar = BarGeometry()
+    /// The window's own title bar height (the window's height less its content layout rect's),
+    /// measured with `bar`: in the compact size the row is ours and the columns start this much
+    /// lower than our row only by the difference.
+    var titlebarHeight: CGFloat = 0
 
     /// The sidebar's right edge as the sidebar itself measures it (window coordinates; nil until
     /// measured): WindowStrip's fallback when the split view gave no edge.
@@ -657,6 +661,13 @@ final class AppModel {
     /// Settings → Toolbar: compact (Orkestro's "small" size, the default) or regular window toolbar.
     /// Always compact now (the owner removed the switch); a stored "medium" is ignored.
     var compactToolbar: Bool { true }
+
+    /// Settings → Appearance → Tabs → Size → Compact: the window has no toolbar, the icons and
+    /// the tabs are a row of our own across the window's top (`compactRow` high), the tabs in one
+    /// capsule as Finder's and TextEdit's. The window buttons stay where macOS puts them (the
+    /// owner's choice, 0.75: no moving them). Not checked on a Mac.
+    var compactTabs: Bool { settings.string("tabSize") == "compact" }
+    static let compactRow: CGFloat = 34
 
     /// Open or opening connections (an ended or failed session no longer counts, as in Orkestro).
     var openNodeIds: Set<String> {
