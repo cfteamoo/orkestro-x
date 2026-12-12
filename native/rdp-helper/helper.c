@@ -7,7 +7,8 @@
 //
 // Protocol (binary, lengths and coordinates big-endian):
 //   helper → parent:  [u8 type][u32 len][payload]   (written to a dedicated fd, see g_proto_fd)
-//     1 SIZE   : u16 width, u16 height
+//     1 SIZE   : u16 width, u16 height (no picture follows until the server draws one; the parent
+//                starts the new frame black)
 //     2 TILE   : u16 x, u16 y, u16 w, u16 h, then w*h*4 bytes RGBA (alpha always 255)
 //     3 INFO   : utf8 "key=value" lines (for Connection info)
 //     4 CLIP   : utf8 text copied on the server
@@ -303,14 +304,17 @@ static BOOL ork_end_paint(rdpContext* context) {
   return TRUE;
 }
 
+// FreeRDP calls this for a new desktop size and also when the graphics pipeline starts (even with
+// the same size). A new screen buffer is filled with white by FreeRDP, so it is never sent as a
+// picture: the parent only learns a new size and starts a black frame; the server's own drawing
+// follows through ork_end_paint. The same size: nothing changes for the parent.
 static BOOL ork_desktop_resize(rdpContext* context) {
   rdpGdi* gdi = context->gdi;
   UINT32 w = freerdp_settings_get_uint32(context->settings, FreeRDP_DesktopWidth);
   UINT32 h = freerdp_settings_get_uint32(context->settings, FreeRDP_DesktopHeight);
+  BOOL same = gdi->width == (INT32)w && gdi->height == (INT32)h;
   if (!gdi_resize(gdi, w, h)) return FALSE;
-  send_size((uint16_t)w, (uint16_t)h);
-  send_tile(gdi, 0, 0, (int)w, (int)h);
-  send_frame_end();
+  if (!same) send_size((uint16_t)w, (uint16_t)h);
   send_info(context);
   return TRUE;
 }
@@ -788,9 +792,9 @@ static BOOL ork_post_connect(freerdp* instance) {
   update->DesktopResize = ork_desktop_resize;
   register_pointer(context);
 
+  // Only the size: the screen buffer is FreeRDP's blank white one until the server draws, so the
+  // first FRAME the parent gets is the server's own picture.
   send_size((uint16_t)gdi->width, (uint16_t)gdi->height);
-  send_tile(gdi, 0, 0, (int)gdi->width, (int)gdi->height);
-  send_frame_end();
   send_info(context);
   send_log("connected");
   return TRUE;

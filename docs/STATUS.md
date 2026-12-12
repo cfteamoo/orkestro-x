@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.78** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.79** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **0.79 (not checked on a Mac):** `helper.c` no longer sends FreeRDP's blank (white-filled) screen buffer: `ork_post_connect` sends only SIZE, `ork_desktop_resize` sends SIZE only for a new size (FreeRDP also calls it when the graphics pipeline starts). FRAME now comes only from `ork_end_paint`, the server's drawing. `RdpSession.hasPicture` keeps `ConnectingOverlay` until the first FRAME.
 - **0.77 (not checked on a Mac):** "Size" first; `Settings.setTabSize` (compact: `tabStyleNormal` keeps the style, "rounded", colours "finderCompact"; normal: the kept style, "finder"); `TabColors.setName(in:)` / `current(_:)` — compact always "finderCompact", normal never; Colors hidden in compact, `normalSets` in normal. Compact: the company after the name ("name · company", grey) in `TabChip`, no corner label. 0.78: `toolbarIconSize` 13–17 pt (Settings → Appearance → Toolbar → Icon size, temporary: the owner picks the compact size's icon size, then it is fixed and the item removed); `compactToolbar` removed. In 0.78 the RDP code of 0.75 – 0.76 was removed (the owner's choice) but the black background of `RdpCanvasView`: no `hasPicture`, no `emptyFrameNext`, no black backgrounds of the picture layers, no redraw on a new size.
 - **0.76 (not checked on a Mac):** compact = only the toolbar taken away (`MainWindow.applyTabSize`); the strip stays a title bar accessory (a `.leading` accessory can't make the title bar taller, per AppKit's documentation), so the row is a plain title bar's height; `TabBackgrounds.compactBar(row:)` fits the capsule (28 pt at most, equal gaps), the capsule ends at the last tab. 0.75's overlay over the content got no left clicks (macOS 26 issue, FB18201935 on Apple's forums). RDP: `emptyFrameNext` skips the helper's empty frame after each `size`; `hasPicture` waits for the first real frame after "connected"; RDP view background black.
 - **0.75 (not checked on a Mac):** `tabSize` "normal" / "compact" (`AppModel.compactTabs`). Compact: `MainWindow.applyTabSize` takes the toolbar away and hides the title bar accessory (`StripAccessory.setHidden`); `ReadyView` draws `WindowStrip(inTitlebar: false)` over the window's top at `bar.x` (right of the zoom button), 34 pt (`AppModel.compactRow`), and pads both columns by the difference to the title bar (`titlebarHeight`). `TabBackgrounds` draws one capsule (`compactBar`, border `compactBarBorder`), the active tab inset 2 pt, 16-pt lines `compactSeparator`. Colour set "finderCompact" (`TabColors.bar`, `barBorder`); `TabColors.set(forSize:)`. RDP: `RdpSession.hasPicture` keeps `ConnectingOverlay` until the first `frameEnd` (5 s at most); picture layers black.

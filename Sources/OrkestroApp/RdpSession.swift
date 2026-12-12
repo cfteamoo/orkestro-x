@@ -14,6 +14,10 @@ final class RdpSession {
     private(set) var remoteSize = CGSize.zero
     /// "key=value" lines the helper reported (Connection Info).
     private(set) var info: [String: String] = [:]
+    /// The server's first picture has arrived. Until then the tab keeps the connecting screen
+    /// (the owner's choice, 0.79). Since 0.79 the helper sends only the server's own drawing
+    /// as frames (no blank screen buffer), so the first frame is the server's.
+    private(set) var hasPicture = false
     @ObservationIgnored private(set) var ready = false
     @ObservationIgnored private var helper: RdpHelperProcess?
     @ObservationIgnored private var waiter: CheckedContinuation<Void, Error>?
@@ -65,6 +69,7 @@ final class RdpSession {
         let h = RdpHelperProcess()
         helper = h
         ready = false
+        hasPicture = false
         helperError = nil
         helperErrorRaw = false
         serverEnded = nil
@@ -123,6 +128,7 @@ final class RdpSession {
             canvas.drawTile(x: x, y: y, width: w, height: hgt, rgba: rgba)
         case .frameEnd:
             canvas.present()
+            if !hasPicture { hasPicture = true }
         case .info(let text):
             var d: [String: String] = [:]
             for line in text.split(separator: "\n") {
@@ -347,7 +353,8 @@ struct RdpTab: View {
                 RdpHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
             }
             if let st {
-                if st.status == .connecting || (st.status == .error && s?.remoteSize == .zero) {
+                if st.status == .connecting || (st.status == .ready && s?.hasPicture == false)
+                    || (st.status == .error && s?.remoteSize == .zero) {
                     ConnectingOverlay(state: st)
                 } else if st.status == .closed || st.status == .error {
                     EndedCenter(state: st)

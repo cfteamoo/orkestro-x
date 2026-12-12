@@ -1,5 +1,17 @@
 # Orkestro X release notes
 
+## 0.79
+
+- **RDP: no white screen before the remote desktop.** FreeRDP fills a new screen buffer with
+  white, and the RDP helper sent that blank buffer as a picture twice: just before "connected"
+  and when the server started its graphics. The helper now sends only what the server draws; a
+  new desktop size only tells the app the size (the app starts that frame black).
+- **RDP: the connecting screen stays until the server's first picture** (about half a second
+  longer than in 0.78), then the server's screens follow at once.
+
+Not checked on a Mac: the RDP connecting sequence; resizing the window of an RDP tab (a black
+flash at most, where 0.78 could flash white).
+
 ## 0.78
 
 - **Settings → Appearance → Toolbar → Icon size**, for a while: 13 to 17 pt (17 as before), to
