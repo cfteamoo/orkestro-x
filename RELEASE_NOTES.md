@@ -1,5 +1,12 @@
 # Orkestro X release notes
 
+## 0.86
+
+- The line under the tab bar is darker (#BCBCC0 instead of the system's #DFDFDF), in the light
+  theme, for every tab style.
+
+Not checked on a Mac: the line.
+
 ## 0.85
 
 - **Tabs, Square and Rounded styles:** no grey bar any more — the whole row has the colour

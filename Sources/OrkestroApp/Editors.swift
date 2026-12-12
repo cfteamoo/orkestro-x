@@ -45,6 +45,13 @@ enum DialogColors {
 
     /// Square and rounded tab styles: the short lines between tabs, as measured in Finder and
     /// TextEdit (macOS 26, light theme).
+    /// The line under the tab bar: #BCBCC0 in the light theme, more marked than the system
+    /// separator's #DFDFDF (the owner's choice, 0.86); the dark theme keeps the system one.
+    static let tabBarBottomLine = Color(nsColor: NSColor(name: nil) { a in
+        a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor.separatorColor
+            : NSColor(srgbRed: 0xBC / 255.0, green: 0xBC / 255.0, blue: 0xC0 / 255.0, alpha: 1)
+    })
     static let compactSeparator = dynamic(light: 0xCCCCCC, dark: 0x48484A)
     /// The active tab's outline in the square and rounded styles, light theme only (0.82;
     /// Settings → Appearance → Tabs → Outline since 0.83).

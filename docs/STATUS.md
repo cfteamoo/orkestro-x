@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.85** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.86** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **0.86 (not checked on a Mac):** the line under the tab bar is `DialogColors.tabBarBottomLine` (light #BCBCC0, dark the system separator) instead of `Divider()`.
 - **0.85 (not checked on a Mac):** square and rounded: no grey bar; the row takes `tabColors` as flat does, the active tab a shape 2 pt inside it with the outline; `tabCapsuleColors` / `tabCapsuleColor` no longer read, `TabColors.bar` gone.
 - **0.84 (not checked on a Mac):** square and rounded: the bar to the strip's end with the VPN indicator inside (`TabBackgrounds` behind the whole strip, `tabsEnd` = the scroll view's width), a separator after the last tab.
 - **0.83 (not checked on a Mac):** `tabOutline` ("step" #BCBCC0, "lighter" #C7C7CC default, "lightest" #D1D1D6) — `TabColors.outline(in:)`, Settings → Tabs → Outline for square and rounded; `ColorPanelLink.open` clears the shared panel's target before setting the start colour.
