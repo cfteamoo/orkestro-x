@@ -74,8 +74,6 @@ final class RdpMetalRenderer {
         layer.pixelFormat = .bgra8Unorm
         layer.framebufferOnly = true
         layer.isOpaque = true
-        // Black until the first draw into a new drawable (a new size), not the window behind.
-        layer.backgroundColor = NSColor.black.cgColor
         // The helper's pixels are sRGB and go through unchanged (as the image layer showed them).
         layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         layer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "frame": NSNull()]

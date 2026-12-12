@@ -31,13 +31,11 @@ final class RdpCanvasView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        // Black behind the picture (0.76): the window's colour flashed white while the picture
-        // was being made anew, and showed around a picture of another size.
+        // Black behind the picture (the owner's choice, 0.76): the window's colour flashed white
+        // while the picture was being made anew, and showed around a picture of another size.
+        // The only black background of the RDP tab (0.78 removed the doubled ones).
         layer?.backgroundColor = NSColor.black.cgColor
         picture.contentsGravity = .resize
-        // Under the remote picture: black, as a screen with nothing on it yet (a new size or a
-        // new texture is empty for a moment; it flashed the window's white, 0.75).
-        picture.backgroundColor = NSColor.black.cgColor
         picture.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "frame": NSNull()]
         layer?.addSublayer(picture)
         applyRenderer()
@@ -87,8 +85,6 @@ final class RdpCanvasView: NSView {
         framebuffer?.fill(CGRect(x: 0, y: 0, width: width, height: height))
         metal?.resize(width: width, height: height)
         layoutPicture()
-        // The new frame (black until the server draws on it) at once, not at the next picture.
-        present()
     }
 
     /// Copy a tile (RGBA rows, top row first) into the frame; shown at the next present().
