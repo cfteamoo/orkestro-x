@@ -1,5 +1,14 @@
 # Orkestro X release notes
 
+## 0.82
+
+- **The Orkestro X menu as in every Mac app:** About Orkestro X first, then Settings… and Check
+  for Updates…, Services, Hide, Quit. About is no longer in the Help menu.
+- **Tabs, Square and Rounded styles:** the active tab fills the whole height of the grey bar,
+  with the bar's corners, and has a thin grey outline (light theme), in both sizes.
+
+Not checked on a Mac: the menu, the active tab's shape and outline.
+
 ## 0.81
 
 - **Settings → Appearance → Background → Color** (new section, before Toolbar): the background

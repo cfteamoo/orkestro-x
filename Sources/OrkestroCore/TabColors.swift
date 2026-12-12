@@ -16,6 +16,9 @@ public struct TabColors: Equatable, Sendable {
     public static let defaultSet = "finder"
     /// The bar's colour of a new file: the grey of macOS's own tabs (measured in Finder and TextEdit).
     public static let defaultCapsuleSet = "macos"
+    /// Square and rounded styles, light theme: the active tab's 1-pt outline, Apple's systemGray2
+    /// (the owner's choice, 0.82).
+    public static let activeOutline = "#AEAEB2"
     /// Background → Color of a new file: Finder's grey (the owner's choice, 0.81).
     public static let defaultPageSet = "finder"
     public static let defaultStrip = "#E8E8E8"

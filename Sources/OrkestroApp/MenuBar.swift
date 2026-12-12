@@ -27,8 +27,11 @@ enum MenuBar {
     // MARK: menus
 
     private static func app() -> NSMenu {
+        let model = AppModel.shared
         let m = NSMenu(title: "Orkestro X")
-        // Settings first (ТЗ 2.1), then Check for Updates; About is in the Help menu.
+        // As in every Mac app (the owner's wish, 0.82): About, then Settings with Check for Updates.
+        m.addItem(item(L.t("menu.about")) { model.showAbout() })
+        m.addItem(.separator())
         m.addItem(item(L.t("menu.settings"), ",") { openSettings() })
         m.addItem(item(L.t("menu.checkUpdates")) { Updates.shared.check(silent: false) })
         m.addItem(.separator())
@@ -126,9 +129,7 @@ enum MenuBar {
 
     /// Help: the app's help menu (NSApp.helpMenu), so macOS puts its search field on top.
     private static func help() -> NSMenu {
-        let model = AppModel.shared
         let m = NSMenu(title: L.t("menu.help"))
-        m.addItem(item(L.t("menu.about")) { model.showAbout() })
         m.addItem(item(L.t("menu.github")) { NSWorkspace.shared.open(Updates.repoURL) })
         m.addItem(.separator())
         m.addItem(item(L.t("menu.showLog")) { Log.shared.reveal() })

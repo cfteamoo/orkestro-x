@@ -1419,6 +1419,7 @@ final class TabColorsTests: XCTestCase {
         XCTAssertEqual(c.page, "#F7F7F7")
         XCTAssertEqual(TabColors.colorsKey(forStyle: "rounded"), "tabCapsuleColors")
         XCTAssertEqual(TabColors.colorsKey(forStyle: "flat"), "tabColors")
+        XCTAssertEqual(TabColors.activeOutline, "#AEAEB2")
         s.set("tabCapsuleColors", "custom")
         s.set("tabCapsuleColor", "#e0e0e0")
         s.set("tabActiveColor", "#FAFAFA")

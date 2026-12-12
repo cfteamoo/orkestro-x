@@ -53,6 +53,8 @@ enum DialogColors {
         lightFrom(colors.barBorder ?? "#DCDCDC", dark: 0x3A3A3C)
     }
     static let compactSeparator = dynamic(light: 0xCCCCCC, dark: 0x48484A)
+    /// The active tab's outline in the square and rounded styles, light theme only (0.82).
+    static let tabActiveOutline = Color(hex: TabColors.activeOutline) ?? .gray
 
     private static func lightFrom(_ hex: String, dark: UInt32) -> Color {
         let light = NSColor(Color(hex: hex) ?? .white)

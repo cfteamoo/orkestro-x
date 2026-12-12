@@ -163,12 +163,12 @@ struct TabBackgrounds: View {
     static let companyFont: CGFloat = 9.5
     /// Square and rounded styles: the grey bar that holds the tabs fills the row less 2 pt above,
     /// below and on the left (the owner's design, 0.80: 36 pt in the regular 40-pt row, 28 pt in
-    /// the compact 32-pt one); the active tab sits 2 pt inside it.
+    /// the compact 32-pt one). The active tab fills the bar's height, with the bar's corners and
+    /// a 1-pt outline in the light theme (the owner's choice, 0.82; before: 2 pt inside it).
     static func compactBar(row: CGFloat) -> (gap: CGFloat, height: CGFloat) {
         let h = max(18, row - 4)
         return (max(0, (row - h) / 2), h)
     }
-    static let compactActiveInset: CGFloat = 2
 
     var body: some View {
         let g = model.strip
@@ -227,12 +227,14 @@ struct TabBackgrounds: View {
                     if barStyle {
                         var c = ctx
                         c.clip(to: Path(roundedRect: bar, cornerRadius: barRadius))
-                        let inset = Self.compactActiveInset
-                        let shape = CGRect(x: f.minX + inset, y: bar.minY + inset,
-                                           width: max(0, f.width - 2 * inset), height: bar.height - 2 * inset)
-                        let r: CGFloat = rounded ? shape.height / 2 : 5
+                        let shape = CGRect(x: f.minX, y: bar.minY, width: f.width, height: bar.height)
+                        let r: CGFloat = rounded ? shape.height / 2 : barRadius
                         if id == active {
                             c.fill(Path(roundedRect: shape, cornerRadius: r), with: .color(activeFill))
+                            if !dark, shape.width > 2 {
+                                c.stroke(Path(roundedRect: shape.insetBy(dx: 0.5, dy: 0.5), cornerRadius: max(0, r - 0.5)),
+                                         with: .color(DialogColors.tabActiveOutline), lineWidth: 1)
+                            }
                         } else if id == hover {
                             c.fill(Path(roundedRect: shape, cornerRadius: r), with: .color(Color.primary.opacity(0.06)))
                         }

@@ -8,10 +8,10 @@ Approved by the owner on 2 Dec 2026 (Russian original in the claude.ai project
    full screen); theme system/light/dark; English (default) and Russian incl. menus; Home tab
    (search, totals, status line), hidden with ⌃⌘H; update check (orkestro-x releases); quit/close
    question with open connections; log file.
-2. **Menus:** app menu (Settings first, updates), File (Add ▸ Folder ⇧⌘N, RDP ⌘N, SSH ⌥⌘N,
+2. **Menus:** app menu as in every Mac app (About, Settings, Check for Updates, Services, Hide, Quit), File (Add ▸ Folder ⇧⌘N, RDP ⌘N, SSH ⌥⌘N,
    FTP/SFTP; Import ⇧⌘I; export .rdm / .orkestro-share; Close Tab ⌘W; Close Window ⇧⌘W),
    Edit (+ Find ⌘F, Rename, Delete), View (sidebar, Home, terminal text size ⌘= ⌘− ⌘0, full
-   screen), Tools (Send Ctrl+Alt+Del), Window, Help (About, GitHub, log). Help is macOS's own menu, with its search field: the owner's
+   screen), Tools (Send Ctrl+Alt+Del), Window, Help (GitHub, log). Help is macOS's own menu, with its search field: the owner's
    choice (3.12), because moving our own Help menu after Window made the menu bar flicker.
 3. **Tree:** folders + RDP/SSH/FTP; A–Z or manual order (drag and drop); selection, double click,
    Enter, arrows; collapse all, remembered state; selection follows the active tab; live
