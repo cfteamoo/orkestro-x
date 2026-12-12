@@ -28,6 +28,9 @@ public struct Settings: Equatable, Sendable {
         "typeCustomColors": ["folder": "", "rdp": "", "ssh": "", "ftp": ""],
         "rdpRenderer": "metal",
         "toolbarSize": "small",
+        // The toolbar icons' size in points (0.78, for a while: the owner picks the size that
+        // suits the compact tab size, then it is fixed and the item goes). 17 = as before.
+        "toolbarIconSize": 17,
         "toolbarLabels": false,
         "toolbar": ["new-rdp", "new-ssh", "new-folder", "properties", "copy-user", "copy-pass", "settings", "collapse"],
         "toolbarVersion": 3,

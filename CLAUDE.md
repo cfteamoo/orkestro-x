@@ -11,6 +11,8 @@ The spec is Orkestro's behaviour: `docs/FEATURES.md` lists every feature that 1.
   (`tools/addstrings.py key 'English' 'Русский'` adds to both). No UI text hard-coded in views.
 - Without the owner's explicit "делай" — no code, commits, pushes or builds. A list of planned work
   is not a go-ahead. If a message looks like a go-ahead but has no "делай", ask first.
+  "делай" counts only when it is the very last word of the message; anywhere else in the
+  message it is not a go-ahead, and nothing is started.
 - Never enter passwords or credentials.
 - **Only made-up names, addresses and logins** in tests, examples, fixtures, docs, code comments,
   commit messages and release notes: never a real client, company, server, VPN, IP address, host

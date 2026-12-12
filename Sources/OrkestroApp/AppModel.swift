@@ -651,10 +651,6 @@ final class AppModel {
         focusRequest += 1
     }
 
-    /// Settings → Toolbar: compact (Orkestro's "small" size, the default) or regular window toolbar.
-    /// Always compact now (the owner removed the switch); a stored "medium" is ignored.
-    var compactToolbar: Bool { true }
-
     /// Settings → Appearance → Tabs → Size → Compact: the window has no toolbar, so its title bar
     /// row is as tall as macOS makes a plain title bar (a title bar accessory can't make it
     /// taller); the tabs are in one capsule, as Finder's and TextEdit's. The window buttons stay

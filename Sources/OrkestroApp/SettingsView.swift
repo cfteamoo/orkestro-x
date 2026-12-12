@@ -196,6 +196,10 @@ struct ListSettings: View {
             }
             // One row per button, as in Orkestro: icon and name, order arrows and a switch.
             Section {
+                // For a while (0.78): to pick the icon size that suits the compact tab size.
+                Picker(L.t("settings.toolbarIconSize"), selection: b.int("toolbarIconSize")) {
+                    ForEach(13...17, id: \.self) { Text("\($0) pt").tag($0) }
+                }
                 ToolbarEditor()
             } header: {
                 Text(L.t("settings.sections.toolbar"))

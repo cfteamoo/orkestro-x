@@ -2,11 +2,16 @@
 
 ## 0.78
 
+- **Settings → Appearance → Toolbar → Icon size**, for a while: 13 to 17 pt (17 as before), to
+  pick the size that suits the compact tabs. Once chosen, that size becomes the compact size's
+  own and the item goes again.
 - **RDP: code from 0.75 – 0.76 that no longer changed anything is removed.** With the black
   background behind the remote picture, holding the connecting screen until the server's first
   picture made no visible difference (the server itself first draws black), and the black
   backgrounds of the picture's own layers repeated the tab's. The connecting screen goes away
   when the server says "connected", as up to 0.74; behind the picture it stays black.
+
+Not checked on a Mac: the icon size item.
 
 ## 0.77
 

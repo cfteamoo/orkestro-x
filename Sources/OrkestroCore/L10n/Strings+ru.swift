@@ -643,6 +643,7 @@ extension L {
         "settings.tooShort": "Не короче {0} символов",
         "settings.toolbarButtons": "Кнопки",
         "settings.toolbarHint": "Включённые кнопки идут на панели в этом порядке.",
+        "settings.toolbarIconSize": "Размер значков",
         "settings.toolbarLabels": "Подписи под значками",
         "settings.toolbarSize": "Размер",
         "settings.toolbarSizes.large": "Крупная",

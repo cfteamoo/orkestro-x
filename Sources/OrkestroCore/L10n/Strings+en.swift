@@ -643,6 +643,7 @@ extension L {
         "settings.tooShort": "At least {0} characters",
         "settings.toolbarButtons": "Buttons",
         "settings.toolbarHint": "Enabled buttons appear on the toolbar in this order.",
+        "settings.toolbarIconSize": "Icon size",
         "settings.toolbarLabels": "Labels under icons",
         "settings.toolbarSize": "Size",
         "settings.toolbarSizes.large": "Large",

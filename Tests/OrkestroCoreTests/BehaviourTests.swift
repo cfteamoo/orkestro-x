@@ -1393,6 +1393,7 @@ final class TabColorsTests: XCTestCase {
     /// Compact size: Finder's colours as measured (white row, grey capsule with a border).
     func testCompactSetAndTheSetOfEachSize() {
         XCTAssertEqual(Settings().string("tabSize"), "normal")
+        XCTAssertEqual(Settings().int("toolbarIconSize"), 17)
         XCTAssertEqual(TabColors.of(set: "finderCompact"),
                        TabColors(strip: "#FFFFFF", active: "#FFFFFF", bar: "#E8E8E8", barBorder: "#DCDCDC"))
         XCTAssertEqual(TabColors.set(forSize: "compact"), "finderCompact")
