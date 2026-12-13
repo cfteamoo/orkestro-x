@@ -174,6 +174,8 @@ struct MacField<Actions: View>: View {
             }
         }
         .textFieldStyle(.plain)
+        // Left, said outright: the system Form puts a field's text on the right by default (0.94).
+        .multilineTextAlignment(.leading)
         .focused($focused)
         .padding(.leading, 7)
         .padding(.trailing, actionsCount > 0 ? CGFloat(actionsCount * 24 + 8) : 7)
@@ -406,7 +408,6 @@ struct ConnectionEditor: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            .padding(.bottom, 12)
             EditorForm {
                 switch tab {
                 case .general: general
@@ -427,7 +428,8 @@ struct ConnectionEditor: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
         }
-        .frame(width: 600, height: 560)
+        // Tall enough for RDP's "Login" tab with the Form's own spacing (0.95; 560 before).
+        .frame(width: 600, height: 630)
         .background(DialogColors.group)
         .onAppear { portText = String(node.port) }
     }
@@ -781,7 +783,6 @@ struct FolderEditor: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
-            .padding(.bottom, 12)
             EditorForm {
                 EditorCard {
                     EditorRow(label: L.t("conn.name")) {
@@ -823,7 +824,8 @@ struct FolderEditor: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
         }
-        .frame(width: 560, height: 420)
+        // All three cards with the Form's own spacing (0.95; 420 before).
+        .frame(width: 560, height: 450)
         .background(DialogColors.group)
     }
 }

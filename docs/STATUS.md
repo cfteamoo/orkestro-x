@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.94** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.95** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **0.95 (not checked on a Mac):** `MacField` text explicitly leading (the grouped Form right-aligns fields); folder window 450 pt, connection window 630 pt, no own gap above the Form.
 - **0.94 (not checked on a Mac):** update download with progress (`ProgressDownload`, `Toast.Bar`, `AppModel.updateToast`, Dock bar through `TransferProgress.appUpdate`); Settings hints in their item's row (`Hinted`), section-wide hints in the header (`SectionTitle`); properties windows' cards are sections of a grouped `Form` (`EditorForm`, `EditorCard` = `Section`); hints `.subheadline` (11 pt) everywhere.
 - **0.93 (not checked on a Mac):** import never changes the VPN of existing folders/connections; new ones keep the file's VPN only when this Mac has one of that name (`Rdm.build(localVpns:)`, `ImportResult.missingVpns`, `Rdm.missingVpns` for the import window); "Classic macOS" and a light-to-dark hint under both color pickers; `retry-public-release.yml` reruns a release-for-everyone build GitHub dropped for want of a machine.
 - **0.92 (not checked on a Mac):** Restart after an update quits through `perform(terminate:afterDelay:0)` (0.90 – 0.91 called `terminate` inside a main-actor task while `applicationShouldTerminate` waited on another task → hung); the swap script runs in its own process group (`set -m`), ignores HUP/TERM, logs to `update.log`, reopens the old app on any failure.

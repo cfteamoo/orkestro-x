@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 0.95
+
+- Properties windows: the text in the fields is on the left again (0.94 put it on the right).
+- The folder window is taller (450 pt) so the RDP card is no longer cut off; the connection window
+  is taller (630 pt) so RDP's "Login" tab fits without scrolling; no extra gap above the cards.
+
+Not checked on a Mac: everything above.
+
 ## 0.94
 
 - **Update:** the notice shows how far the download has got ("12.4 of 31.9 MB (39%)") with a bar,
