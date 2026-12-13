@@ -95,7 +95,6 @@ struct TabBarView: View {
             .frame(width: tabsWidth, height: Self.height, alignment: .leading)
             // The chosen tab is always in sight: a new one opens at the end (0.87).
             .onChange(of: model.activeTabId) { _, id in
-                guard let id else { return }
                 withAnimation(.easeOut(duration: 0.15)) { scroller.scrollTo(id) }
             }
             }
