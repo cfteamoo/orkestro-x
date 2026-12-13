@@ -146,17 +146,27 @@ struct NotificationStack: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
             ForEach(model.toasts) { t in
-                HStack(alignment: .top, spacing: 8) {
-                    Text(t.text)
-                        .font(.system(size: 12, weight: .medium))
-                        .fixedSize(horizontal: false, vertical: true)
-                    // A notice that stays until it is closed (as the file cards' cross).
-                    if t.sticky {
-                        Button { model.dismiss(toast: t.id) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
-                            .buttonStyle(.borderless)
-                            .help(L.t("common.close"))
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(t.text)
+                            .font(.system(size: 12, weight: .medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                        // A notice that stays until it is closed (as the file cards' cross).
+                        if t.sticky {
+                            if t.bar != nil { Spacer(minLength: 4) }
+                            Button { model.dismiss(toast: t.id) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                                .buttonStyle(.borderless)
+                                .help(L.t("common.close"))
+                        }
+                    }
+                    // The same bar as the file transfer cards (the app's update, 0.94).
+                    switch t.bar {
+                    case .fraction(let f)?: ProgressView(value: min(max(f, 0), 1)).controlSize(.small)
+                    case .busy?: ProgressView().progressViewStyle(.linear).controlSize(.small)
+                    case nil: EmptyView()
                     }
                 }
+                    .frame(width: t.bar == nil ? nil : 276, alignment: .leading)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(DialogColors.notice, in: RoundedRectangle(cornerRadius: 9))

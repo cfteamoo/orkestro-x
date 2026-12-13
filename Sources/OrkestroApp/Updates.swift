@@ -20,6 +20,8 @@ final class Updates {
 
     private(set) var checking = false
     private(set) var installing = false
+    /// The notice of the download in progress (progress reports that come late are dropped).
+    @ObservationIgnored private var downloadNotice: UUID?
     /// The script that swaps the app when it quits (an update is ready).
     @ObservationIgnored private var pendingSwap: URL?
     private(set) var available: Release?
@@ -87,20 +89,28 @@ final class Updates {
             return failed(r, UpdateError.notWritable)
         }
         installing = true
-        let notice = AppModel.shared.toast(L.t("updates.downloading", r.version), sticky: true)
+        let version = r.version
+        let notice = AppModel.shared.toast(L.t("updates.downloading", version), sticky: true, bar: .busy)
         Task {
             defer {
                 installing = false
+                downloadNotice = nil
                 AppModel.shared.dismiss(toast: notice)
+                TransferProgress.shared.appUpdate(done: 0, total: nil)
             }
             do {
-                let (downloaded, resp) = try await URLSession.shared.download(from: dmg)
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                guard code == 200 else { throw UpdateError.download(code) }
-                // Ours from here on: the system may take its temporary file away.
+                // Ours from the start: the download is moved here as soon as it is complete.
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent("orkestro-update-\(UUID().uuidString).dmg")
-                try FileManager.default.moveItem(at: downloaded, to: file)
                 defer { try? FileManager.default.removeItem(at: file) }
+                // How far it has got, in the notice and on the Dock icon (0.94).
+                downloadNotice = notice
+                let code = try await ProgressDownload(to: file) { done, total in
+                    Task { @MainActor in Updates.shared.showDownload(notice, version: version, done: done, total: total) }
+                }.run(dmg)
+                downloadNotice = nil
+                guard code == 200 else { throw UpdateError.download(code) }
+                TransferProgress.shared.appUpdate(done: 0, total: nil)
+                AppModel.shared.updateToast(notice, text: L.t("updates.preparing", version), bar: .busy)
                 let staged = try await Task.detached { () throws -> (URL, String) in
                     let data = try Data(contentsOf: file, options: .mappedIfSafe)
                     guard UpdateCheck.sha256Hex(of: data) == sum else { throw UpdateError.checksum }
@@ -108,6 +118,7 @@ final class Updates {
                 }.value
                 try prepareSwap(staged: staged.0, into: folder.appendingPathComponent(staged.1), replacing: current)
                 Log.shared.info("update \(r.version) ready: \(staged.1), the SHA-256 matches")
+                AppModel.shared.dismiss(toast: notice)
                 let a = NSAlert()
                 a.messageText = L.t("updates.readyTitle", r.version)
                 a.informativeText = L.t("updates.readyText")
@@ -123,6 +134,20 @@ final class Updates {
             } catch {
                 failed(r, error)
             }
+        }
+    }
+
+    /// The notice while the update downloads: "12.4 of 31.9 MB (39%)" and a bar, or only the
+    /// megabytes so far and a moving bar when the server didn't give the size.
+    private func showDownload(_ notice: UUID, version: String, done: Int64, total: Int64) {
+        guard downloadNotice == notice else { return }
+        if total > 0 {
+            let part = Double(min(done, total)) / Double(total)
+            AppModel.shared.updateToast(notice, text: L.t("updates.downloadingProgress", version, L.bytes(min(done, total)),
+                                                          L.bytes(total), Int(part * 100)), bar: .fraction(part))
+            TransferProgress.shared.appUpdate(done: done, total: total)
+        } else {
+            AppModel.shared.updateToast(notice, text: L.t("updates.downloadingSoFar", version, L.bytes(done)), bar: .busy)
         }
     }
 
@@ -228,6 +253,74 @@ final class Updates {
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", "set -m; /bin/sh \"$0\" </dev/null >/dev/null 2>&1 &", script.path]
         do { try p.run() } catch { Log.shared.warn("update: the swap did not start: \(error)") }
+    }
+}
+/// A download that tells how far it has got: the bytes so far and the size the server gave (0
+/// when it gave none), at most ten times a second and once at the end. The file is moved to
+/// `destination` as soon as it is complete; `run` returns the HTTP status. Cancelling the task
+/// that awaits it cancels the download.
+final class ProgressDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let destination: URL
+    private let onProgress: @Sendable (Int64, Int64) -> Void
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Int, Error>?
+    private var status = 0
+    private var moveError: Error?
+    private var lastReport = Date.distantPast
+
+    init(to destination: URL, onProgress: @escaping @Sendable (Int64, Int64) -> Void) {
+        self.destination = destination
+        self.onProgress = onProgress
+    }
+
+    func run(_ url: URL) async throws -> Int {
+        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        // The session keeps its delegate until it is let go.
+        defer { session.finishTasksAndInvalidate() }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Int, Error>) in
+                lock.withLock { continuation = c }
+                session.downloadTask(with: url).resume()
+            }
+        } onCancel: {
+            session.invalidateAndCancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        let now = Date()
+        let report: Bool = lock.withLock {
+            guard now.timeIntervalSince(lastReport) >= 0.1 || totalBytesWritten == totalBytesExpectedToWrite else { return false }
+            lastReport = now
+            return true
+        }
+        if report { onProgress(totalBytesWritten, max(totalBytesExpectedToWrite, 0)) }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        // The system removes `location` when this returns: move it now.
+        let code = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+        var error: Error?
+        do {
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: location, to: destination)
+        } catch let e {
+            error = e
+        }
+        lock.withLock {
+            status = code
+            moveError = error
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let (c, code, moved) = lock.withLock { () -> (CheckedContinuation<Int, Error>?, Int, Error?) in
+            let c = continuation
+            continuation = nil
+            return (c, status, moveError)
+        }
+        if let error { c?.resume(throwing: error) } else if let moved { c?.resume(throwing: moved) } else { c?.resume(returning: code) }
     }
 }
 #endif

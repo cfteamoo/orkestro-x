@@ -44,10 +44,51 @@ struct SettingsBindings {
     }
 }
 
+/// A hint: the system's subheadline (11 pt), grey — the same in Settings and in the properties
+/// windows (0.94; Settings had 10 pt, the properties windows 11).
 struct Hint: View {
     let text: String
     init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(.caption).foregroundStyle(.secondary) }
+    var body: some View {
+        Text(text).font(.subheadline).fontWeight(.regular).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// An item with its hint under it, in one row of the Form: no line between them, as "Picture
+/// scale" and the rows of the properties windows (0.94; a hint of its own was a row of its own,
+/// with the Form's line above it).
+struct Hinted<Control: View>: View {
+    let hint: String
+    let control: Control
+    init(_ hint: String, @ViewBuilder control: () -> Control) {
+        self.hint = hint
+        self.control = control()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            control
+            Hint(hint)
+        }
+    }
+}
+
+/// A section's header with a hint about the whole section under its title, above the card — as
+/// the cards of the properties windows (0.94). No title: only the hint (a tab without titles).
+struct SectionTitle: View {
+    let title: String?
+    let hint: String
+    init(_ title: String?, hint: String) {
+        self.title = title
+        self.hint = hint
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let title { Text(title) }
+            Hint(hint).textCase(nil)
+        }
+    }
 }
 
 struct GeneralSettings: View {
@@ -59,20 +100,22 @@ struct GeneralSettings: View {
         let updates = Updates.shared
         Form {
             Section {
-                Picker(L.t("settings.language"), selection: b.string("language")) {
-                    Text("English").tag("en")
-                    Text("Русский").tag("ru")
+                Hinted(L.t("settings.languageHint")) {
+                    Picker(L.t("settings.language"), selection: b.string("language")) {
+                        Text("English").tag("en")
+                        Text("Русский").tag("ru")
+                    }
                 }
-                Hint(L.t("settings.languageHint"))
                 Picker(L.t("settings.theme"), selection: b.string("theme")) {
                     ForEach(["system", "light", "dark"], id: \.self) { Text(L.t("settings.themes.\($0)")).tag($0) }
                 }
                 Toggle(L.t("menu.toggleHome"), isOn: b.bool("showHome"))
             }
-            Section(L.t("settings.sections.updates")) {
+            Section {
                 Toggle(L.t("settings.checkOnLaunch"), isOn: b.bool("checkUpdates"))
-                Toggle(L.t("settings.betaUpdates"), isOn: b.bool("betaUpdates"))
-                Hint(L.t("settings.betaUpdatesHint"))
+                Hinted(L.t("settings.betaUpdatesHint")) {
+                    Toggle(L.t("settings.betaUpdates"), isOn: b.bool("betaUpdates"))
+                }
                 HStack {
                     Button(L.t("settings.checkNow")) { updates.check(silent: false) }
                         .disabled(updates.checking)
@@ -80,7 +123,8 @@ struct GeneralSettings: View {
                     Spacer()
                     Text(updates.statusText).foregroundStyle(.secondary).font(.callout)
                 }
-                Hint(L.t("settings.updatesHint"))
+            } header: {
+                SectionTitle(L.t("settings.sections.updates"), hint: L.t("settings.updatesHint"))
             }
         }
         .formStyle(.grouped)
@@ -100,8 +144,9 @@ struct ListSettings: View {
                     Text(L.t("settings.sortManual")).tag("manual")
                 }
                 // Against a slip of the mouse: rows of the tree can't be dragged while this is on.
-                Toggle(L.t("settings.dragLock"), isOn: b.bool("treeDragLock"))
-                Hint(L.t("settings.dragLockHint"))
+                Hinted(L.t("settings.dragLockHint")) {
+                    Toggle(L.t("settings.dragLock"), isOn: b.bool("treeDragLock"))
+                }
             }
             Section(L.t("settings.icons")) {
                 Picker(L.t("settings.iconColorMode"), selection: b.string("iconColorMode")) {
@@ -162,15 +207,16 @@ struct ListSettings: View {
                 }
                 // Light theme only: the strip, the same for every style (0.85); the active tab is
                 // white (0.89: no Custom set, no Outline item).
-                Picker(L.t("settings.tabColors"), selection: Binding(
-                    get: { TabColors.setName(in: s) },
-                    set: { v in model.updateSettings { $0.set("tabColors", v) } })) {
-                    ForEach(TabColors.sets, id: \.self) { m in
-                        Text(L.t("settings.tabColorSets.\(m)")).tag(m)
+                // The sets are listed from the lightest to the darkest (the owner's wish, 0.93).
+                Hinted(L.t("settings.colorOrderHint")) {
+                    Picker(L.t("settings.tabColors"), selection: Binding(
+                        get: { TabColors.setName(in: s) },
+                        set: { v in model.updateSettings { $0.set("tabColors", v) } })) {
+                        ForEach(TabColors.sets, id: \.self) { m in
+                            Text(L.t("settings.tabColorSets.\(m)")).tag(m)
+                        }
                     }
                 }
-                // The sets are listed from the lightest to the darkest (the owner's wish, 0.93).
-                Hint(L.t("settings.colorOrderHint"))
                 Picker(L.t("settings.tabCompany"), selection: b.string("tabCompanyMode")) {
                     ForEach(["always", "same", "never"], id: \.self) { m in
                         Text(L.t("settings.tabCompanyModes.\(m)")).tag(m)
@@ -182,31 +228,32 @@ struct ListSettings: View {
                     }
                 }
                 .disabled(s.string("tabCompanyMode") == "never")
-                Toggle(L.t("settings.tabCompanyPlain"), isOn: b.bool("tabCompanyPlain"))
-                    .disabled(s.string("tabCompanyMode") == "never")
                 // Inside the card, under its item, as the other hints (the owner's wish, 0.89).
-                Hint(L.t("settings.tabCompanyHint"))
+                Hinted(L.t("settings.tabCompanyHint")) {
+                    Toggle(L.t("settings.tabCompanyPlain"), isOn: b.bool("tabCompanyPlain"))
+                        .disabled(s.string("tabCompanyMode") == "never")
+                }
             } header: {
                 Text(L.t("settings.sections.tabs"))
             }
             // Background (the owner's wish, 0.81): Home, the connecting screen, "Session ended" and
             // the screen without tabs. Light theme only. Before the toolbar, the last section.
             Section {
-                Picker(L.t("settings.backgroundColor"), selection: Binding(
-                    get: { TabColors.pageSetName(in: s) },
-                    set: { v in model.updateSettings { $0.set("pageColors", v) } })) {
-                    ForEach(TabColors.sets, id: \.self) { m in
-                        Text(L.t("settings.tabColorSets.\(m)")).tag(m)
+                Hinted(L.t("settings.colorOrderHint")) {
+                    Picker(L.t("settings.backgroundColor"), selection: Binding(
+                        get: { TabColors.pageSetName(in: s) },
+                        set: { v in model.updateSettings { $0.set("pageColors", v) } })) {
+                        ForEach(TabColors.sets, id: \.self) { m in
+                            Text(L.t("settings.tabColorSets.\(m)")).tag(m)
+                        }
                     }
                 }
-                Hint(L.t("settings.colorOrderHint"))
             } header: {
                 Text(L.t("settings.sections.background"))
             }
             // One row per button, as in Orkestro: icon and name, order arrows and a switch.
             Section {
-                ToolbarEditor()
-                Hint(L.t("settings.toolbarHint"))
+                ToolbarEditor(hint: L.t("settings.toolbarHint"))
             } header: {
                 Text(L.t("settings.sections.toolbar"))
             }
@@ -302,6 +349,9 @@ final class ColorPanelLink: NSObject {
 /// Which toolbar buttons are shown, in order (checkbox + up/down).
 struct ToolbarEditor: View {
     @Environment(AppModel.self) private var model
+    /// Under "Add Button" (the owner's choice, 0.89), in its row; under the last button when
+    /// every button is on and there is nothing to add.
+    let hint: String
 
     var body: some View {
         let shown = model.settings.toolbar
@@ -311,50 +361,61 @@ struct ToolbarEditor: View {
         // Only the buttons that are on (the owner's choice: the full list took too much room); the
         // rest are added from the menu in the last row, and a button switched off goes back there.
         ForEach(shown, id: \.self) { b in
-            let on = true
-            Toggle(isOn: Binding(get: { on }, set: { v in
-                model.updateSettings { s in
-                    var t = s.toolbar
-                    if v { t.append(b) } else { t.removeAll { $0 == b } }
-                    s.toolbar = t
-                }
-            })) {
-                HStack(spacing: 10) {
-                    SidebarToolbar.image(b, size: 15)
-                        .frame(width: 22)
-                        .foregroundStyle(on ? Color.primary : Color.secondary)
-                    Text(L.t("toolbar.\(b)"))
-                        .foregroundStyle(on ? Color.primary : Color.secondary)
-                    Spacer()
-                    if let i = shown.firstIndex(of: b) {
-                        Button { move(i, -1) } label: { Image(systemName: "chevron.up") }
-                            .disabled(i == 0)
-                            .help(L.t("settings.moveUp"))
-                        Button { move(i, 1) } label: { Image(systemName: "chevron.down") }
-                            .disabled(i == shown.count - 1)
-                            .help(L.t("settings.moveDown"))
-                    }
-                }
-                .buttonStyle(.borderless)
+            if hidden.isEmpty && b == shown.last {
+                Hinted(hint) { row(b, shown: shown) }
+            } else {
+                row(b, shown: shown)
             }
         }
         if !hidden.isEmpty {
-            HStack {
-                Menu {
-                    ForEach(hidden, id: \.self) { b in
-                        Button {
-                            model.updateSettings { s in s.toolbar = s.toolbar + [b] }
-                        } label: {
-                            Label(L.t("toolbar.\(b)"), systemImage: SidebarToolbar.icon(b))
+            Hinted(hint) {
+                HStack {
+                    Menu {
+                        ForEach(hidden, id: \.self) { b in
+                            Button {
+                                model.updateSettings { s in s.toolbar = s.toolbar + [b] }
+                            } label: {
+                                Label(L.t("toolbar.\(b)"), systemImage: SidebarToolbar.icon(b))
+                            }
                         }
+                    } label: {
+                        Label(L.t("settings.addButton"), systemImage: "plus")
                     }
-                } label: {
-                    Label(L.t("settings.addButton"), systemImage: "plus")
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    Spacer()
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                Spacer()
             }
+        }
+    }
+
+    /// One button that is on: a toggle with its icon and name, and the order arrows.
+    private func row(_ b: String, shown: [String]) -> some View {
+        let on = true
+        return Toggle(isOn: Binding(get: { on }, set: { v in
+            model.updateSettings { s in
+                var t = s.toolbar
+                if v { t.append(b) } else { t.removeAll { $0 == b } }
+                s.toolbar = t
+            }
+        })) {
+            HStack(spacing: 10) {
+                SidebarToolbar.image(b, size: 15)
+                    .frame(width: 22)
+                    .foregroundStyle(on ? Color.primary : Color.secondary)
+                Text(L.t("toolbar.\(b)"))
+                    .foregroundStyle(on ? Color.primary : Color.secondary)
+                Spacer()
+                if let i = shown.firstIndex(of: b) {
+                    Button { move(i, -1) } label: { Image(systemName: "chevron.up") }
+                        .disabled(i == 0)
+                        .help(L.t("settings.moveUp"))
+                    Button { move(i, 1) } label: { Image(systemName: "chevron.down") }
+                        .disabled(i == shown.count - 1)
+                        .help(L.t("settings.moveDown"))
+                }
+            }
+            .buttonStyle(.borderless)
         }
     }
 
@@ -375,21 +436,25 @@ struct TerminalSettings: View {
     var body: some View {
         let b = SettingsBindings(model: model)
         Form {
-            Picker(L.t("settings.terminal"), selection: b.string("terminalTheme")) {
-                ForEach(TermTheme.allCases, id: \.self) { Text(L.t("settings.termThemes.\($0.rawValue)")).tag($0.rawValue) }
+            Hinted(L.t("settings.terminalHint")) {
+                Picker(L.t("settings.terminal"), selection: b.string("terminalTheme")) {
+                    ForEach(TermTheme.allCases, id: \.self) { Text(L.t("settings.termThemes.\($0.rawValue)")).tag($0.rawValue) }
+                }
             }
-            Hint(L.t("settings.terminalHint"))
-            Stepper(value: b.int("sshFontSize"), in: 9...28) {
-                LabeledContent(L.t("settings.fontSize"), value: "\(model.settings.int("sshFontSize")) px")
+            Hinted(L.t("settings.fontSizeHint")) {
+                Stepper(value: b.int("sshFontSize"), in: 9...28) {
+                    LabeledContent(L.t("settings.fontSize"), value: "\(model.settings.int("sshFontSize")) px")
+                }
             }
-            Hint(L.t("settings.fontSizeHint"))
             Picker(L.t("settings.scrollback"), selection: b.int("sshScrollback")) {
                 ForEach([1000, 5000, 10000, 50000, 100000], id: \.self) { Text(L.t("settings.scrollbackLines", $0)).tag($0) }
             }
-            Toggle(L.t("settings.optionMeta"), isOn: b.bool("sshOptionMeta"))
-            Hint(L.t("settings.optionMetaHint"))
-            Toggle(L.t("settings.hostKeyCheck"), isOn: b.bool("sshHostKeyCheck"))
-            Hint(L.t("settings.hostKeyCheckHint"))
+            Hinted(L.t("settings.optionMetaHint")) {
+                Toggle(L.t("settings.optionMeta"), isOn: b.bool("sshOptionMeta"))
+            }
+            Hinted(L.t("settings.hostKeyCheckHint")) {
+                Toggle(L.t("settings.hostKeyCheck"), isOn: b.bool("sshHostKeyCheck"))
+            }
         }
         .formStyle(.grouped)
     }
@@ -403,8 +468,9 @@ struct RdpSettings: View {
         let s = model.settings
         Form {
             Section(L.t("settings.display")) {
-                Toggle(L.t("settings.highDpi"), isOn: b.bool("rdpHighDpi"))
-                Hint(L.t("settings.retinaHint"))
+                Hinted(L.t("settings.retinaHint")) {
+                    Toggle(L.t("settings.highDpi"), isOn: b.bool("rdpHighDpi"))
+                }
                 VStack(alignment: .leading) {
                     LabeledContent(L.t("settings.zoom"), value: "\(s.int("rdpZoom"))%")
                     // Symmetric scale: 50 % at the left, 100 % in the middle, 200 % at the right
@@ -431,15 +497,17 @@ struct RdpSettings: View {
                 }
             }
             Section(L.t("settings.graphics")) {
-                Picker(L.t("settings.graphicsMode"), selection: b.string("rdpGfx")) {
-                    ForEach(GfxMode.allCases, id: \.self) { Text(L.t("settings.gfx.\($0.rawValue)")).tag($0.rawValue) }
+                Hinted(L.t("settings.graphicsHint")) {
+                    Picker(L.t("settings.graphicsMode"), selection: b.string("rdpGfx")) {
+                        ForEach(GfxMode.allCases, id: \.self) { Text(L.t("settings.gfx.\($0.rawValue)")).tag($0.rawValue) }
+                    }
                 }
-                Hint(L.t("settings.graphicsHint"))
-                Picker(L.t("settings.rdpRenderer"), selection: b.string("rdpRenderer")) {
-                    Text(L.t("settings.rdpRenderers.metal")).tag("metal")
-                    Text(L.t("settings.rdpRenderers.cg")).tag("cg")
+                Hinted(L.t("settings.rdpRendererHint")) {
+                    Picker(L.t("settings.rdpRenderer"), selection: b.string("rdpRenderer")) {
+                        Text(L.t("settings.rdpRenderers.metal")).tag("metal")
+                        Text(L.t("settings.rdpRenderers.cg")).tag("cg")
+                    }
                 }
-                Hint(L.t("settings.rdpRendererHint"))
             }
             Section(L.t("settings.performance")) {
                 ForEach(PerfKey.allCases, id: \.self) { k in
@@ -449,35 +517,48 @@ struct RdpSettings: View {
                 }
             }
             Section(L.t("settings.modifiers")) {
+                // The hint is about all the keys: under the last of them, in its row.
                 ForEach(ModKey.allCases, id: \.self) { k in
-                    Picker(L.t("settings.mods.\(k.rawValue)"), selection: Binding(
-                        get: { model.settings.mod(k).rawValue },
-                        set: { v in model.updateSettings { $0.setNested("rdpMods", k.rawValue, .string(v)) } })) {
-                        ForEach(ModTarget.allCases, id: \.self) { Text(L.t("settings.modTargets.\($0.rawValue)")).tag($0.rawValue) }
+                    if k == ModKey.allCases.last {
+                        Hinted(L.t("settings.modifiersHint")) { modPicker(k) }
+                    } else {
+                        modPicker(k)
                     }
                 }
-                Hint(L.t("settings.modifiersHint"))
-                Picker(L.t("settings.rdpInput"), selection: b.string("rdpInput")) {
-                    ForEach(RdpInputMode.allCases, id: \.self) { Text(L.t("settings.rdpInputs.\($0.rawValue)")).tag($0.rawValue) }
+                Hinted(L.t("settings.rdpInputHint")) {
+                    Picker(L.t("settings.rdpInput"), selection: b.string("rdpInput")) {
+                        ForEach(RdpInputMode.allCases, id: \.self) { Text(L.t("settings.rdpInputs.\($0.rawValue)")).tag($0.rawValue) }
+                    }
                 }
-                Hint(L.t("settings.rdpInputHint"))
-                Picker(L.t("settings.scrolling"), selection: b.string("scrollSpeed")) {
-                    ForEach(ScrollSpeed.allCases, id: \.self) { Text(L.t("settings.speeds.\($0.rawValue)")).tag($0.rawValue) }
+                Hinted(L.t("settings.scrollingHint")) {
+                    Picker(L.t("settings.scrolling"), selection: b.string("scrollSpeed")) {
+                        ForEach(ScrollSpeed.allCases, id: \.self) { Text(L.t("settings.speeds.\($0.rawValue)")).tag($0.rawValue) }
+                    }
                 }
-                Hint(L.t("settings.scrollingHint"))
             }
             Section(L.t("settings.clipSound")) {
                 Toggle(L.t("settings.clipboard"), isOn: b.bool("rdpClipboard"))
                 Picker(L.t("settings.sound"), selection: b.string("rdpSound")) {
                     ForEach(RdpSound.allCases, id: \.self) { Text(L.t("settings.sounds.\($0.rawValue)")).tag($0.rawValue) }
                 }
-                Toggle(L.t("settings.nla"), isOn: b.bool("rdpNla"))
-                Hint(L.t("settings.nlaHint"))
-                Toggle(L.t("settings.certCheck"), isOn: b.bool("rdpCertCheck"))
-                Hint(L.t("settings.certCheckHint"))
+                Hinted(L.t("settings.nlaHint")) {
+                    Toggle(L.t("settings.nla"), isOn: b.bool("rdpNla"))
+                }
+                Hinted(L.t("settings.certCheckHint")) {
+                    Toggle(L.t("settings.certCheck"), isOn: b.bool("rdpCertCheck"))
+                }
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// What one Mac key sends to the server.
+    private func modPicker(_ k: ModKey) -> some View {
+        Picker(L.t("settings.mods.\(k.rawValue)"), selection: Binding(
+            get: { model.settings.mod(k).rawValue },
+            set: { v in model.updateSettings { $0.setNested("rdpMods", k.rawValue, .string(v)) } })) {
+            ForEach(ModTarget.allCases, id: \.self) { Text(L.t("settings.modTargets.\($0.rawValue)")).tag($0.rawValue) }
+        }
     }
 }
 
@@ -488,7 +569,7 @@ struct FilesSettings: View {
         let b = SettingsBindings(model: model)
         let s = model.settings
         Form {
-            Section(L.t("settings.files.downloads")) {
+            Section {
                 Picker(L.t("settings.files.downloadTo"), selection: b.string("filesDownloadMode")) {
                     ForEach(["downloads", "ask", "custom"], id: \.self) { Text(L.t("settings.files.downloadModes.\($0)")).tag($0) }
                 }
@@ -505,12 +586,19 @@ struct FilesSettings: View {
                         }
                     }
                 }
+            } header: {
+                // About the whole tab: at its top, above the first section's title (0.94).
+                VStack(alignment: .leading, spacing: 12) {
+                    Hint(L.t("settings.files.hint")).textCase(nil)
+                    Text(L.t("settings.files.downloads"))
+                }
             }
             Section(L.t("settings.files.uploads")) {
-                Picker(L.t("settings.files.conflict"), selection: b.string("filesConflict")) {
-                    ForEach(["replace", "ask", "skip"], id: \.self) { Text(L.t("settings.files.conflicts.\($0)")).tag($0) }
+                Hinted(L.t("settings.files.conflictHint")) {
+                    Picker(L.t("settings.files.conflict"), selection: b.string("filesConflict")) {
+                        ForEach(["replace", "ask", "skip"], id: \.self) { Text(L.t("settings.files.conflicts.\($0)")).tag($0) }
+                    }
                 }
-                Hint(L.t("settings.files.conflictHint"))
                 Picker(L.t("settings.files.parallel"), selection: b.int("filesParallel")) {
                     ForEach(1...4, id: \.self) { Text("\($0)").tag($0) }
                 }
@@ -544,10 +632,10 @@ struct FilesSettings: View {
                 Picker(L.t("settings.files.protocol"), selection: b.string("ftpDefaultProtocol")) {
                     ForEach(FtpEncryption.allCases, id: \.self) { Text(L.t("conn.encryptions.\($0.rawValue)")).tag($0.rawValue) }
                 }
-                Toggle(L.t("settings.certCheck"), isOn: b.bool("ftpsCertCheck"))
-                Hint(L.t("settings.ftpsCertCheckHint"))
+                Hinted(L.t("settings.ftpsCertCheckHint")) {
+                    Toggle(L.t("settings.certCheck"), isOn: b.bool("ftpsCertCheck"))
+                }
             }
-            Hint(L.t("settings.files.hint"))
         }
         .formStyle(.grouped)
     }
@@ -559,14 +647,19 @@ struct VpnSettings: View {
     var body: some View {
         let b = SettingsBindings(model: model)
         Form {
-            Toggle(L.t("settings.vpnAfterLast"), isOn: b.bool("vpnDisconnectAfterLast"))
-            Toggle(L.t("settings.vpnOnQuit"), isOn: b.bool("vpnDisconnectOnQuit"))
-            Toggle(L.t("settings.vpnShowInTabBar"), isOn: b.bool("vpnShowInTabBar"))
-            Toggle(L.t("settings.vpnSwitchOthers"), isOn: b.bool("vpnSwitchOthers"))
-            Hint(L.t("settings.vpnSwitchOthersHint"))
-            Toggle(L.t("settings.vpnAskSwitch"), isOn: b.bool("vpnAskSwitch"))
-                .disabled(!model.settings.bool("vpnSwitchOthers"))
-            Hint(L.t("settings.vpnHint"))
+            Section {
+                Toggle(L.t("settings.vpnAfterLast"), isOn: b.bool("vpnDisconnectAfterLast"))
+                Toggle(L.t("settings.vpnOnQuit"), isOn: b.bool("vpnDisconnectOnQuit"))
+                Toggle(L.t("settings.vpnShowInTabBar"), isOn: b.bool("vpnShowInTabBar"))
+                Hinted(L.t("settings.vpnSwitchOthersHint")) {
+                    Toggle(L.t("settings.vpnSwitchOthers"), isOn: b.bool("vpnSwitchOthers"))
+                }
+                Toggle(L.t("settings.vpnAskSwitch"), isOn: b.bool("vpnAskSwitch"))
+                    .disabled(!model.settings.bool("vpnSwitchOthers"))
+            } header: {
+                // About the whole tab, above its card (0.94).
+                SectionTitle(nil, hint: L.t("settings.vpnHint"))
+            }
         }
         .formStyle(.grouped)
     }
@@ -580,23 +673,27 @@ struct NotificationSettings: View {
         let b = SettingsBindings(model: model)
         Form {
             Section {
-                Picker(L.t("notify.rdpCards"), selection: b.string("notifyRdpCards")) { sizes }
-                Hint(L.t("notify.rdpCardsHint"))
-                Picker(L.t("notify.autoDownload"), selection: b.int("rdpAutoDownloadMb")) {
-                    ForEach([1, 10, 50, 100], id: \.self) { mb in
-                        Text(L.t("notify.upTo", L.bytes(Int64(mb) * 1024 * 1024))).tag(mb)
-                    }
-                    Text(L.t("notify.alwaysAsk")).tag(0)
+                Hinted(L.t("notify.rdpCardsHint")) {
+                    Picker(L.t("notify.rdpCards"), selection: b.string("notifyRdpCards")) { sizes }
                 }
-                Hint(L.t("notify.autoDownloadHint"))
+                Hinted(L.t("notify.autoDownloadHint")) {
+                    Picker(L.t("notify.autoDownload"), selection: b.int("rdpAutoDownloadMb")) {
+                        ForEach([1, 10, 50, 100], id: \.self) { mb in
+                            Text(L.t("notify.upTo", L.bytes(Int64(mb) * 1024 * 1024))).tag(mb)
+                        }
+                        Text(L.t("notify.alwaysAsk")).tag(0)
+                    }
+                }
             }
             Section {
-                Picker(L.t("notify.fileCards"), selection: b.string("notifyFileCards")) { sizes }
-                Hint(L.t("notify.fileCardsHint"))
+                Hinted(L.t("notify.fileCardsHint")) {
+                    Picker(L.t("notify.fileCards"), selection: b.string("notifyFileCards")) { sizes }
+                }
             }
             Section {
-                Toggle(L.t("notify.done"), isOn: b.bool("notifyDone"))
-                Hint(L.t("notify.doneHint"))
+                Hinted(L.t("notify.doneHint")) {
+                    Toggle(L.t("notify.done"), isOn: b.bool("notifyDone"))
+                }
                 Toggle(L.t("notify.dock"), isOn: b.bool("notifyDock"))
             }
         }
@@ -625,20 +722,21 @@ struct SecuritySettings: View {
     var body: some View {
         let b = SettingsBindings(model: model)
         Form {
-            Section(L.t(model.store.hasOwnPassword ? "settings.masterTitleOwn" : "settings.masterTitleDefault")) {
+            Section {
                 if model.store.hasOwnPassword {
                     Text(L.t("settings.masterOn"))
                     // Only with a password of the user's own: the default one is no secret, the
                     // app opens with it without asking.
-                    Toggle(L.t("settings.rememberMaster"), isOn: Binding(
-                        get: { model.settings.rememberMaster },
-                        set: { on in
-                            do {
-                                try model.store.setRemember(on)
-                                model.settings = model.store.settings
-                            } catch { model.toast(model.message(error), tone: .error) }
-                        }))
-                    Hint(L.t("settings.rememberHint"))
+                    Hinted(L.t("settings.rememberHint")) {
+                        Toggle(L.t("settings.rememberMaster"), isOn: Binding(
+                            get: { model.settings.rememberMaster },
+                            set: { on in
+                                do {
+                                    try model.store.setRemember(on)
+                                    model.settings = model.store.settings
+                                } catch { model.toast(model.message(error), tone: .error) }
+                            }))
+                    }
                     // There is no way back to a default password: one's own is only changed.
                     Button(L.t("settings.changePasswordMore")) {
                         changing.toggle()
@@ -672,7 +770,9 @@ struct SecuritySettings: View {
                             .disabled(newPassword.isEmpty)
                     }
                 }
-                Hint(L.t("settings.masterHint"))
+            } header: {
+                SectionTitle(L.t(model.store.hasOwnPassword ? "settings.masterTitleOwn" : "settings.masterTitleDefault"),
+                             hint: L.t("settings.masterHint"))
             }
             Section(L.t("settings.vaultFile")) {
                 LabeledContent(L.t("settings.location")) {
@@ -680,7 +780,7 @@ struct SecuritySettings: View {
                 }
                 Button(L.t("settings.showInFinder")) { NSWorkspace.shared.activateFileViewerSelecting([model.store.paths.vault]) }
             }
-            Section(L.t("backup.title")) {
+            Section {
                 Toggle(L.t("backup.enabled"), isOn: b.bool("backupEnabled"))
                 Picker(L.t("backup.frequency"), selection: b.string("backupFrequency")) {
                     ForEach(["daily", "weekly", "launch"], id: \.self) { Text(L.t("backup.frequencies.\($0)")).tag($0) }
@@ -708,7 +808,8 @@ struct SecuritySettings: View {
                         reload()
                     }
                 }
-                Hint(L.t("backup.hint"))
+            } header: {
+                SectionTitle(L.t("backup.title"), hint: L.t("backup.hint"))
             }
             Section(L.t("backup.list")) {
                 if backups.isEmpty { Text(L.t("backup.empty")).foregroundStyle(.secondary) }

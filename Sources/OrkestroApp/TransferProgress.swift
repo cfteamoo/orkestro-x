@@ -22,7 +22,7 @@ final class TransferProgress {
     private(set) var running: [UUID: Card] = [:]
     @ObservationIgnored private var finder: [UUID: Progress] = [:]
     @ObservationIgnored private let dock = DockProgressView()
-    /// RDP clipboard file copies (key → bytes), for the Dock bar too.
+    /// RDP clipboard file copies and the app's update download (key → bytes), for the Dock bar too.
     @ObservationIgnored private var clip: [String: (done: Int64, total: Int64)] = [:]
     /// Names of file-tab downloads finished since the last notice.
     @ObservationIgnored private var downloadedNames: [String] = []
@@ -105,6 +105,12 @@ final class TransferProgress {
     func clipFinished(_ key: String) {
         guard clip.removeValue(forKey: key) != nil else { return }
         updateDock()
+    }
+
+    /// The app's own update downloading (0.94): on the same Dock bar. nil total = the size is
+    /// not known (no bar for it); nil = finished.
+    func appUpdate(done: Int64, total: Int64?) {
+        if let total, total > 0 { clipProgress("app-update", done: done, total: total) } else { clipFinished("app-update") }
     }
 
     /// A system notice "Download finished" — only while Orkestro is not the front app.

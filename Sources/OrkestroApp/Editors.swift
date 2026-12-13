@@ -3,18 +3,17 @@ import AppKit
 import OrkestroCore
 import SwiftUI
 
-// Connection and folder properties, laid out as Orkestro's dialogs (ui.tsx Card / Row): a white
-// window, light grey cards (the owner's choice); in each row the label (and its hint) on the left and a 288 pt column of
-// controls on the right (22 pt left of it are kept for the ↺ of a field with its own value); copy and show buttons inside the fields; thin lines between rows.
+// Connection and folder properties: a white window, grey cards (the owner's choice) — the system
+// Form's sections, as in Settings (0.94; until then the cards were drawn here in a grey of our
+// own); in each row the label on the left and a 288 pt column of controls on the right (22 pt left
+// of it are kept for the ↺ of a field with its own value), the hint under the whole row; copy and
+// show buttons inside the fields.
 
-/// Dialog colours, light and dark: white window, grey cards, white fields.
+/// Dialog colours, light and dark: white window, white fields (the cards are the system's).
 enum DialogColors {
     static let group = dynamic(light: 0xFFFFFF, dark: 0x1E1E1E)
-    static let card = dynamic(light: 0xF2F2F4, dark: 0x2C2C2E)
     static let field = dynamic(light: 0xFFFFFF, dark: 0x3A3A3C)
     static let fieldBorder = Color.primary.opacity(0.15)
-    static let cardBorder = Color.primary.opacity(0.08)
-    static let separator = Color.primary.opacity(0.1)
     /// The outline of a tab (soft: the owner's variant 6).
     static let tabBorder = dynamic(light: 0xD1D1D6, dark: 0x3A3A3C)
     /// The strip behind the tabs. Light theme: the colour of the set chosen in Settings →
@@ -92,35 +91,38 @@ private let controlWidth: CGFloat = 288
 /// (Controls and this room together are as wide as the controls column was before: 310.)
 private let resetSlot: CGFloat = 22
 
-/// A card: optional title and hint above it, rows inside with lines between them.
+/// A card: a section of the system Form (EditorForm) — its grey, the lines between the rows and
+/// the corners are the system's, the same as in Settings; the optional title and hint above it.
 struct EditorCard<Content: View>: View {
     var title: String?
     var hint: String?
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let title {
-                Text(title).font(.system(size: 13, weight: .semibold)).padding(.horizontal, 4).padding(.bottom, 2)
-            }
-            if let hint {
-                Text(hint).font(.system(size: 11)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4).padding(.bottom, 8)
-            }
-            VStack(spacing: 0) {
-                Group(subviews: content) { rows in
-                    ForEach(rows.indices, id: \.self) { i in
-                        if i > 0 { Rectangle().fill(DialogColors.separator).frame(height: 0.5) }
-                        rows[i]
-                    }
+        if title != nil || hint != nil {
+            Section {
+                content
+            } header: {
+                VStack(alignment: .leading, spacing: 3) {
+                    if let title { Text(title) }
+                    if let hint { Hint(hint).textCase(nil) }
                 }
             }
-            .background(DialogColors.card)
-            .clipShape(RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).stroke(DialogColors.cardBorder, lineWidth: 0.5))
+        } else {
+            Section { content }
         }
-        .padding(.bottom, 20)
+    }
+}
+
+/// The cards of a properties window: the system's grouped Form, as Settings, over the window's
+/// own white (the Form paints no background of its own here).
+struct EditorForm<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Form { content }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
     }
 }
 
@@ -141,16 +143,14 @@ struct EditorRow<Field: View>: View {
                 HStack(spacing: 8) { field }
                     .frame(width: controlWidth, alignment: end ? .trailing : .leading)
             }
-            // Under the whole row, wrapped — as in Settings.
+            // Under the whole row, wrapped — as in Settings (the same system 11 pt, 0.94).
             if let hint {
-                Text(hint).font(.system(size: 11)).foregroundStyle(hintColor)
+                Text(hint).font(.subheadline).foregroundStyle(hintColor)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .frame(minHeight: 38)
+        // The Form gives the row its height and insets.
     }
 }
 
@@ -393,7 +393,7 @@ struct ConnectionEditor: View {
                     .frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                    Text(kindLabel).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(kindLabel).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
             }
@@ -407,18 +407,14 @@ struct ConnectionEditor: View {
             .labelsHidden()
             .fixedSize()
             .padding(.bottom, 12)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    switch tab {
-                    case .general: general
-                    case .login: login
-                    case .display: RdpDisplayForm(node: $node)
-                    case .keyboard: RdpKeyboardForm(node: $node)
-                    case .vpn: VpnForm(node: $node)
-                    }
+            EditorForm {
+                switch tab {
+                case .general: general
+                case .login: login
+                case .display: RdpDisplayForm(node: $node)
+                case .keyboard: RdpKeyboardForm(node: $node)
+                case .vpn: VpnForm(node: $node)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
             }
             HStack {
                 Spacer()
@@ -656,7 +652,8 @@ struct RdpDisplayForm: View {
 
     var body: some View {
         let s = model.settings
-        VStack(alignment: .leading, spacing: 0) {
+        // Sections straight into the Form (a stack would make them one row).
+        Group {
             EditorCard(title: L.t("settings.graphics")) {
                 GfxRow(node: $node)
             }
@@ -739,7 +736,7 @@ struct RdpKeyboardForm: View {
 
     var body: some View {
         let s = model.settings
-        VStack(alignment: .leading, spacing: 0) {
+        Group {
             EditorCard(title: L.t("settings.rdpInput"), hint: L.t("settings.rdpInputHint")) {
                 EditorRow(label: L.t("settings.rdpInput")) {
                     OptionPicker(globalLabel: L.t("settings.rdpInputs.\(s.string("rdpInput"))"),
@@ -785,42 +782,38 @@ struct FolderEditor: View {
             .padding(.horizontal, 20)
             .padding(.top, 16)
             .padding(.bottom, 12)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    EditorCard {
-                        EditorRow(label: L.t("conn.name")) {
-                            MacField(placeholder: L.t("tree.newFolderName"), text: $node.name)
-                        }
-                    }
-                    EditorCard(title: "VPN", hint: L.t("folder.vpnHint")) {
-                        if node.parentId == nil {
-                            VpnServiceRow(value: Binding(get: { node.vpn }, set: { node.vpn = $0 }), emptyLabel: L.t("conn.vpnNone"))
-                        } else {
-                            // A folder inside another one: nothing chosen means the VPN of the
-                            // folder above (shown in the item), and "No VPN" is a choice of its own.
-                            let above = Tree.vpnAbove(node, in: model.nodes)
-                            VpnServiceRow(
-                                value: Binding(
-                                    get: { node.folderWithoutVpn ? Self.noVpn : node.vpn },
-                                    set: { v in
-                                        if v == Self.noVpn {
-                                            node.vpn = nil
-                                            node.folderWithoutVpn = true
-                                        } else {
-                                            node.folderWithoutVpn = false
-                                            node.vpn = v
-                                        }
-                                    }),
-                                emptyLabel: L.t("folder.vpnAbove", above?.vpnShown ?? L.t("folder.vpnAboveNone")),
-                                noneItem: (Self.noVpn, L.t("conn.vpnNone")))
-                        }
-                    }
-                    EditorCard(title: "RDP", hint: L.t("folder.rdpHint")) {
-                        GfxRow(node: $node)
+            EditorForm {
+                EditorCard {
+                    EditorRow(label: L.t("conn.name")) {
+                        MacField(placeholder: L.t("tree.newFolderName"), text: $node.name)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
+                EditorCard(title: "VPN", hint: L.t("folder.vpnHint")) {
+                    if node.parentId == nil {
+                        VpnServiceRow(value: Binding(get: { node.vpn }, set: { node.vpn = $0 }), emptyLabel: L.t("conn.vpnNone"))
+                    } else {
+                        // A folder inside another one: nothing chosen means the VPN of the
+                        // folder above (shown in the item), and "No VPN" is a choice of its own.
+                        let above = Tree.vpnAbove(node, in: model.nodes)
+                        VpnServiceRow(
+                            value: Binding(
+                                get: { node.folderWithoutVpn ? Self.noVpn : node.vpn },
+                                set: { v in
+                                    if v == Self.noVpn {
+                                        node.vpn = nil
+                                        node.folderWithoutVpn = true
+                                    } else {
+                                        node.folderWithoutVpn = false
+                                        node.vpn = v
+                                    }
+                                }),
+                            emptyLabel: L.t("folder.vpnAbove", above?.vpnShown ?? L.t("folder.vpnAboveNone")),
+                            noneItem: (Self.noVpn, L.t("conn.vpnNone")))
+                    }
+                }
+                EditorCard(title: "RDP", hint: L.t("folder.rdpHint")) {
+                    GfxRow(node: $node)
+                }
             }
             HStack {
                 Spacer()

@@ -1,5 +1,19 @@
 # Orkestro X release notes
 
+## 0.94
+
+- **Update:** the notice shows how far the download has got ("12.4 of 31.9 MB (39%)") with a bar,
+  then "Checking and preparing…" while the SHA-256 is checked and the app unpacked; the Dock icon
+  shows the same bar (as for file transfers; Settings → Notifications → the Dock bar).
+- **Settings:** a hint now sits under its item, in the same row, without a line between them
+  (as "Picture scale" and the properties windows). A hint about a whole section (Updates, the
+  password, Backups, the VPN and Files tabs) stands under the section's title, above its card.
+- **Properties of connections and folders:** the cards are the system's, as in Settings: the same
+  grey, lines and corners (they were a grey of our own, #F2F2F4 with an outline, in both themes).
+- Hints are the system's 11 pt in both Settings and the properties windows (Settings had 10 pt).
+
+Not checked on a Mac: everything above.
+
 ## 0.93
 
 - **Import and VPN** (the same rule as the Windows app): importing a shared file or an .rdm never

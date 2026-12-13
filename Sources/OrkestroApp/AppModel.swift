@@ -505,8 +505,8 @@ final class AppModel {
     /// A notice in the corner: gone by itself after 2.5 s (errors 6 s), or — `sticky` — only when
     /// the user closes it.
     @discardableResult
-    func toast(_ text: String, tone: Toast.Tone = .info, sticky: Bool = false) -> UUID {
-        let t = Toast(text: text, tone: tone, sticky: sticky)
+    func toast(_ text: String, tone: Toast.Tone = .info, sticky: Bool = false, bar: Toast.Bar? = nil) -> UUID {
+        let t = Toast(text: text, tone: tone, sticky: sticky, bar: bar)
         toasts.append(t)
         if !sticky {
             Task { @MainActor in
@@ -518,6 +518,13 @@ final class AppModel {
     }
 
     func dismiss(toast id: UUID) { toasts.removeAll { $0.id == id } }
+
+    /// A notice on screen gets new text and bar (one that was closed stays closed).
+    func updateToast(_ id: UUID, text: String, bar: Toast.Bar?) {
+        guard let i = toasts.firstIndex(where: { $0.id == id }) else { return }
+        if toasts[i].text != text { toasts[i].text = text }
+        if toasts[i].bar != bar { toasts[i].bar = bar }
+    }
 
     // MARK: Tabs
 
@@ -677,6 +684,9 @@ struct Toast: Identifiable, Equatable {
     var tone: Tone
     /// Stays until the user closes it.
     var sticky = false
+    /// A progress bar under the text: filled to a fraction, or moving without one.
+    enum Bar: Equatable { case fraction(Double), busy }
+    var bar: Bar?
 }
 
 /// WindowStrip's place in the window and the sidebar's right edge (window coordinates; edge 0 =
