@@ -74,7 +74,9 @@ enum ExternalRdp {
                 guard let error else { return }
                 let text = error.localizedDescription
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated { AppModel.shared.toast(text, tone: .error) }
+                    // `_ =`: toast gives back its id, and Swift 6.3 (Xcode 26) won't infer the
+                    // closure as Void then (the release build on macOS 26 failed on it).
+                    MainActor.assumeIsolated { _ = AppModel.shared.toast(text, tone: .error) }
                 }
             }
         } catch {
