@@ -68,9 +68,8 @@ public enum UpdateCheck {
     /// it) → the digits in lower case, for that file.
     public static func sha256(in text: String, file: String) -> String? {
         for line in text.split(whereSeparator: \.isNewline) where line.contains(file) {
-            if let hex = line.split(whereSeparator: { !$0.isHexDigit }).first(where: { $0.count == 64 }) {
-                return hex.lowercased()
-            }
+            let runs: [Substring] = String(line).split(whereSeparator: { !$0.isHexDigit })
+            if let hex = runs.first(where: { $0.count == 64 }) { return String(hex).lowercased() }
         }
         return nil
     }
