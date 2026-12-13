@@ -36,7 +36,7 @@ public final class NetHelperServer: @unchecked Sendable {
     private let outFd: Int32
     private let outLock = NSLock()
     private let lock = NSLock()
-    private let work = DispatchQueue(label: "orkestro-x.net-helper.work", attributes: .concurrent)
+    private let work = DispatchQueue(label: "orkestro.net-helper.work", attributes: .concurrent)
     private var conn: SshConnection?
     private var shell: SshShell?
     private var backend: StreamBackend?

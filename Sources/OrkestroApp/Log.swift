@@ -9,7 +9,7 @@ final class Log: @unchecked Sendable {
 
     let url: URL
     private let old: URL
-    private let queue = DispatchQueue(label: "orkestro-x.log")
+    private let queue = DispatchQueue(label: "orkestro.log")
     private let formatter: ISO8601DateFormatter
     /// Past this size the file starts over (the one before is kept as .1): two files at most.
     private static let limit = 5_000_000

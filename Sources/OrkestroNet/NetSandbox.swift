@@ -177,7 +177,7 @@ public enum NetSandbox {
         check("the helper itself can be read", canOpen(exe, "r"))
         check("nothing can be written", !canOpen(outsideFile, "w"))
         check("nothing can be written into the temporary folder",
-              !canOpen(NSTemporaryDirectory() + "orkestro-x-box-\(getpid())", "w"))
+              !canOpen(NSTemporaryDirectory() + "orkestro-box-\(getpid())", "w"))
         check("no other program can be started", !canStartAProgram())
         let (resolved, connected) = reach("example.com", "443")
         check("server names still resolve", resolved)

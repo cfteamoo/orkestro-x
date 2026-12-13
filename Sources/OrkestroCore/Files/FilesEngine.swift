@@ -52,7 +52,7 @@ public final class FilesEngine: @unchecked Sendable {
     private var closed = false
     private var edits: [EditWatch] = []
     private var editTimer: DispatchSourceTimer?
-    private let browseQueue = DispatchQueue(label: "orkestro-x.files.browse")
+    private let browseQueue = DispatchQueue(label: "orkestro.files.browse")
 
     /// - parallel: how many transfers may run at the same time (1–4).
     public init(backend: FileBackend, tmpRoot: URL, parallel: @escaping @Sendable () -> Int,

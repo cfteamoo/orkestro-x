@@ -16,7 +16,7 @@ ${CC:-clang} -O1 -g -Wall -Wno-deprecated-declarations -o build/test_clip test_c
 # The sandbox (macOS only), with the helper just built: what it must and must not be able to do.
 if [ "$(uname)" = "Darwin" ] && [ -x build/orkestro-rdp-helper ]; then
   BOX="$(mktemp -d)"
-  INHOME="$HOME/orkestro-x-sandbox-test-$$.txt"
+  INHOME="$HOME/orkestro-sandbox-test-$$.txt"
   trap 'rm -rf "$BOX" "$INHOME"' EXIT
   mkdir -p "$BOX/clipboard" "$BOX/private"
   echo secret > "$BOX/private/key"

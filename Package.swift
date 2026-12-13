@@ -1,5 +1,5 @@
 // swift-tools-version:6.2
-// Orkestro X — native macOS connection manager (RDP / SSH / SFTP / FTP).
+// Orkestro — native macOS connection manager (RDP / SSH / SFTP / FTP).
 //
 // OrkestroCore has no AppKit and builds on Linux, so its tests run on GitHub's Linux runners.
 // OrkestroApp is the macOS app itself (AppKit + SwiftUI).
@@ -7,10 +7,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "OrkestroX",
+    name: "Orkestro",
     platforms: [.macOS(.v26)],
     products: [
-        .executable(name: "OrkestroX", targets: ["OrkestroApp"]),
+        .executable(name: "Orkestro", targets: ["OrkestroApp"]),
         .executable(name: "orkestro-ssh-ftp-helper", targets: ["OrkestroNetHelper"])
     ],
     dependencies: [

@@ -118,8 +118,7 @@ the tests at them.
 ## Where the data is
 
 - Connections: `~/Documents/Orkestro/Connections.orkestro` (JSON; passwords encrypted with
-  AES-256-GCM), backups in `~/Documents/Orkestro/Backups`. Until 0.89 the app was named Orkestro X
-  and kept them in `~/Documents/Orkestro X`; 0.90 copies them over once.
+  AES-256-GCM), backups in `~/Documents/Orkestro/Backups`.
 - The file is always locked by a password. Out of the box it is a default one that the app makes
   for each connections file; it lies as `Connections-password-<computer>.txt` among the backups
   (whoever has that folder can open everything) and is remembered on this Mac. Or it is your

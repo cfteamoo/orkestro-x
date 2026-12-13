@@ -1171,12 +1171,10 @@ final class TreeDragLockTests: XCTestCase {
 final class HelperSandboxTests: XCTestCase {
     func testFoldersHiddenFromTheRdpHelper() {
         let home = URL(fileURLWithPath: "/Users/testuser")
-        // The app's folders (named Orkestro since 0.90), its Orkestro X ones and Orkestro Classic's.
+        // The app's folders and Orkestro Classic's.
         XCTAssertEqual(VaultPaths.privateFolders(home: home), [
             "/Users/testuser/Documents/Orkestro",
             "/Users/testuser/Library/Application Support/Orkestro",
-            "/Users/testuser/Documents/Orkestro X",
-            "/Users/testuser/Library/Application Support/Orkestro X",
             "/Users/testuser/Documents/Orkestro Classic",
             "/Users/testuser/Library/Application Support/Orkestro Classic",
         ])

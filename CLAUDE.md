@@ -46,8 +46,7 @@ longer the reference (the owner, 13.12: "мы давно его опередил
   locked by a password: a default one the app makes for each file (`DefaultPassword`; it lies as
   `Connections-password-<computer>.txt` among the backups) or the user's own; this Mac's copy of its
   key is `~/Library/Application Support/Orkestro/master.key`. `vault.key` is the key of
-  a file of before 0.61 (read once, then removed). The Orkestro X folders of up to 0.89 are copied
-  over once when the new folder has no file (`VaultPaths.carryOver`). Bundle id `com.cfteamoo.orkestro.native` — never change it.
+  a file of before 0.61 (read once, then removed). Bundle id `com.cfteamoo.orkestro.native` — never change it.
 - RDP uses the app's own helper (`native/rdp-helper`, C on FreeRDP 3, the owner's own code) as a
   separate process.
 - New settings default to how things look "out of the box". Our own code only: nothing copied

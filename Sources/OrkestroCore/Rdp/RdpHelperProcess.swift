@@ -40,8 +40,8 @@ public final class RdpHelperProcess: @unchecked Sendable {
         }
     }
 
-    public let queue = DispatchQueue(label: "orkestro-x.rdp-helper")
-    private let writeQueue = DispatchQueue(label: "orkestro-x.rdp-helper.write")
+    public let queue = DispatchQueue(label: "orkestro.rdp-helper")
+    private let writeQueue = DispatchQueue(label: "orkestro.rdp-helper.write")
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()

@@ -148,7 +148,7 @@ final class NetProtocolTests: XCTestCase {
 /// The rules the network helper shuts itself in with (macOS; the text is built everywhere).
 final class NetSandboxTests: XCTestCase {
     func testSshAndSftpReachOnlyTheServersPort() {
-        let p = NetSandbox.profile(hidden: ["/data/Orkestro X"], readable: ["/Applications/Orkestro X.app/Contents"],
+        let p = NetSandbox.profile(hidden: ["/data/Orkestro"], readable: ["/Applications/Orkestro.app/Contents"],
                                    home: "/Users/testuser", temp: "/private/var/folders/ab/T", port: 2222, anyPort: false)
         XCTAssertTrue(p.hasPrefix("(version 1)\n(allow default)\n"))
         XCTAssertTrue(p.contains("(deny network*)\n(allow network-outbound (remote tcp \"*:2222\") (literal \"/private/var/run/mDNSResponder\"))"))
@@ -164,18 +164,18 @@ final class NetSandboxTests: XCTestCase {
     }
 
     func testNothingOfTheUsersIsReadableAndNothingIsWritable() {
-        let p = NetSandbox.profile(hidden: ["/data/Orkestro X", "relative"], readable: ["/Applications/Orkestro X.app/Contents"],
+        let p = NetSandbox.profile(hidden: ["/data/Orkestro", "relative"], readable: ["/Applications/Orkestro.app/Contents"],
                                    home: "/Users/testuser", temp: "/private/var/folders/ab/T", port: 22, anyPort: false)
         XCTAssertTrue(p.contains("(deny file-write*)\n(allow file-write* (literal \"/dev/null\") (literal \"/dev/dtracehelper\"))\n"))
         let deny = try? XCTUnwrap(p.components(separatedBy: "\n").first { $0.hasPrefix("(deny file-read*") })
-        for folder in ["/data/Orkestro X", "/Users/testuser", "/private/var/folders/ab/T", "/Users", "/Volumes", "/private/tmp",
+        for folder in ["/data/Orkestro", "/Users/testuser", "/private/var/folders/ab/T", "/Users", "/Volumes", "/private/tmp",
                        "/Library/Keychains"] {
             XCTAssertTrue(deny?.contains("(subpath \"\(folder)\")") ?? false, folder)
         }
         // Not a full path: left out, never a rule that could match something else.
         XCTAssertFalse(p.contains("relative"))
         // Open again, after the closing rule: the helper's own program and libraries.
-        let allow = "(allow file-read* (subpath \"/Applications/Orkestro X.app/Contents\") (literal \"/Users/testuser/.CFUserTextEncoding\"))"
+        let allow = "(allow file-read* (subpath \"/Applications/Orkestro.app/Contents\") (literal \"/Users/testuser/.CFUserTextEncoding\"))"
         XCTAssertTrue(p.contains(allow))
         XCTAssertLessThan(p.range(of: "(deny file-read*")!.lowerBound, p.range(of: allow)!.lowerBound)
         for rule in ["(deny process-exec*)", "(deny process-fork)", "(deny appleevent-send)", "(deny lsopen)",

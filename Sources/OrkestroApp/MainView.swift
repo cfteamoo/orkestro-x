@@ -149,7 +149,7 @@ struct WindowAccessor: NSViewRepresentable {
         let v = NSView()
         DispatchQueue.main.async {
             guard let w = v.window else { return }
-            w.setFrameAutosaveName("OrkestroXMain")
+            w.setFrameAutosaveName("OrkestroMain")
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
             w.isMovableByWindowBackground = false

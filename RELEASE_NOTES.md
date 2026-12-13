@@ -1,5 +1,14 @@
 # Orkestro X release notes
 
+## 0.91
+
+- The old name is gone from the inside too: the build, the entry point, the threads, the window's
+  remembered frame (the window opens in the middle of the screen once), the build's test files.
+- The one-time copy from the Orkestro X folders is gone: 0.90 has done it. Those folders
+  (`~/Documents/Orkestro X`, `~/Library/Application Support/Orkestro X`) can be deleted by hand.
+
+Not checked on a Mac: the build under its new name.
+
 ## 0.90
 
 - **Orkestro X is now Orkestro.** The app, its menus and the .dmg carry the new name; the

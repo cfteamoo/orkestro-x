@@ -16,7 +16,7 @@ public final class NetHelperProcess: @unchecked Sendable {
     private let input = Pipe()
     private let output = Pipe()
     private let errors = Pipe()
-    private let writeQueue = DispatchQueue(label: "orkestro-x.net-helper.write")
+    private let writeQueue = DispatchQueue(label: "orkestro.net-helper.write")
     private let lock = NSLock()
     private var stopped = false
     private var endReported = false

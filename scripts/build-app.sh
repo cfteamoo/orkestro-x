@@ -7,13 +7,13 @@ SHORT="$(sh scripts/version.sh)"
 VERSION="$(printf '%s' "$SHORT" | sed -E 's/-beta[0-9]+$//').0"
 APP="build/Orkestro.app"
 
-swift build -c release --arch arm64 --product OrkestroX
+swift build -c release --arch arm64 --product Orkestro
 # SSH, SFTP and FTP run in this helper, one process per tab.
 swift build -c release --arch arm64 --product orkestro-ssh-ftp-helper
 BIN="$(swift build -c release --arch arm64 --show-bin-path)"
 
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN/OrkestroX" "$APP/Contents/MacOS/Orkestro"
+cp "$BIN/Orkestro" "$APP/Contents/MacOS/Orkestro"
 # SwiftPM resource bundles (if a dependency has any).
 for b in "$BIN"/*.bundle; do [ -e "$b" ] && cp -R "$b" "$APP/Contents/Resources/"; done
 
@@ -102,7 +102,7 @@ echo "orkestro-ssh-ftp-helper starts"
 # Its sandbox, with the helper as it is in the app: what it must and must not be able to do,
 # once as for SSH and SFTP (the server's port only) and once as for FTP (any port).
 BOX="$(mktemp -d)"
-INHOME="$HOME/orkestro-x-net-sandbox-test-$$.txt"
+INHOME="$HOME/orkestro-net-sandbox-test-$$.txt"
 mkdir -p "$BOX/private"
 echo secret > "$BOX/private/key"
 echo mine > "$INHOME"

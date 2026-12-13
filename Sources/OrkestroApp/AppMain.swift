@@ -9,7 +9,7 @@ import SwiftUI
 /// system items, an empty Format menu, Help moved around, a stray separator at the top of View.
 /// Not checked on a Mac.
 @main
-enum OrkestroXApp {
+enum AppMain {
     @MainActor static func main() {
         // The menu bar is built before the vault is read: the language this app saved for macOS
         // last time (AppleLanguages, written by applyLanguage) names our menus from the start.
@@ -139,7 +139,7 @@ final class MainWindow: NSObject, NSToolbarDelegate {
         w.tabbingMode = .disallowed
         w.isReleasedWhenClosed = false
         w.contentMinSize = NSSize(width: 760, height: 480)
-        let tb = NSToolbar(identifier: "OrkestroXMain")
+        let tb = NSToolbar(identifier: "OrkestroMain")
         tb.delegate = self
         tb.allowsUserCustomization = false
         tb.displayMode = .iconOnly
@@ -147,8 +147,8 @@ final class MainWindow: NSObject, NSToolbarDelegate {
         w.toolbar = tb
         w.toolbarStyle = .unifiedCompact
         w.setContentSize(NSSize(width: 1200, height: 760))
-        if !w.setFrameUsingName("OrkestroXMain") { w.center() }
-        w.setFrameAutosaveName("OrkestroXMain")
+        if !w.setFrameUsingName("OrkestroMain") { w.center() }
+        w.setFrameAutosaveName("OrkestroMain")
         return w
     }
 
@@ -233,7 +233,7 @@ func openSettings() {
 }
 #else
 @main
-struct OrkestroXApp {
+struct AppMain {
     static func main() {
         print("Orkestro runs on macOS.")
     }

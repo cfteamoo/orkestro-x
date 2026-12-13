@@ -44,14 +44,6 @@ public struct VaultPaths: Sendable {
             support: home.appendingPathComponent("Library/Application Support/Orkestro"))
     }
 
-    /// The folders of the app while it was named Orkestro X (up to 0.89): copied once into the
-    /// new ones (carryOver), then left as they are.
-    public static func orkestroX(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> VaultPaths {
-        VaultPaths(
-            documents: home.appendingPathComponent("Documents/Orkestro X"),
-            support: home.appendingPathComponent("Library/Application Support/Orkestro X"))
-    }
-
     /// The Electron Orkestro Classic's own folders.
     public static func classic(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> VaultPaths {
         VaultPaths(
@@ -59,37 +51,11 @@ public struct VaultPaths: Sendable {
             support: home.appendingPathComponent("Library/Application Support/Orkestro Classic"))
     }
 
-    /// The folders with connections, backups and keys — this app's, its old ones and Orkestro
-    /// Classic's: what the helpers' sandboxes hide from them.
+    /// The folders with connections, backups and keys — this app's and Orkestro Classic's: what
+    /// the helpers' sandboxes hide from them.
     public static func privateFolders(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [String] {
-        [standard(home: home), orkestroX(home: home), classic(home: home)].flatMap {
+        [standard(home: home), classic(home: home)].flatMap {
             [$0.vault.deletingLastPathComponent().path, $0.keyFile.deletingLastPathComponent().path]
-        }
-    }
-
-    /// 0.90: the app's name lost its X, and so did its folders. Once — when the new folder has no
-    /// connections file and the old one has — everything in the old folders is copied over (the
-    /// connections file last, as the mark that the copy is complete); the old folders stay as
-    /// they are and nothing already in the new ones is replaced. True when it copied.
-    @discardableResult
-    public static func carryOver(from old: VaultPaths, to new: VaultPaths) throws -> Bool {
-        let fm = FileManager.default
-        guard !fm.fileExists(atPath: new.vault.path), fm.fileExists(atPath: old.vault.path) else { return false }
-        try copyContents(of: old.keyFile.deletingLastPathComponent(), into: new.keyFile.deletingLastPathComponent(), except: [])
-        try copyContents(of: old.vault.deletingLastPathComponent(), into: new.vault.deletingLastPathComponent(),
-                         except: [old.vault.lastPathComponent])
-        try fm.copyItem(at: old.vault, to: new.vault)
-        return true
-    }
-
-    private static func copyContents(of src: URL, into dst: URL, except: Set<String>) throws {
-        let fm = FileManager.default
-        guard let items = try? fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil) else { return }
-        try fm.createDirectory(at: dst, withIntermediateDirectories: true)
-        for item in items where !except.contains(item.lastPathComponent) {
-            let target = dst.appendingPathComponent(item.lastPathComponent)
-            if fm.fileExists(atPath: target.path) { continue }
-            try fm.copyItem(at: item, to: target)
         }
     }
 }

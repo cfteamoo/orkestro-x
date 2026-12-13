@@ -49,7 +49,7 @@ public final class SshConnection: @unchecked Sendable {
 
     public init(label: String = "ssh") {
         _ = SshConnection.initOnce
-        queue = DispatchQueue(label: "orkestro-x.\(label)")
+        queue = DispatchQueue(label: "orkestro.\(label)")
     }
 
     deinit { closeNow() }

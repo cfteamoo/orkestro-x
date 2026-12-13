@@ -24,7 +24,7 @@ Approved by the owner on 2 Dec 2026 (Russian original in the claude.ai project
 5. **List look:** icon colors (accent, palette, own color; one or per type), icon weight/size,
    text size/weight/spacing, row height, contrast, rendering.
 6. **Storage and security:** own vault in ~/Documents/Orkestro (the Orkestro format), always a
-   password (a default one per file or your own); the Orkestro X folders copied once; backups with
+   password (a default one per file or your own); backups with
    list/restore/errors on Home; concealed password copy cleared after 60 s; server checks (SSH/SFTP
    keys, FTPS and RDP certificates, off by default) with a card and "remember"; safe writes.
 7. **Import/export:** .rdm import (passwords when the file has no file password) with destination

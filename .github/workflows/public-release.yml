@@ -73,7 +73,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: orkestro-x-dmg
+          name: orkestro-dmg
           path: dist
       - name: Publish release
         env:

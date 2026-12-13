@@ -175,8 +175,8 @@ final class Updates {
     }
 
     /// The script run as the app quits: it waits for the app to end, moves the old app aside,
-    /// puts the new one in place (a renamed app takes the new name: "Orkestro X.app" →
-    /// "Orkestro.app") and opens it; if the move fails, the old one comes back and opens.
+    /// puts the new one in place (under the name it has in the .dmg, should that ever differ)
+    /// and opens it; if the move fails, the old one comes back and opens.
     private func prepareSwap(staged: URL, into dest: URL, replacing current: URL) throws {
         func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
         let back = current.path + ".previous"

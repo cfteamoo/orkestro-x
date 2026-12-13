@@ -103,10 +103,6 @@ final class AppModel {
     func start() {
         ExternalRdp.clear()
         do {
-            // 0.90: the connections of Orkestro X (its old folders) come along once.
-            if try VaultPaths.carryOver(from: .orkestroX(), to: .standard()) {
-                Log.shared.info("connections, backups and keys copied from the Orkestro X folders")
-            }
             try openVault()
         } catch {
             phase = .error(message(error))
