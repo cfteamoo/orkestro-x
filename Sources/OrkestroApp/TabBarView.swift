@@ -40,11 +40,24 @@ struct TabBarView: View {
 
     private var tabsWidth: CGFloat { max(40, width - vpnWidth - 4) }
 
+    /// Square and rounded styles: the tabs start this far from the strip's left edge.
+    private var leadingGap: CGFloat {
+        TabColors.isBarStyle(TabColors.style(in: model.settings)) ? 2 : 0
+    }
+    /// The free space after the last tab, which moves the window, is never narrower than this.
+    private static let dragAreaMin: CGFloat = 20
+
     var body: some View {
         HStack(spacing: 4) {
+            ScrollViewReader { scroller in
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
-                    HStack(spacing: 0) {
+                    // Tabs as wide as their names; when they don't fit, they shrink, each by its
+                    // share of the width (as in Orkestro; the owner's variant A, 0.87), down to
+                    // the icon; only then the strip scrolls. A layout of our own: 0.18 – 0.86
+                    // tabs never shrank, because a stack offered the tabs and the free space
+                    // equal shares and tabs that could shorten their names took half the strip.
+                    TabStripLayout(available: max(0, tabsWidth - leadingGap - Self.dragAreaMin)) {
                         ForEach(shown) { tab in
                             TabChip(tab: tab, dragging: dragId == tab.id, insertBefore: dragId != nil && target == tab.id,
                                     onDrag: { v in dragChanged(tab, v) }, onDragEnd: { dragEnded() })
@@ -57,25 +70,20 @@ struct TabBarView: View {
                                         .preference(key: TabFramesKey.self, value: [tab.id: g.frame(in: .named("tabs"))])
                                         .preference(key: StripFramesKey.self, value: [tab.id: g.frame(in: .named("strip"))])
                                 })
+                                .id(tab.id)
                         }
                         if dragId != nil && target == nil {
                             Capsule().fill(Color.accentColor).frame(width: 2, height: 20)
                         }
                     }
-                    // Compact size: the tabs start inside the capsule, as far from its edge as
-                    // the capsule is from the row's top.
-                    .padding(.leading, TabColors.isBarStyle(TabColors.style(in: model.settings))
-                             ? TabBackgrounds.compactBar(row: model.bar.height).gap : 0)
-                    // Tabs never shrink: a stack offers its flexible children equal shares, and
-                    // tabs that could truncate took just half the strip and squeezed into it.
-                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.leading, leadingGap)
                     .frame(height: Self.height)
                     .coordinateSpace(name: "tabs")
                     .onPreferenceChange(TabFramesKey.self) { frames = $0 }
                     // The empty space after the last tab moves the window. It lives inside the
                     // scrolled content (the scroll view takes clicks over its whole area).
                     WindowDragArea()
-                        .frame(minWidth: 20, maxWidth: .infinity)
+                        .frame(minWidth: Self.dragAreaMin, maxWidth: .infinity)
                 }
                 // At least as wide as the visible strip, so the free space reaches the indicator.
                 .frame(minWidth: tabsWidth, alignment: .leading)
@@ -84,6 +92,13 @@ struct TabBarView: View {
             .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             .scrollIndicators(.never)
             // An explicit width (the strip minus the indicator): nothing left to negotiate.
+            .frame(width: tabsWidth, height: Self.height, alignment: .leading)
+            // The chosen tab is always in sight: a new one opens at the end (0.87).
+            .onChange(of: model.activeTabId) { _, id in
+                guard let id else { return }
+                withAnimation(.easeOut(duration: 0.15)) { scroller.scrollTo(id) }
+            }
+            }
             .frame(width: tabsWidth, height: Self.height, alignment: .leading)
             // Inside the same toolbar item: as an item of its own, its changing width made
             // macOS re-lay the toolbar and now and then hide it in ».
@@ -166,13 +181,11 @@ struct TabBackgrounds: View {
     /// Where the tabs' scroll view ends in this view: the VPN indicator is after it.
     let tabsEnd: CGFloat
     static let companyFont: CGFloat = 9.5
-    /// Square and rounded styles: the band of the active tab, the row less 2 pt above, below and
-    /// on the left (36 pt in the regular 40-pt row, 28 pt in the compact 32-pt one), with a 1-pt
-    /// outline in the light theme (0.82 – 0.83). Since 0.85 no grey bar holds the tabs: the row
-    /// has the Colors fill, as with flat tabs (the owner's wish).
+    /// Square and rounded styles: the band of the active tab — the row's whole height (the
+    /// owner's variant 2, 0.87; 0.80 – 0.86: 2 pt inside it), with a 1-pt outline in the light
+    /// theme. Since 0.85 no grey bar holds the tabs: the row has the Colors fill, as flat tabs.
     static func compactBar(row: CGFloat) -> (gap: CGFloat, height: CGFloat) {
-        let h = max(18, row - 4)
-        return (max(0, (row - h) / 2), h)
+        (0, row)
     }
 
     var body: some View {
@@ -209,8 +222,8 @@ struct TabBackgrounds: View {
             Canvas { ctx, size in
                 // The scroll view's visible part, in this view (which reaches past it on the left).
                 let lo = left, hi = min(size.width, lo + tabsEnd)
-                // Square and rounded: the band the active tab fills, 2 pt inside the row (no grey
-                // bar since 0.85: the row itself has the Colors fill, as with flat tabs).
+                // Square and rounded: the band the active tab fills, the row's whole height (no
+                // grey bar since 0.85: the row itself has the Colors fill, as with flat tabs).
                 let cb = Self.compactBar(row: size.height)
                 let bar = CGRect(x: lo, y: (size.height - cb.height) / 2, width: max(0, hi - lo), height: cb.height)
                 let barRadius: CGFloat = rounded ? bar.height / 2 : 6
@@ -679,4 +692,49 @@ struct VpnIndicator: View {
         .padding(.horizontal, 4)
     }
 }
+/// The tabs one after another, each as wide as its name. When they don't fit in `available`,
+/// each gives up its share of the missing width — in proportion to its own width, as flexible
+/// boxes do — but not below the narrowest it can be (the icon, the name down to "…"); then the
+/// row is wider than `available` and the strip scrolls. A scroll view offers its content any
+/// width, so the room comes from the strip itself.
+struct TabStripLayout: Layout {
+    var available: CGFloat
+
+    private func widths(_ subviews: Subviews) -> [CGFloat] {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
+        let least = subviews.map { min($0.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width, $0.sizeThatFits(.unspecified).width) }
+        var w = ideal
+        var fixed = ideal.indices.map { ideal[$0] <= least[$0] }
+        // Each pass shares the missing width among the tabs that can still give; a tab that
+        // reaches its least width stops there, and the rest share again.
+        for _ in 0..<ideal.count {
+            let missing = w.reduce(0, +) - available
+            if missing <= 0.5 { break }
+            let basis = ideal.indices.reduce(CGFloat(0)) { fixed[$1] ? $0 : $0 + ideal[$1] }
+            if basis <= 0 { break }
+            var clamped = false
+            for k in ideal.indices where !fixed[k] {
+                let n = w[k] - missing * ideal[k] / basis
+                if n <= least[k] { w[k] = least[k]; fixed[k] = true; clamped = true } else { w[k] = n }
+            }
+            if !clamped { break }
+        }
+        return w.map { $0.rounded(.down) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let h = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+        return CGSize(width: widths(subviews).reduce(0, +), height: proposal.height ?? h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (view, w) in zip(subviews, widths(subviews)) {
+            view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                       proposal: ProposedViewSize(width: w, height: bounds.height))
+            x += w
+        }
+    }
+}
+
 #endif

@@ -1,5 +1,18 @@
 # Orkestro X release notes
 
+## 0.87
+
+- **Tabs shrink when they don't fit**, as in Orkestro: each gives up its share of the missing
+  width in proportion to its own, the middle of its name turning into "…", down to the icon;
+  only then the strip scrolls. Since 0.18 tabs never shrank and the ones that didn't fit were
+  hidden past the VPN indicator.
+- The strip scrolls to the chosen tab by itself: a new tab, opened at the end, is always in sight.
+- **Square and Rounded styles:** the active tab fills the row's whole height (no 2-pt gap above
+  and below).
+
+Not checked on a Mac: shrinking with many tabs, scrolling to the chosen tab, dragging tabs, the
+active tab's shape.
+
 ## 0.86
 
 - The line under the tab bar is darker (#BCBCC0 instead of the system's #DFDFDF), in the light
