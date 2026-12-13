@@ -113,7 +113,13 @@ final class Updates {
                 a.informativeText = L.t("updates.readyText")
                 a.addButton(withTitle: L.t("updates.restart"))
                 a.addButton(withTitle: L.t("common.later"))
-                if a.runModal() == .alertFirstButtonReturn { NSApp.terminate(nil) }
+                // Not terminate() from here: this runs as a task on the main actor, and quitting
+                // waits for another task (taking the VPNs down, then the swap) that cannot start
+                // until this one ends — 0.90 – 0.91 hung so, "quitting" for good. From the run
+                // loop, as ⌘Q comes, the quit goes as usual (0.92).
+                if a.runModal() == .alertFirstButtonReturn {
+                    NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+                }
             } catch {
                 failed(r, error)
             }
@@ -176,20 +182,31 @@ final class Updates {
 
     /// The script run as the app quits: it waits for the app to end, moves the old app aside,
     /// puts the new one in place (under the name it has in the .dmg, should that ever differ)
-    /// and opens it; if the move fails, the old one comes back and opens.
+    /// and opens it; whatever fails, the old one is opened again. What it does goes to
+    /// ~/Library/Logs/Orkestro/update.log.
     private func prepareSwap(staged: URL, into dest: URL, replacing current: URL) throws {
         func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
         let back = current.path + ".previous"
+        let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Orkestro/update.log")
         let text = """
             #!/bin/sh
+            trap '' HUP TERM
+            exec >> \(q(log.path)) 2>&1
+            echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') update: waiting for the app to quit"
             while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.3; done
             rm -rf \(q(back))
-            mv \(q(current.path)) \(q(back)) || exit 1
+            if ! mv \(q(current.path)) \(q(back)); then
+              echo "update: the old app could not be moved aside; it is opened again"
+              open \(q(current.path))
+              exit 1
+            fi
             if [ \(q(dest.path)) != \(q(current.path)) ] && [ -e \(q(dest.path)) ]; then rm -rf \(q(dest.path)); fi
             if mv \(q(staged.path)) \(q(dest.path)); then
               rm -rf \(q(back))
+              echo "update: done"
               open \(q(dest.path))
             else
+              echo "update: the new app could not be put in place; the old one is opened again"
               mv \(q(back)) \(q(current.path))
               open \(q(current.path))
             fi
@@ -202,13 +219,14 @@ final class Updates {
     }
 
     /// Called as the app quits (applicationShouldTerminate): starts the swap, if an update is
-    /// ready. The script outlives the app.
+    /// ready. The script runs as a job of its own (`set -m`: its own process group, its parent
+    /// shell gone at once), so that nothing ended with the app ends it too.
     func runPendingSwap() {
         guard let script = pendingSwap else { return }
         pendingSwap = nil
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = [script.path]
+        p.arguments = ["-c", "set -m; /bin/sh \"$0\" </dev/null >/dev/null 2>&1 &", script.path]
         do { try p.run() } catch { Log.shared.warn("update: the swap did not start: \(error)") }
     }
 }

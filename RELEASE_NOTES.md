@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 0.92
+
+- **Update** no longer hangs after "Restart": in 0.90 – 0.91 the app began to quit and waited
+  for itself for good (the restart was asked from a task that the quitting then waited behind).
+  The swap now runs as a job of its own, writes what it does to
+  `~/Library/Logs/Orkestro/update.log`, and opens the old app again if anything fails.
+  0.92 is installed by hand once more; Update works from 0.92 on.
+
+Not checked on a Mac: Update and Restart.
+
 ## 0.91
 
 - The old name is gone from the inside too: the build, the entry point, the threads, the window's

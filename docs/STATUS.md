@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.91** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.92** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **0.92 (not checked on a Mac):** Restart after an update quits through `perform(terminate:afterDelay:0)` (0.90 – 0.91 called `terminate` inside a main-actor task while `applicationShouldTerminate` waited on another task → hung); the swap script runs in its own process group (`set -m`), ignores HUP/TERM, logs to `update.log`, reopens the old app on any failure.
 - **0.91 (not checked on a Mac):** package and product `Orkestro`, entry point `AppMain` (`AppMain.swift`), queues `orkestro.*`, window frame `OrkestroMain`, artifact `orkestro-dmg`; `VaultPaths.orkestroX` and `carryOver` removed (the owner: everyone has moved).
 - **0.90 (not checked on a Mac):** the app is named Orkestro (folders `~/Documents/Orkestro`, `~/Library/Application Support/Orkestro`, log `~/Library/Logs/Orkestro/orkestro.log`; `VaultPaths.carryOver` copies the Orkestro X folders once; the Electron copy offer removed); in-app update (`Updates.install`: download, `UpdateCheck.sha256(in:file:)` checked, staged beside the app, swapped by a script on quit); `Sessions.enterPassword` after an auth error; backup names a millisecond on when taken; `TabFit` in the core with tests; "Color". The "## 1.0" notes are written; the release for everyone refuses without them.
 - **0.89 (not checked on a Mac):** colour sets white, menu, finder, lightGrey (#ECECEC, "Like classic macOS"), macos — no "custom" (migrated to the default); `TabColors.activeOutline` fixed, no Outline item; styles named Flat, Cards, Capsules; new defaults iconColor 0, tabSize compact, tabColors macos, pageColors menu, toolbar of five; hints inside the cards; the custom icon colour in a dashed ring.
