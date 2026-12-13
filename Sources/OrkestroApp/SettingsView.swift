@@ -160,26 +160,13 @@ struct ListSettings: View {
                         Text(L.t("settings.tabStyles.\(m)")).tag(m)
                     }
                 }
-                // Light theme only: the strip and the active tab, the same for every style (0.85).
-                let style = TabColors.style(in: s)
+                // Light theme only: the strip, the same for every style (0.85); the active tab is
+                // white (0.89: no Custom set, no Outline item).
                 Picker(L.t("settings.tabColors"), selection: Binding(
                     get: { TabColors.setName(in: s) },
                     set: { v in model.updateSettings { $0.set("tabColors", v) } })) {
                     ForEach(TabColors.sets, id: \.self) { m in
                         Text(L.t("settings.tabColorSets.\(m)")).tag(m)
-                    }
-                }
-                if TabColors.setName(in: s) == "custom" {
-                    TabColorRow(title: L.t("settings.tabStripColor"), hex: b.string("tabStripColor"), fallback: TabColors.defaultStrip)
-                    TabColorRow(title: L.t("settings.tabActiveColor"), hex: b.string("tabActiveColor"), fallback: TabColors.defaultActive)
-                }
-                if TabColors.isBarStyle(style) {
-                    Picker(L.t("settings.tabOutline"), selection: Binding(
-                        get: { TabColors.outlineName(in: s) },
-                        set: { v in model.updateSettings { $0.set("tabOutline", v) } })) {
-                        ForEach(TabColors.outlines, id: \.self) { m in
-                            Text(L.t("settings.tabOutlines.\(m)")).tag(m)
-                        }
                     }
                 }
                 Picker(L.t("settings.tabCompany"), selection: b.string("tabCompanyMode")) {
@@ -195,12 +182,11 @@ struct ListSettings: View {
                 .disabled(s.string("tabCompanyMode") == "never")
                 Toggle(L.t("settings.tabCompanyPlain"), isOn: b.bool("tabCompanyPlain"))
                     .disabled(s.string("tabCompanyMode") == "never")
+                // Inside the card, under its item, as the other hints (the owner's wish, 0.89).
+                Hint(L.t("settings.tabCompanyHint"))
             } header: {
                 Text(L.t("settings.sections.tabs"))
-            } footer: {
-                Hint(L.t("settings.tabCompanyHint"))
             }
-            // One row per button, as in Orkestro: icon and name, order arrows and a switch.
             // Background (the owner's wish, 0.81): Home, the connecting screen, "Session ended" and
             // the screen without tabs. Light theme only. Before the toolbar, the last section.
             Section {
@@ -211,47 +197,24 @@ struct ListSettings: View {
                         Text(L.t("settings.tabColorSets.\(m)")).tag(m)
                     }
                 }
-                if TabColors.pageSetName(in: s) == "custom" {
-                    TabColorRow(title: L.t("settings.sections.background"), hex: b.string("pageColor"), fallback: TabColors.of(set: "finder").strip)
-                }
             } header: {
                 Text(L.t("settings.sections.background"))
             }
+            // One row per button, as in Orkestro: icon and name, order arrows and a switch.
             Section {
                 ToolbarEditor()
+                Hint(L.t("settings.toolbarHint"))
             } header: {
                 Text(L.t("settings.sections.toolbar"))
-            } footer: {
-                Hint(L.t("settings.toolbarHint"))
             }
         }
         .formStyle(.grouped)
     }
 }
 
-/// One colour of the tabs' own set: a swatch that opens the macOS Colors window.
-struct TabColorRow: View {
-    let title: String
-    @Binding var hex: String
-    let fallback: String
-    @State private var panel = ColorPanelLink()
-
-    var body: some View {
-        let shown = Color(hex: TabColors.valid(hex) ?? fallback) ?? .white
-        LabeledContent(title) {
-            RoundedRectangle(cornerRadius: 5)
-                .fill(shown)
-                .frame(width: 44, height: 22)
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.25), lineWidth: 1))
-                .contentShape(Rectangle())
-                .onTapGesture { panel.open(start: shown) { hex = $0 } }
-                .help(L.t("settings.customColor"))
-        }
-    }
-}
-
 /// Colour swatches as in Orkestro: round, 18 pt — the system colour (a rainbow), the palette and
-/// your own colour (dashed with + until chosen; a click opens the macOS Colors window). The
+/// your own colour (dashed with + until chosen, then inside a dashed ring; a click opens the macOS
+/// Colors window). The
 /// chosen one has a grey ring with a small gap.
 struct ColorRow: View {
     let title: String
@@ -273,7 +236,9 @@ struct ColorRow: View {
                 }
                 swatch(selected: index == -2) {
                     if let c = Color(hex: custom), !custom.isEmpty {
-                        Circle().fill(c)
+                        // Your own colour inside a dashed ring: it can be changed (0.89).
+                        Circle().strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2]))
+                            .overlay(Circle().fill(c).padding(3.5))
                     } else {
                         Circle().strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2]))
                             .overlay(Image(systemName: "plus").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary))

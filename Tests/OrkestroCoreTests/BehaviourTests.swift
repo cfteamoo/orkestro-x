@@ -1376,60 +1376,40 @@ final class TabColorsTests: XCTestCase {
     func testNewFile() {
         let s = Settings()
         XCTAssertEqual(s.string("tabStyle"), "flat")
-        XCTAssertEqual(s.string("tabSize"), "normal")
+        XCTAssertEqual(s.string("tabSize"), "compact")
         XCTAssertNil(s.raw["toolbarIconSize"])
-        XCTAssertEqual(TabColors.pageSetName(in: s), "finder")
-        XCTAssertEqual(TabColors.current(s), TabColors(strip: "#F1F2F2", active: "#FFFFFF"))
+        XCTAssertEqual(s.int("iconColor"), 0)
+        XCTAssertEqual(s.toolbar, ["settings", "collapse", "properties", "copy-user", "copy-pass"])
+        XCTAssertFalse(s.bool("treeDragLock"))
+        XCTAssertEqual(TabColors.setName(in: s), "macos")
+        XCTAssertEqual(TabColors.pageSetName(in: s), "menu")
+        XCTAssertEqual(TabColors.current(s), TabColors(strip: "#E8E8E8", active: "#FFFFFF", page: "#F7F7F7"))
     }
 
     func testSetsGoFromTheLightestStripToTheDarkest() {
-        XCTAssertEqual(TabColors.sets, ["menu", "finder", "lightGrey", "macos", "custom"])
-        let strips = TabColors.sets.dropLast().map { TabColors.of(set: $0).strip }
-        XCTAssertEqual(strips, ["#F7F7F7", "#F1F2F2", "#EFEFEF", "#E8E8E8"])
-        for set in TabColors.sets.dropLast() { XCTAssertEqual(TabColors.of(set: set).active, "#FFFFFF", set) }
-    }
-
-    func testCustomColoursAndFallback() {
-        let c = TabColors.of(set: "custom", customStrip: "#d0d0d0", customActive: " #F5F5F5 ")
-        XCTAssertEqual(c.strip, "#D0D0D0")
-        XCTAssertEqual(c.active, "#F5F5F5")
-        let bad = TabColors.of(set: "custom", customStrip: "grey", customActive: "")
-        XCTAssertEqual(bad.strip, TabColors.defaultStrip)
-        XCTAssertEqual(bad.active, TabColors.defaultActive)
+        XCTAssertEqual(TabColors.sets, ["white", "menu", "finder", "lightGrey", "macos"])
+        let strips = TabColors.sets.map { TabColors.of(set: $0).strip }
+        XCTAssertEqual(strips, ["#FFFFFF", "#F7F7F7", "#F1F2F2", "#ECECEC", "#E8E8E8"])
+        for set in TabColors.sets { XCTAssertEqual(TabColors.of(set: set).active, "#FFFFFF", set) }
         XCTAssertEqual(TabColors.of(set: "no such set"), TabColors.of(set: TabColors.defaultSet))
     }
 
-    /// Tabs → Colors gives the strip and the active tab whatever the style (0.85); Background →
-    /// Color gives the screens, whatever the style and size (0.81).
+    /// Tabs → Colors gives the strip whatever the style (0.85); Background → Color gives the
+    /// screens, whatever the style and size (0.81); a saved "custom" (gone in 0.89) is the default.
     func testColoursByStyle() {
         var s = Settings()
         s.set("tabColors", "lightGrey")
-        s.set("pageColors", "menu")
-        var c = TabColors.current(s)
-        XCTAssertEqual(c.strip, "#EFEFEF")
-        XCTAssertEqual(c.page, "#F7F7F7")
+        s.set("pageColors", "white")
+        let c = TabColors.current(s)
+        XCTAssertEqual(c.strip, "#ECECEC")
+        XCTAssertEqual(c.page, "#FFFFFF")
         s.set("tabStyle", "rounded")
+        s.set("tabSize", "normal")
         XCTAssertEqual(TabColors.current(s), c)
-        XCTAssertEqual(TabColors.outline(in: s), "#C7C7CC")
-        s.set("tabOutline", "step")
-        XCTAssertEqual(TabColors.outline(in: s), "#BCBCC0")
-        s.set("tabOutline", "lightest")
-        XCTAssertEqual(TabColors.outline(in: s), "#D1D1D6")
-        s.set("tabOutline", "gone")
-        XCTAssertEqual(TabColors.outlineName(in: s), "lighter")
+        XCTAssertEqual(TabColors.activeOutline, "#C7C7CC")
         s.set("tabColors", "custom")
-        s.set("tabStripColor", "#e0e0e0")
-        s.set("tabActiveColor", "#FAFAFA")
-        s.set("tabSize", "compact")
-        c = TabColors.current(s)
-        XCTAssertEqual(c.strip, "#E0E0E0")
-        XCTAssertEqual(c.active, "#FAFAFA")
         s.set("pageColors", "custom")
-        s.set("pageColor", "#ececec")
-        XCTAssertEqual(TabColors.current(s).page, "#ECECEC")
-        s.set("tabStyle", "flat")
-        XCTAssertEqual(TabColors.current(s).strip, "#E0E0E0")
-        XCTAssertEqual(TabColors.current(s).active, "#FAFAFA")
+        XCTAssertEqual(TabColors.current(s), TabColors(strip: "#E8E8E8", active: "#FFFFFF", page: "#F7F7F7"))
     }
 
     /// A file saved before 0.80 with "square" (the flat look) gets "flat" once; a "square"
@@ -1447,11 +1427,11 @@ final class TabColorsTests: XCTestCase {
         XCTAssertEqual(rounded.settings.string("tabStyle"), "rounded")
     }
 
-    /// Sets that are gone: 0.72's "grey" is "macos"; 0.75 – 0.79's "finderCompact" and the rest
-    /// are the default, "finder".
+    /// Sets that are gone: 0.72's "grey" is "macos"; 0.75 – 0.79's "finderCompact" is "finder";
+    /// the rest ("custom" since 0.89) are the default, "macos".
     func testGoneSetsAreMigrated() throws {
-        for (saved, now) in [("grey", "macos"), ("finderCompact", "finder"), ("system", "finder"), ("accent", "finder"),
-                             ("lightGrey", "lightGrey"), ("custom", "custom")] {
+        for (saved, now) in [("grey", "macos"), ("finderCompact", "finder"), ("system", "macos"), ("accent", "macos"),
+                             ("lightGrey", "lightGrey"), ("custom", "macos"), ("white", "white")] {
             let f = try VaultFile.parse(Data((head + #""settings":{"tabColors":"\#(saved)"}}"#).utf8))
             XCTAssertEqual(f.settings.string("tabColors"), now, saved)
         }

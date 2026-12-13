@@ -53,11 +53,9 @@ enum DialogColors {
             : NSColor(srgbRed: 0xBC / 255.0, green: 0xBC / 255.0, blue: 0xC0 / 255.0, alpha: 1)
     })
     static let compactSeparator = dynamic(light: 0xCCCCCC, dark: 0x48484A)
-    /// The active tab's outline in the square and rounded styles, light theme only (0.82;
-    /// Settings → Appearance → Tabs → Outline since 0.83).
-    static func tabActiveOutline(_ s: OrkestroCore.Settings) -> Color {
-        Color(hex: TabColors.outline(in: s)) ?? .gray
-    }
+    /// The active tab's outline in the square and rounded styles, light theme only (0.82; one
+    /// grey since 0.89).
+    static let tabActiveOutline = Color(hex: TabColors.activeOutline) ?? .gray
 
     private static func lightFrom(_ hex: String, dark: UInt32) -> Color {
         let light = NSColor(Color(hex: hex) ?? .white)

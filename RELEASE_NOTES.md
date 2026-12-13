@@ -1,5 +1,20 @@
 # Orkestro X release notes
 
+## 0.89
+
+- **Tabs → Style** is named Flat, Cards and Capsules (were Flat, Square and Rounded).
+- **Colours of the tabs and the background:** White comes first; Light grey became Like classic
+  macOS — the window background of earlier macOS, #ECECEC; Custom is gone (a saved Custom is the
+  default set now). The Outline item is gone: the active tab's outline is always the lighter grey.
+- **Icons → Color:** your own colour, once chosen, sits inside a dashed ring, so it shows it is
+  yours and can be changed.
+- The hints about the company and about the toolbar are inside their cards, under their items.
+- New files start with: blue icons, Compact tabs, tabs Like macOS tabs, background Like menus,
+  and the toolbar Settings, Collapse All, Edit, Copy Username, Copy Password. Existing files keep
+  their settings.
+
+Not checked on a Mac: the Settings window, the custom colour's ring.
+
 ## 0.88
 
 - **Tabs that don't fit:** the longest give way first, down to one common width, the short ones

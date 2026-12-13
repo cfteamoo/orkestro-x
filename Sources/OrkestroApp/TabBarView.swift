@@ -261,7 +261,7 @@ struct TabBackgrounds: View {
         let dark = scheme == .dark
         let activeFill = dark ? DialogColors.tabSelected : Color(hex: model.tabColors.active) ?? .white
         let side = DialogColors.tabActiveSide(model.tabColors)
-        let outline = DialogColors.tabActiveOutline(model.settings)
+        let outline = DialogColors.tabActiveOutline
         // Compact size: the company follows the name (TabChip), there is no room in the corner.
         let compact = model.compactTabs
         // The company labels (the owner's choice: a small label in the top right corner, the

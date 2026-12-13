@@ -9,29 +9,17 @@ import Foundation
 /// Background → Color gives the screens shown in a tab before and after a session (connecting,
 /// "Session ended", Home, no tabs) — `page`, whatever the style (0.81).
 public struct TabColors: Equatable, Sendable {
-    /// The names of the sets, strips lightest first, then the user's own colours. The greys were
-    /// measured by the owner on his Mac (light theme).
-    public static let sets = ["menu", "finder", "lightGrey", "macos", "custom"]
-    /// Colors of a new file: Finder's grey (the owner's choice, 0.80).
-    public static let defaultSet = "finder"
-    /// Square and rounded styles, light theme: the active tab's 1-pt outline. Settings →
-    /// Appearance → Tabs → Outline, three of Apple's greys lighter than 0.82's #AEAEB2 (the
-    /// owner's wish, 0.83).
-    public static let outlines = ["step", "lighter", "lightest"]
-    public static let defaultOutline = "lighter"
-    public static func outlineName(in s: Settings) -> String {
-        let v = s.string("tabOutline")
-        return outlines.contains(v) ? v : defaultOutline
-    }
-    public static func outline(in s: Settings) -> String {
-        switch outlineName(in: s) {
-        case "step": return "#BCBCC0"
-        case "lightest": return "#D1D1D6"
-        default: return "#C7C7CC"
-        }
-    }
-    /// Background → Color of a new file: Finder's grey (the owner's choice, 0.81).
-    public static let defaultPageSet = "finder"
+    /// The names of the sets, strips lightest first (0.89: "White" first, no "Custom"). The greys
+    /// were measured by the owner on his Mac (light theme); "lightGrey" is the window background
+    /// of classic macOS, #ECECEC (0.89; #EFEFEF before, a grey of mine).
+    public static let sets = ["white", "menu", "finder", "lightGrey", "macos"]
+    /// Colors of a new file: the grey of macOS's tabs (the owner's choice, 0.89; Finder's before).
+    public static let defaultSet = "macos"
+    /// Square and rounded styles, light theme: the active tab's 1-pt outline (0.89: always this
+    /// grey, the Outline item is gone).
+    public static let activeOutline = "#C7C7CC"
+    /// Background → Color of a new file: the menus' grey (the owner's choice, 0.89).
+    public static let defaultPageSet = "menu"
     public static let defaultStrip = "#E8E8E8"
     public static let defaultActive = "#FFFFFF"
 
@@ -71,31 +59,31 @@ public struct TabColors: Equatable, Sendable {
 
     /// The colours in use (the same for every style).
     public static func current(_ s: Settings) -> TabColors {
-        let page = of(set: pageSetName(in: s), customStrip: s.string("pageColor")).strip
-        let set = of(set: setName(in: s), customStrip: s.string("tabStripColor"), customActive: s.string("tabActiveColor"))
+        let page = of(set: pageSetName(in: s)).strip
+        let set = of(set: setName(in: s))
         return TabColors(strip: set.strip, active: set.active, page: page)
     }
 
-    /// The colours of a set. `customStrip` and `customActive` are used by "custom" only; a
-    /// value that is not "#RRGGBB" falls back to the default colours. An unknown set is the
+    /// The colours of a set; the active tab is white in all of them. An unknown set is the
     /// default one.
-    public static func of(set: String, customStrip: String = "", customActive: String = "") -> TabColors {
+    public static func of(set: String) -> TabColors {
         switch set {
+        case "white": return TabColors(strip: "#FFFFFF", active: defaultActive)
         case "menu": return TabColors(strip: "#F7F7F7", active: defaultActive)
         case "finder": return TabColors(strip: "#F1F2F2", active: defaultActive)
-        case "lightGrey": return TabColors(strip: "#EFEFEF", active: defaultActive)
+        case "lightGrey": return TabColors(strip: "#ECECEC", active: defaultActive)
         case "macos": return TabColors(strip: "#E8E8E8", active: defaultActive)
-        case "custom":
-            return TabColors(strip: valid(customStrip) ?? defaultStrip, active: valid(customActive) ?? defaultActive)
         default: return of(set: defaultSet)
         }
     }
 
     /// A set name saved by an earlier version → a set of now. 0.72's "grey" is the colour of
-    /// "macos"; 0.75 – 0.79's "finderCompact" became Finder's grey; other gone sets are the default.
+    /// "macos"; 0.75 – 0.79's "finderCompact" became Finder's grey; other gone sets ("custom"
+    /// since 0.89) are the default.
     public static func migrated(_ set: String) -> String {
         if sets.contains(set) { return set }
         if set == "grey" { return "macos" }
+        if set == "finderCompact" { return "finder" }
         return defaultSet
     }
 

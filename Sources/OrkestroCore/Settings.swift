@@ -9,7 +9,8 @@ public struct Settings: Equatable, Sendable {
     public static let defaults: [String: JSONValue] = [
         "language": "en",
         "theme": "system",
-        "iconColor": -1,
+        // Settings → Appearance → Icons → Color: blue (0.89; the system colour before).
+        "iconColor": 0,
         "iconCustomColor": "",
         "iconWeight": "regular",
         "sort": "az",
@@ -29,25 +30,21 @@ public struct Settings: Equatable, Sendable {
         "rdpRenderer": "metal",
         "toolbarSize": "small",
         "toolbarLabels": false,
-        "toolbar": ["new-rdp", "new-ssh", "new-folder", "properties", "copy-user", "copy-pass", "settings", "collapse"],
+        // The owner's set (0.89): Settings, Collapse All, Edit, Copy Username, Copy Password.
+        "toolbar": ["settings", "collapse", "properties", "copy-user", "copy-pass"],
         "toolbarVersion": 3,
         "sidebarWidth": 280,
         "tabCompanyMode": "same",
         // Settings → Appearance → Tabs → Style: "flat" (tabs over the row's height), "square" or
-        // "rounded" (the tabs in one grey bar, as Finder's). Before 0.80 "square" was the flat look.
+        // "rounded" — named Flat, Cards and Capsules (0.89). Before 0.80 "square" was the flat look.
         "tabStyle": "flat",
-        "tabColors": "finder",
+        "tabColors": "macos",
         // Settings → Appearance → Tabs → Size: "normal" (the toolbar row of macOS, 40 pt) or
         // "compact" (no toolbar: a plain title bar's row). Only the row's height changes.
-        "tabSize": "normal",
-        "tabStripColor": "#E8E8E8",
-        "tabActiveColor": "#FFFFFF",
-        // Square and rounded styles: the active tab's outline ("step", "lighter", "lightest").
-        "tabOutline": "lighter",
+        "tabSize": "compact",
         // Settings → Appearance → Background → Color: the screens in a tab (Home, connecting,
-        // "Session ended", no tabs). A set of the tabs' greys, or "custom".
-        "pageColors": "finder",
-        "pageColor": "#F1F2F2",
+        // "Session ended", no tabs). A set of the tabs' colours.
+        "pageColors": "menu",
         "tabCompanyWidth": "medium",
         "tabCompanyPlain": true,
         "showHome": true,
