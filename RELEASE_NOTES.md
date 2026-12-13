@@ -1,5 +1,17 @@
 # Orkestro X release notes
 
+## 0.96
+
+- Properties windows: the fields are AppKit's own text fields now, so their text is on the left
+  whatever the system form around them does (in 0.94 – 0.95 it stood on the right; the form
+  ignores the usual alignment setting, and how it treats a field may differ between versions of
+  macOS). Return in a field is Save, Esc is Cancel, the name takes the keyboard when the window
+  opens.
+- The connection window is 560 pt tall again.
+
+Not checked on a Mac: the new fields (typing, Return, Esc, Tab, the accent ring, show / hide
+password, the port and address fields).
+
 ## 0.95
 
 - Properties windows: the text in the fields is on the left again (0.94 put it on the right).

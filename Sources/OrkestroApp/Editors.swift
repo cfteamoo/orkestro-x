@@ -162,23 +162,23 @@ struct MacField<Actions: View>: View {
     var secure = false
     var width: CGFloat?
     var actionsCount = 0
+    /// Takes the keyboard when the window opens (the name).
+    var autofocus = false
+    @State private var focused = false
     @ViewBuilder var actions: Actions
-    @FocusState private var focused: Bool
+    @Environment(\.editorKeys) private var keys
 
     var body: some View {
-        Group {
-            if secure {
-                SecureField("", text: $text, prompt: Text(placeholder))
-            } else {
-                TextField("", text: $text, prompt: Text(placeholder))
-            }
-        }
-        .textFieldStyle(.plain)
-        // Left, said outright: the system Form puts a field's text on the right by default (0.94).
-        .multilineTextAlignment(.leading)
-        .focused($focused)
-        .padding(.leading, 7)
-        .padding(.trailing, actionsCount > 0 ? CGFloat(actionsCount * 24 + 8) : 7)
+        // AppKit's own field (0.96): the system Form the cards are sections of puts the text of
+        // a SwiftUI field on the right and takes no word about it, and what it does may differ
+        // from one macOS to the next. This field's alignment is set here and nowhere else.
+        // A plain and a secure field are two kinds of view: `id` makes a new one on show / hide.
+        NativeTextField(text: $text, placeholder: placeholder, secure: secure, autofocus: autofocus,
+                        focused: $focused, keys: keys)
+        .id(secure)
+        // The field's cell keeps 2 pt of its own on each side: 7 pt to the text, as before.
+        .padding(.leading, 5)
+        .padding(.trailing, actionsCount > 0 ? CGFloat(actionsCount * 24 + 6) : 5)
         .frame(height: 24)
         .frame(width: width)
         .frame(maxWidth: width == nil ? .infinity : nil)
@@ -192,8 +192,165 @@ struct MacField<Actions: View>: View {
 }
 
 extension MacField where Actions == EmptyView {
-    init(placeholder: String, text: Binding<String>, secure: Bool = false, width: CGFloat? = nil) {
-        self.init(placeholder: placeholder, text: text, secure: secure, width: width, actionsCount: 0) { EmptyView() }
+    init(placeholder: String, text: Binding<String>, secure: Bool = false, width: CGFloat? = nil, autofocus: Bool = false) {
+        self.init(placeholder: placeholder, text: text, secure: secure, width: width, actionsCount: 0,
+                  autofocus: autofocus) { EmptyView() }
+    }
+}
+
+/// What Return and Esc do in a field of a properties window: the window's Save and Cancel. Said
+/// outright by the window (through the environment), so it does not hang on how a system passes
+/// keys from an AppKit field to SwiftUI's buttons.
+struct EditorKeys {
+    var submit: () -> Void = {}
+    var cancel: () -> Void = {}
+}
+
+private struct EditorKeysKey: EnvironmentKey {
+    static let defaultValue = EditorKeys()
+}
+
+extension EnvironmentValues {
+    var editorKeys: EditorKeys {
+        get { self[EditorKeysKey.self] }
+        set { self[EditorKeysKey.self] = newValue }
+    }
+}
+
+/// A text field that tells when it gets and loses the keyboard (for the accent ring MacField
+/// draws), and takes the keyboard once when it comes into its window if asked to.
+final class FocusTextField: NSTextField {
+    var onFocus: ((Bool) -> Void)?
+    var wantsKeyboard = false
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocus?(true) }
+        return ok
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        onFocus?(false)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard wantsKeyboard, window != nil else { return }
+        wantsKeyboard = false
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let w = self.window else { return }
+            w.makeFirstResponder(self)
+        }
+    }
+}
+
+/// The same for a password.
+final class FocusSecureField: NSSecureTextField {
+    var onFocus: ((Bool) -> Void)?
+    var wantsKeyboard = false
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocus?(true) }
+        return ok
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        onFocus?(false)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard wantsKeyboard, window != nil else { return }
+        wantsKeyboard = false
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let w = self.window else { return }
+            w.makeFirstResponder(self)
+        }
+    }
+}
+
+/// AppKit's text field (NSTextField, NSSecureTextField for a password) without a border or a
+/// background of its own: MacField draws the box. One line, the text on the natural side (left).
+struct NativeTextField: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let secure: Bool
+    let autofocus: Bool
+    @Binding var focused: Bool
+    let keys: EditorKeys
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: NativeTextField
+        init(_ parent: NativeTextField) { self.parent = parent }
+
+        func controlTextDidChange(_ note: Notification) {
+            guard let field = note.object as? NSTextField else { return }
+            if parent.text != field.stringValue { parent.text = field.stringValue }
+        }
+
+        /// Return = Save, Esc = Cancel; everything else (Tab, arrows…) is the field's own.
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                parent.keys.submit()
+                return true
+            }
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                parent.keys.cancel()
+                return true
+            }
+            return false
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let focused = $focused
+        // Not inside a view update: the report changes the view's state.
+        let report: (Bool) -> Void = { on in DispatchQueue.main.async { focused.wrappedValue = on } }
+        let field: NSTextField
+        if secure {
+            let f = FocusSecureField()
+            f.onFocus = report
+            f.wantsKeyboard = autofocus
+            field = f
+        } else {
+            let f = FocusTextField()
+            f.onFocus = report
+            f.wantsKeyboard = autofocus
+            field = f
+        }
+        field.stringValue = text
+        field.placeholderString = placeholder
+        field.isBordered = false
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        field.alignment = .natural
+        field.lineBreakMode = .byClipping
+        field.cell?.usesSingleLineMode = true
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.delegate = context.coordinator
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        if field.placeholderString != placeholder { field.placeholderString = placeholder }
+        // Not under the user's hands: while the field is typed in, its text is the newer one
+        // (an address is saved without the spaces around it, the field keeps what was typed).
+        if field.stringValue != text, field.currentEditor() == nil { field.stringValue = text }
+    }
+
+    /// As wide as the place given, as tall as one line.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
+        let width = proposal.width ?? 120
+        return CGSize(width: width.isFinite ? width : 120, height: nsView.intrinsicContentSize.height)
     }
 }
 
@@ -428,9 +585,13 @@ struct ConnectionEditor: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
         }
-        // Tall enough for RDP's "Login" tab with the Form's own spacing (0.95; 560 before).
-        .frame(width: 600, height: 630)
+        // 560 (the owner's choice; 0.95 tried 630 so RDP's "Login" tab fitted without scrolling).
+        .frame(width: 600, height: 560)
         .background(DialogColors.group)
+        // Return and Esc in a field: this window's Save (when it may be pressed) and Cancel.
+        .environment(\.editorKeys, EditorKeys(
+            submit: { if !node.host.trimmingCharacters(in: .whitespaces).isEmpty { save() } },
+            cancel: { model.cancelEditing() }))
         .onAppear { portText = String(node.port) }
     }
 
@@ -475,7 +636,7 @@ struct ConnectionEditor: View {
     private var general: some View {
         EditorCard {
             EditorRow(label: L.t("conn.name")) {
-                MacField(placeholder: L.t("conn.namePlaceholder"), text: $node.name)
+                MacField(placeholder: L.t("conn.namePlaceholder"), text: $node.name, autofocus: true)
             }
             EditorRow(label: L.t("conn.address"), hint: L.t("conn.addressHint")) {
                 MacField(placeholder: "server.local",
@@ -786,7 +947,7 @@ struct FolderEditor: View {
             EditorForm {
                 EditorCard {
                     EditorRow(label: L.t("conn.name")) {
-                        MacField(placeholder: L.t("tree.newFolderName"), text: $node.name)
+                        MacField(placeholder: L.t("tree.newFolderName"), text: $node.name, autofocus: true)
                     }
                 }
                 EditorCard(title: "VPN", hint: L.t("folder.vpnHint")) {
@@ -827,6 +988,7 @@ struct FolderEditor: View {
         // All three cards with the Form's own spacing (0.95; 420 before).
         .frame(width: 560, height: 450)
         .background(DialogColors.group)
+        .environment(\.editorKeys, EditorKeys(submit: { model.commitEditing(node) }, cancel: { model.cancelEditing() }))
     }
 }
 #endif
