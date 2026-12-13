@@ -603,9 +603,22 @@ final class AppModel {
             if let n = node(id), n.isFolder { toggleCollapsed(n.id) }
             return
         }
-        if !another, !asAnother, let existing = tabs.first(where: { $0.nodeId == id }) {
-            select(tab: existing.id)
-            return
+        if !another, !asAnother {
+            // A tab of this connection with a live session: switch to it. Only ended ones: the
+            // first of them connects again, as its Reconnect button (the owner's wish, 0.88).
+            let mine = tabs.filter { $0.nodeId == id }
+            if let live = mine.first(where: { t in
+                let st = Sessions.shared.status(t.id)
+                return st != .closed && st != .error
+            }) {
+                select(tab: live.id)
+                return
+            }
+            if let ended = mine.first {
+                select(tab: ended.id)
+                Sessions.shared.reconnect(ended.id)
+                return
+            }
         }
         let kind: TabItem.Kind = n.kind == .rdp ? .rdp : n.kind == .ssh ? .ssh : .files
         let tab = TabItem(id: UUID().uuidString, kind: kind, nodeId: id, title: n.name)

@@ -1,5 +1,22 @@
 # Orkestro X release notes
 
+## 0.88
+
+- **Tabs that don't fit:** the longest give way first, down to one common width, the short ones
+  untouched until that width reaches them; then all are of one width, down to the icon (the full
+  name stays in the tooltip). When even that doesn't fit, arrows ‹ › appear on both sides; the
+  strip still scrolls to the chosen tab by itself.
+- A name that fits is never cut any more: 0.87 rounded the tabs' widths down and cut names short
+  with room to spare ("Gl…me" with only Home open).
+- Tab names and icons are the label colour in every style (Square and Rounded had grey names);
+  grey is left for an ended session. The active tab's icon is the label colour too, not the
+  tree's icon colour, and the connecting arc is grey, as macOS's own spinner.
+- The highlight under a tab's close button is round.
+- Double-clicking a server in the tree whose tab has ended connects it again in that tab, as its
+  Reconnect button; a live tab of the server is only brought forward, as before.
+
+Not checked on a Mac: everything above.
+
 ## 0.87
 
 - **Tabs shrink when they don't fit**, as in Orkestro: each gives up its share of the missing

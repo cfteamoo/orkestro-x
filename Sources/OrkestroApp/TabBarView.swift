@@ -39,6 +39,19 @@ struct TabBarView: View {
     @State private var anchor = MenuAnchor.Box()
 
     private var tabsWidth: CGFloat { max(40, width - vpnWidth - 4) }
+    /// The tabs don't fit even at their narrowest: arrows ‹ › on both sides of them (0.88).
+    private var overflow: Bool {
+        // Not the tab being dragged: it may be pulled past the end.
+        let end = frames.filter { $0.key != dragId }.values.map(\.maxX).max() ?? 0
+        return end > max(0, scrollWidth(arrows: false) - Self.dragAreaMin) + 0.5
+    }
+    private static let arrowWidth: CGFloat = 22
+    /// The scroll view's width: the strip less the indicator, less the arrows when they show.
+    private func scrollWidth(arrows: Bool) -> CGFloat {
+        max(40, tabsWidth - (arrows ? 2 * Self.arrowWidth : 0))
+    }
+    /// How far the tabs are scrolled.
+    @State private var scrollX: CGFloat = 0
 
     /// Square and rounded styles: the tabs start this far from the strip's left edge.
     private var leadingGap: CGFloat {
@@ -48,16 +61,22 @@ struct TabBarView: View {
     private static let dragAreaMin: CGFloat = 20
 
     var body: some View {
+        let arrows = overflow
+        let visible = scrollWidth(arrows: arrows)
         HStack(spacing: 4) {
             ScrollViewReader { scroller in
+            HStack(spacing: 0) {
+            if arrows {
+                arrow("chevron.left", enabled: scrollX > 0.5) { scrollBack(scroller) }
+            }
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
-                    // Tabs as wide as their names; when they don't fit, they shrink, each by its
-                    // share of the width (as in Orkestro; the owner's variant A, 0.87), down to
+                    // Tabs as wide as their names; when they don't fit, the longest give way first,
+                    // down to one common width (the owner's variant V, 0.88), then all, down to
                     // the icon; only then the strip scrolls. A layout of our own: 0.18 – 0.86
                     // tabs never shrank, because a stack offered the tabs and the free space
                     // equal shares and tabs that could shorten their names took half the strip.
-                    TabStripLayout(available: max(0, tabsWidth - leadingGap - Self.dragAreaMin)) {
+                    TabStripLayout(available: max(0, visible - leadingGap - Self.dragAreaMin)) {
                         ForEach(shown) { tab in
                             TabChip(tab: tab, dragging: dragId == tab.id, insertBefore: dragId != nil && target == tab.id,
                                     onDrag: { v in dragChanged(tab, v) }, onDragEnd: { dragEnded() })
@@ -86,13 +105,21 @@ struct TabBarView: View {
                         .frame(minWidth: Self.dragAreaMin, maxWidth: .infinity)
                 }
                 // At least as wide as the visible strip, so the free space reaches the indicator.
-                .frame(minWidth: tabsWidth, alignment: .leading)
+                .frame(minWidth: visible, alignment: .leading)
                 .frame(height: Self.height)
             }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in scrollX = x }
             .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             .scrollIndicators(.never)
-            // An explicit width (the strip minus the indicator): nothing left to negotiate.
-            .frame(width: tabsWidth, height: Self.height, alignment: .leading)
+            // An explicit width (the strip minus the indicator and the arrows): nothing left to
+            // negotiate.
+            .frame(width: visible, height: Self.height, alignment: .leading)
+            if arrows {
+                arrow("chevron.right", enabled: (frames.values.map(\.maxX).max() ?? 0) > scrollX + visible + 0.5) {
+                    scrollOn(scroller, visible: visible)
+                }
+            }
+            }
             // The chosen tab is always in sight: a new one opens at the end (0.87).
             .onChange(of: model.activeTabId) { _, id in
                 withAnimation(.easeOut(duration: 0.15)) { scroller.scrollTo(id) }
@@ -110,12 +137,41 @@ struct TabBarView: View {
         // Behind the whole strip, not in the scroll view (it would clip them to its own height);
         // the tabs are drawn up to the VPN indicator.
         .backgroundPreferenceValue(TabAnchorsKey.self) { anchors in
-            TabBackgrounds(anchors: anchors, tabsEnd: tabsWidth)
+            TabBackgrounds(anchors: anchors, tabsStart: arrows ? Self.arrowWidth : 0, tabsEnd: (arrows ? Self.arrowWidth : 0) + visible)
         }
         .coordinateSpace(name: "strip")
         .background(MenuAnchor(box: anchor))
         .onPreferenceChange(StripFramesKey.self) { f in TabMenuMonitor.shared.frames = f }
         .onAppear { TabMenuMonitor.shared.install(anchor: anchor) }
+    }
+
+    /// ‹ or ›: scrolls to the tab hidden on that side.
+    private func arrow(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: Self.arrowWidth, height: Self.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.5))
+        .disabled(!enabled)
+    }
+
+    /// The tabs in order with their places in the scrolled row.
+    private var placed: [(String, CGRect)] {
+        shown.compactMap { t in frames[t.id].map { (t.id, $0) } }
+    }
+
+    private func scrollBack(_ scroller: ScrollViewProxy) {
+        // The places are in the scrolled row's own coordinates; the visible part starts at scrollX.
+        guard let id = placed.last(where: { $0.1.minX < scrollX - 0.5 })?.0 else { return }
+        withAnimation(.easeOut(duration: 0.15)) { scroller.scrollTo(id, anchor: .leading) }
+    }
+
+    private func scrollOn(_ scroller: ScrollViewProxy, visible: CGFloat) {
+        guard let id = placed.first(where: { $0.1.maxX > scrollX + visible + 0.5 })?.0 else { return }
+        withAnimation(.easeOut(duration: 0.15)) { scroller.scrollTo(id, anchor: .trailing) }
     }
 
     private func dragChanged(_ tab: TabItem, _ v: DragGesture.Value) {
@@ -148,13 +204,13 @@ struct TabBarView: View {
     }
 }
 
-/// "Connecting": a blue arc going round.
+/// "Connecting": a grey arc going round, as macOS's own spinner (0.88; blue before).
 struct TabSpinner: View {
     var body: some View {
         TimelineView(.animation) { t in
             Circle()
                 .trim(from: 0.1, to: 0.8)
-                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.75, lineCap: .round))
+                .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.75, lineCap: .round))
                 .frame(width: 12, height: 12)
                 .rotationEffect(.degrees(t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360))
         }
@@ -177,7 +233,9 @@ struct TabBackgrounds: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     let anchors: [String: Anchor<CGRect>]
-    /// Where the tabs' scroll view ends in this view: the VPN indicator is after it.
+    /// Where the tabs' scroll view starts and ends in this view: the arrows ‹ › (when the tabs
+    /// don't fit) and the VPN indicator are outside it.
+    let tabsStart: CGFloat
     let tabsEnd: CGFloat
     static let companyFont: CGFloat = 9.5
     /// Square and rounded styles: the band of the active tab — the row's whole height (the
@@ -220,7 +278,7 @@ struct TabBackgrounds: View {
             let order = anchors.map { ($0.key, proxy[$0.value]) }.sorted { $0.1.minX < $1.1.minX }
             Canvas { ctx, size in
                 // The scroll view's visible part, in this view (which reaches past it on the left).
-                let lo = left, hi = min(size.width, lo + tabsEnd)
+                let lo = left + tabsStart, hi = min(size.width, left + tabsEnd)
                 // Square and rounded: the band the active tab fills, the row's whole height (no
                 // grey bar since 0.85: the row itself has the Colors fill, as with flat tabs).
                 let cb = Self.compactBar(row: size.height)
@@ -342,10 +400,8 @@ struct TabChip: View {
         // Ended, with an error or without: grey icon, dimmed tab (the owner's choice).
         let closed = (status == .closed || status == .error) && tab.kind != .home
         let company = model.tabCompany(tab)
-        // Compact size: smaller type and the company after the name. Square and rounded styles:
-        // the names of the other tabs grey, as Finder's (both sizes, 0.80).
+        // Compact size: smaller type and the company after the name.
         let compact = model.compactTabs
-        let barStyle = TabColors.isBarStyle(TabColors.style(in: model.settings))
         let iconSize: CGFloat = compact ? 11 : 13
         HStack(spacing: 6) {
             ZStack {
@@ -353,7 +409,7 @@ struct TabChip: View {
                     Button { model.close(tab: tab.id) } label: {
                         Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                             .frame(width: 16, height: 16)
-                            .background(RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.08)))
+                            .background(Circle().fill(Color.primary.opacity(0.08)))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -363,11 +419,9 @@ struct TabChip: View {
                 } else if status == .connecting {
                     TabSpinner()
                 } else if status == .ready {
-                    // Connected: the label colour, as before 0.37; the active tab's icon has the
-                    // tree's icon colour (the owner's choice, 4.12).
+                    // Connected: the label colour on every tab, the active one too (the owner's
+                    // choice, 0.88; 0.40 – 0.87 the active tab's icon had the tree's icon colour).
                     icon.font(.system(size: iconSize))
-                        .foregroundStyle(active ? treeIconColor(model.settings, tab.kind == .rdp ? .rdp : tab.kind == .ssh ? .ssh : .ftp)
-                                         : barStyle ? Color.secondary : Color.primary)
                 } else {
                     icon.font(.system(size: iconSize)).foregroundStyle(Color.secondary)
                 }
@@ -411,8 +465,9 @@ struct TabChip: View {
         // Always the system's label colour (#242424 here, light in the dark theme), whatever the
         // tree's text contrast (the owner's choice, 4.12). In the dark theme the tabs that are
         // not the active one are a little dimmer; in the light one they read badly that way.
-        // Square and rounded styles: the other tabs' names are grey, as Finder's.
-        .foregroundStyle(barStyle && !active ? Color.secondary : Color.primary.opacity(active || scheme == .light ? 1 : 0.78))
+        // The same in every style (0.88; 0.80 – 0.87 square and rounded had grey names, as Finder):
+        // grey is for an ended session.
+        .foregroundStyle(Color.primary.opacity(active || scheme == .light ? 1 : 0.78))
         .padding(.horizontal, compact ? 10 : 12)
         .frame(height: TabBarView.height)
         .frame(maxWidth: 260)
@@ -691,34 +746,32 @@ struct VpnIndicator: View {
         .padding(.horizontal, 4)
     }
 }
-/// The tabs one after another, each as wide as its name. When they don't fit in `available`,
-/// each gives up its share of the missing width — in proportion to its own width, as flexible
-/// boxes do — but not below the narrowest it can be (the icon, the name down to "…"); then the
-/// row is wider than `available` and the strip scrolls. A scroll view offers its content any
-/// width, so the room comes from the strip itself.
+/// The tabs one after another, each exactly as wide as its name. When they don't fit in
+/// `available`, the longest give way first: their width comes down to one common mark, the
+/// shorter ones untouched until the mark reaches them; then all are of one width, down to the
+/// narrowest each can be (the icon); after that the row is wider than `available` and the strip
+/// scrolls (the owner's variant V, 0.88). A scroll view offers its content any width, so the room
+/// comes from the strip itself. Widths are not rounded: a name that fits is never cut.
 struct TabStripLayout: Layout {
     var available: CGFloat
 
     private func widths(_ subviews: Subviews) -> [CGFloat] {
         let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
-        let least = subviews.map { min($0.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width, $0.sizeThatFits(.unspecified).width) }
-        var w = ideal
-        var fixed = ideal.indices.map { ideal[$0] <= least[$0] }
-        // Each pass shares the missing width among the tabs that can still give; a tab that
-        // reaches its least width stops there, and the rest share again.
-        for _ in 0..<ideal.count {
-            let missing = w.reduce(0, +) - available
-            if missing <= 0.5 { break }
-            let basis = ideal.indices.reduce(CGFloat(0)) { fixed[$1] ? $0 : $0 + ideal[$1] }
-            if basis <= 0 { break }
-            var clamped = false
-            for k in ideal.indices where !fixed[k] {
-                let n = w[k] - missing * ideal[k] / basis
-                if n <= least[k] { w[k] = least[k]; fixed[k] = true; clamped = true } else { w[k] = n }
-            }
-            if !clamped { break }
+        if ideal.reduce(0, +) <= available { return ideal }
+        let least = subviews.indices.map { k in
+            min(subviews[k].sizeThatFits(ProposedViewSize(width: 0, height: nil)).width, ideal[k])
         }
-        return w.map { $0.rounded(.down) }
+        func capped(_ mark: CGFloat) -> [CGFloat] {
+            ideal.indices.map { k in max(least[k], min(ideal[k], mark)) }
+        }
+        if least.reduce(0, +) >= available { return least }
+        // The highest mark at which the row still fits.
+        var lo: CGFloat = 0, hi = ideal.max() ?? 0
+        for _ in 0..<40 {
+            let mid = (lo + hi) / 2
+            if capped(mid).reduce(0, +) <= available { lo = mid } else { hi = mid }
+        }
+        return capped(lo)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
