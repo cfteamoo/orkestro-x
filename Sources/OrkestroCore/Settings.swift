@@ -93,7 +93,7 @@ public struct Settings: Equatable, Sendable {
         "rememberMaster": true,
         // Settings → Order: rows of the tree can't be dragged (against a slip of the mouse).
         "treeDragLock": false,
-        // Orkestro X only — Settings → Notifications. Defaults as things worked before, except
+        // Orkestro only — Settings → Notifications. Defaults as things worked before, except
         // RDP copy cards for any size (the owner's choice).
         "notifyRdpCards": "any",
         "notifyFileCards": "mb",

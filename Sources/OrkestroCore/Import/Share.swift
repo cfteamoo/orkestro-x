@@ -1,6 +1,6 @@
 import Foundation
 
-/// .orkestro-share files: connections for another Orkestro (or Orkestro X), encrypted with a
+/// .orkestro-share files: connections for another Orkestro (or Orkestro), encrypted with a
 /// password. Same format as Orkestro's src/main/share.ts:
 ///
 ///   { app: "orkestro-share", version: 1, kdf: { Argon2id params + salt }, data: { iv, ct, tag } }

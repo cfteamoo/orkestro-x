@@ -293,6 +293,34 @@ final class Sessions {
         return Credentials(user: user, password: password ?? "", domain: domain)
     }
 
+    /// The tab's connection failed on its login (a wrong password, as the error says).
+    func wrongPassword(_ id: String) -> Bool {
+        guard let st = states[id], st.status == .error || st.status == .closed else { return false }
+        return ErrorExplain.key(st.details ?? st.error) == .auth
+    }
+
+    /// After a wrong password: the login window again — the user name filled in, the password
+    /// empty — and a new connection with what was typed. It stays with this tab only; nothing is
+    /// saved (0.90, as Orkestro W).
+    func enterPassword(_ id: String) {
+        guard let st = states[id] else { return }
+        let n = st.node
+        let user = st.oneTimeUser ?? n.username
+        let domain = st.oneTimeDomain ?? n.domain
+        Task { @MainActor in
+            let answer: (user: String, password: String, domain: String)? = await withCheckedContinuation { cont in
+                AppModel.shared.ask(CredentialAsk(
+                    id: st.id, name: n.name, kind: n.kind, username: user, domain: n.kind == .rdp ? domain : "",
+                    needUser: user.isEmpty, continuation: cont))
+            }
+            guard let answer, states[id] === st else { return }
+            st.oneTimeUser = answer.user
+            st.oneTimePassword = answer.password
+            st.oneTimeDomain = answer.domain
+            reconnect(id)
+        }
+    }
+
     func disconnect(_ id: String) {
         tasks[id]?.cancel()
         tasks[id] = nil

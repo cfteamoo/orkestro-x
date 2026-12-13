@@ -1,11 +1,11 @@
 #!/bin/bash
-# Build "Orkestro X.app" and the .dmg (macOS, Apple Silicon). Used by the Release workflow.
+# Build "Orkestro.app" and the .dmg (macOS, Apple Silicon). Used by the Release workflow.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # 0.54, 1.1-beta2 or 1.1 (scripts/version.sh); the bundle's build number has digits only.
 SHORT="$(sh scripts/version.sh)"
 VERSION="$(printf '%s' "$SHORT" | sed -E 's/-beta[0-9]+$//').0"
-APP="build/Orkestro X.app"
+APP="build/Orkestro.app"
 
 swift build -c release --arch arm64 --product OrkestroX
 # SSH, SFTP and FTP run in this helper, one process per tab.
@@ -13,7 +13,7 @@ swift build -c release --arch arm64 --product orkestro-ssh-ftp-helper
 BIN="$(swift build -c release --arch arm64 --show-bin-path)"
 
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN/OrkestroX" "$APP/Contents/MacOS/Orkestro X"
+cp "$BIN/OrkestroX" "$APP/Contents/MacOS/Orkestro"
 # SwiftPM resource bundles (if a dependency has any).
 for b in "$BIN"/*.bundle; do [ -e "$b" ] && cp -R "$b" "$APP/Contents/Resources/"; done
 
@@ -42,9 +42,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>com.cfteamoo.orkestro.native</string>
-  <key>CFBundleName</key><string>Orkestro X</string>
-  <key>CFBundleDisplayName</key><string>Orkestro X</string>
-  <key>CFBundleExecutable</key><string>Orkestro X</string>
+  <key>CFBundleName</key><string>Orkestro</string>
+  <key>CFBundleDisplayName</key><string>Orkestro</string>
+  <key>CFBundleExecutable</key><string>Orkestro</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   ${ICON_NAME}
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -55,7 +55,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSLocalNetworkUsageDescription</key><string>Orkestro X connects to servers on your local network.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Orkestro connects to servers on your local network.</string>
   <key>NSHumanReadableCopyright</key><string>© cfteamoo</string>
 </dict>
 </plist>
@@ -72,7 +72,7 @@ python3 scripts/bundle-libs.py "$APP" "$APP/Contents/Helpers/orkestro-ssh-ftp-he
 [ -d native/rdp-helper/dist ] && cp -R native/rdp-helper/dist/. "$APP/Contents/Helpers/"
 
 # The app itself must not carry the SSH library: that code runs in the helper only.
-if otool -L "$APP/Contents/MacOS/Orkestro X" | grep -q "libssh2"; then
+if otool -L "$APP/Contents/MacOS/Orkestro" | grep -q "libssh2"; then
   echo "::error::The app links libssh2; SSH, SFTP and FTP belong to orkestro-ssh-ftp-helper only"
   exit 1
 fi
@@ -122,12 +122,12 @@ rm -rf "$BOX" "$INHOME"
 echo "orkestro-ssh-ftp-helper: sandbox test passed"
 
 mkdir -p dist
-DMG="dist/Orkestro-X-${SHORT}-arm64.dmg"
+DMG="dist/Orkestro-${SHORT}-arm64.dmg"
 rm -f "$DMG"
 # The folder the image is made from is removed afterwards, also when a step fails.
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "Orkestro X ${SHORT}" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+hdiutil create -volname "Orkestro ${SHORT}" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
 echo "built $DMG"

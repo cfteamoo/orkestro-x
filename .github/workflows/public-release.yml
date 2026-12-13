@@ -42,6 +42,12 @@ jobs:
             echo "::error::Release v$R exists already. The next beta takes the number after $R, with -beta1."
             exit 1
           fi
+          # The release's text must be written first: a section "## 1.0" (or "## 1.1-betaN" …) in
+          # RELEASE_NOTES.md; without it the newest beta's notes would go out as the release (0.90).
+          if ! grep -Eq "^## ${R//./\\.}(-beta[0-9]+)?\$" RELEASE_NOTES.md; then
+            echo "::error::RELEASE_NOTES.md has no section \"## $R\": write the release's text first."
+            exit 1
+          fi
           echo "Release $R, made from $FROM"
           echo "version=$R" >> "$GITHUB_OUTPUT"
           echo "from=$FROM" >> "$GITHUB_OUTPUT"
@@ -82,12 +88,12 @@ jobs:
             exit 1
           fi
           # The text: every section of RELEASE_NOTES.md written for this release and its betas
-          # ("## 1.1", "## 1.1-beta2", …); for the first release, the newest section.
+          # ("## 1.1", "## 1.1-beta2", …); the check job made sure there is one.
           awk -v r="$R" '
             /^## / { keep = ($2 == r || index($2, r "-beta") == 1) }
             keep
           ' RELEASE_NOTES.md > notes.md
-          if [ ! -s notes.md ]; then awk '/^## /{n++} n==1' RELEASE_NOTES.md > notes.md; fi
+          if [ ! -s notes.md ]; then echo "::error::No notes for $R in RELEASE_NOTES.md."; exit 1; fi
           {
             echo
             echo "Libraries in this build: $(cat dist/libraries.txt)."
@@ -101,5 +107,5 @@ jobs:
           cat notes.md
           gh release create "v$R" dist/*.dmg --latest \
             --target "$GITHUB_SHA" \
-            --title "Orkestro X $R" \
+            --title "Orkestro $R" \
             --notes-file notes.md

@@ -2,7 +2,7 @@
 import AppKit
 import Foundation
 
-/// A plain log file for diagnosing connections and VPN: ~/Library/Logs/Orkestro X/orkestro-x.log.
+/// A plain log file for diagnosing connections and VPN: ~/Library/Logs/Orkestro/orkestro.log.
 /// No passwords are ever written.
 final class Log: @unchecked Sendable {
     static let shared = Log()
@@ -19,10 +19,10 @@ final class Log: @unchecked Sendable {
     private var size = 0
 
     private init() {
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Orkestro X")
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Orkestro")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        url = dir.appendingPathComponent("orkestro-x.log")
-        old = dir.appendingPathComponent("orkestro-x.1.log")
+        url = dir.appendingPathComponent("orkestro.log")
+        old = dir.appendingPathComponent("orkestro.1.log")
         formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0

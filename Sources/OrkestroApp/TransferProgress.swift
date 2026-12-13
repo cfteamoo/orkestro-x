@@ -44,7 +44,7 @@ final class TransferProgress {
         if info.finished {
             if info.state == .done && info.direction == .down && info.purpose == .normal { downloadedNames.append(info.name) }
             finish(info.id)
-            // Everything downloaded: one notice (when Orkestro X is in the background).
+            // Everything downloaded: one notice (when Orkestro is in the background).
             let downloading = running.values.contains { $0.info.direction == .down && $0.info.purpose == .normal }
             if !downloading && !downloadedNames.isEmpty {
                 let names = downloadedNames
@@ -107,7 +107,7 @@ final class TransferProgress {
         updateDock()
     }
 
-    /// A system notice "Download finished" — only while Orkestro X is not the front app.
+    /// A system notice "Download finished" — only while Orkestro is not the front app.
     static func notifyDownloaded(_ what: String, detail: String? = nil) {
         guard !NSApp.isActive, AppModel.shared.settings.bool("notifyDone") else { return }
         let title = L.t("notify.downloaded")

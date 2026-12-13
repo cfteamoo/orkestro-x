@@ -19,7 +19,7 @@ import SwiftUI
 /// downloaded at once into a temporary folder and put on the Mac clipboard; larger ones wait for
 /// Download on a card. Whether copies get a card at all, and from what size, is set there too.
 /// Copies also move the Dock bar.
-/// A password copied in Orkestro X is taken back from a server when its tab is left or the Mac
+/// A password copied in Orkestro is taken back from a server when its tab is left or the Mac
 /// clipboard is cleared.
 @MainActor
 @Observable
@@ -93,7 +93,7 @@ final class RdpClipboard {
     }
 
     static var tempRoot: URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("Orkestro X Clipboard", isDirectory: true)
+        FileManager.default.temporaryDirectory.appendingPathComponent("Orkestro Clipboard", isDirectory: true)
     }
 
     // MARK: sessions

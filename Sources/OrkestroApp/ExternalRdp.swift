@@ -38,7 +38,7 @@ enum ExternalRdp {
     }
 
     /// The files written for other programs; cleared at every start.
-    static var folder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("Orkestro X Open", isDirectory: true) }
+    static var folder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("Orkestro Open", isDirectory: true) }
 
     static func clear() { try? FileManager.default.removeItem(at: folder) }
 

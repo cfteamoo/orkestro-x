@@ -10,7 +10,7 @@ import OrkestroCore
 enum MenuBar {
     static func install() {
         let main = NSMenu()
-        main.addItem(sub("Orkestro X", app()))
+        main.addItem(sub("Orkestro", app()))
         main.addItem(sub(L.t("menu.file"), file()))
         main.addItem(sub(L.t("menu.edit"), edit()))
         main.addItem(sub(L.t("menu.view"), view()))
@@ -28,7 +28,7 @@ enum MenuBar {
 
     private static func app() -> NSMenu {
         let model = AppModel.shared
-        let m = NSMenu(title: "Orkestro X")
+        let m = NSMenu(title: "Orkestro")
         // As in every Mac app (the owner's wish, 0.82): About, then Settings with Check for Updates.
         m.addItem(item(L.t("menu.about")) { model.showAbout() })
         m.addItem(.separator())

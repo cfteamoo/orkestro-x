@@ -48,6 +48,21 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertEqual(list[1].page.absoluteString, "https://example.test/releases/v1.0")
     }
 
+    /// The release jobs write "`<sha-256>`  <file>" into the text; the update checks the .dmg
+    /// against it (0.90).
+    func testReadsTheDmgsSha256() throws {
+        let hex = String(repeating: "ab12", count: 16)
+        let list = UpdateCheck.releases(try github([
+            (tag: "v1.0", pre: false, body: "Notes.\\nSHA-256 of the .dmg:\\n`\(hex.uppercased())`  App-v1.0.dmg", draft: false),
+            (tag: "v1.1", pre: false, body: "No sum here.", draft: false)
+        ]))
+        XCTAssertEqual(list[0].sha256, hex)
+        XCTAssertNil(list[1].sha256)
+        XCTAssertNil(UpdateCheck.sha256(in: "`\(hex)`  Other.dmg", file: "App.dmg"))
+        XCTAssertEqual(UpdateCheck.sha256Hex(of: Data("abc".utf8)),
+                       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
+
     func testBetasOnlyWhenAskedFor() {
         let page = URL(string: "https://example.test/r")!
         let list = [

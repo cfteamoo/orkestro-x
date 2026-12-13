@@ -84,6 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.clearCopiedPassword()
         Task { @MainActor in
             await VpnController.shared.quit()
+            // An update that is ready takes this app's place once it has quit.
+            Updates.shared.runPendingSwap()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -131,7 +133,7 @@ final class MainWindow: NSObject, NSToolbarDelegate {
                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                          backing: .buffered, defer: false)
         w.contentViewController = host
-        w.title = "Orkestro X"
+        w.title = "Orkestro"
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.tabbingMode = .disallowed
@@ -233,7 +235,7 @@ func openSettings() {
 @main
 struct OrkestroXApp {
     static func main() {
-        print("Orkestro X runs on macOS.")
+        print("Orkestro runs on macOS.")
     }
 }
 #endif

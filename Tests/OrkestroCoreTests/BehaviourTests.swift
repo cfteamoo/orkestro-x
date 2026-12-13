@@ -1171,11 +1171,14 @@ final class TreeDragLockTests: XCTestCase {
 final class HelperSandboxTests: XCTestCase {
     func testFoldersHiddenFromTheRdpHelper() {
         let home = URL(fileURLWithPath: "/Users/testuser")
+        // The app's folders (named Orkestro since 0.90), its Orkestro X ones and Orkestro Classic's.
         XCTAssertEqual(VaultPaths.privateFolders(home: home), [
-            "/Users/testuser/Documents/Orkestro X",
-            "/Users/testuser/Library/Application Support/Orkestro X",
             "/Users/testuser/Documents/Orkestro",
             "/Users/testuser/Library/Application Support/Orkestro",
+            "/Users/testuser/Documents/Orkestro X",
+            "/Users/testuser/Library/Application Support/Orkestro X",
+            "/Users/testuser/Documents/Orkestro Classic",
+            "/Users/testuser/Library/Application Support/Orkestro Classic",
         ])
     }
 }
@@ -1446,5 +1449,35 @@ final class TabColorsTests: XCTestCase {
             XCTAssertNotNil(L.en["settings.tabStyles.\(style)"], style)
             XCTAssertNotNil(L.ru["settings.tabStyles.\(style)"], style)
         }
+    }
+}
+
+/// The tab strip's widths: the longest give way first (the owner's variant V).
+final class TabFitTests: XCTestCase {
+    private func near(_ a: [Double], _ b: [Double], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(a.count, b.count, file: file, line: line)
+        for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: 0.01, file: file, line: line) }
+    }
+
+    func testAllFitAsTheyAre() {
+        // Not rounded: a name that fits is never cut (0.87 rounded down and cut names).
+        near(TabFit.widths(ideal: [80.5, 120.5], least: [40, 40], room: 500), [80.5, 120.5])
+        near(TabFit.widths(ideal: [80.5, 120.5], least: [40, 40], room: 201), [80.5, 120.5])
+    }
+
+    func testTheLongestGiveWayFirst() {
+        // 50 + m + 120 = 300 → the longest comes down to 130; the others are whole.
+        near(TabFit.widths(ideal: [50, 200, 120], least: [40, 40, 40], room: 300), [50, 130, 120])
+        // Down to the next one: both long ones at one mark.
+        near(TabFit.widths(ideal: [50, 200, 120], least: [40, 40, 40], room: 250), [50, 100, 100])
+        // The mark reaches the short one: all of one width.
+        near(TabFit.widths(ideal: [50, 200, 120], least: [40, 40, 40], room: 135), [45, 45, 45])
+    }
+
+    func testNoNarrowerThanTheIcon() {
+        // Even the least widths don't fit: they stay, and the strip scrolls.
+        near(TabFit.widths(ideal: [50, 200, 120], least: [40, 40, 40], room: 100), [40, 40, 40])
+        // A tab narrower than "least" keeps its own width.
+        near(TabFit.widths(ideal: [30, 200], least: [40, 40], room: 100), [30, 70])
     }
 }

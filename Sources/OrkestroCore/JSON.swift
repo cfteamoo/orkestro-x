@@ -2,7 +2,7 @@ import Foundation
 
 /// A JSON value that keeps every field it was read with.
 ///
-/// Nodes and settings are stored as JSON objects so that fields Orkestro X doesn't know (written by
+/// Nodes and settings are stored as JSON objects so that fields Orkestro doesn't know (written by
 /// Orkestro or a newer version, or kept from an imported .rdm) survive a save unchanged.
 public enum JSONValue: Equatable, Sendable {
     case null

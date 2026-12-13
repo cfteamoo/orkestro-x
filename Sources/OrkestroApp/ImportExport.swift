@@ -104,7 +104,7 @@ final class ImportExport {
         // been left open.
         guard confirmMasterPassword() else { return }
         guard let ids = folderIds, let first = ids.first, let folder = model.node(first) else {
-            model.exportFlow = ExportFlow(format: format, folderIds: nil, name: "Orkestro X")
+            model.exportFlow = ExportFlow(format: format, folderIds: nil, name: "Orkestro")
             return
         }
         // A folder from the tree: with every folder inside it. Both formats go through the sheet:

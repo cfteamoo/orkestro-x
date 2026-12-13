@@ -1,4 +1,4 @@
-# Builds Orkestro X on the owner's Mac for every push to main (only the newest push waits for it).
+# Builds Orkestro on the owner's Mac for every push to main (only the newest push waits for it).
 # Publishes a beta (marked "pre-release") only when VERSION is new, RELEASE_NOTES.md has a section
 # for it and the tests pass; otherwise the build is a compile check and the .dmg is kept as a
 # workflow artifact. Releases for everyone come from public-release.yml.
@@ -111,5 +111,5 @@ jobs:
           [ "$PRERELEASE" = "true" ] && PRE="--prerelease"
           gh release create "$TAG" dist/*.dmg $PRE \
             --target "$GITHUB_SHA" \
-            --title "Orkestro X ${TAG#v}" \
+            --title "Orkestro ${TAG#v}" \
             --notes-file notes.md

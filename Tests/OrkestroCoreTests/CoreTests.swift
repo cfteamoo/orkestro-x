@@ -225,23 +225,32 @@ final class VaultStoreTests: XCTestCase {
         XCTAssertEqual(try open.decrypt(open.nodes[0].password!), "secret")
     }
 
-    func testCopyFromOrkestro() throws {
+    /// 0.90: the Orkestro X folders are copied once into the new ones; the old stay as they are.
+    func testCarryOverFromOrkestroX() throws {
         let dir = tempDir()
-        let src = VaultPaths(documents: dir.appendingPathComponent("ork"), support: dir.appendingPathComponent("orksup"))
-        try FileManager.default.createDirectory(at: src.vault.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: src.keyFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: fixture("key-vault.orkestro"), to: src.vault)
-        try FileManager.default.copyItem(at: fixture("key-vault.key"), to: src.keyFile)
-        let before = try Data(contentsOf: src.vault)
+        let old = VaultPaths(documents: dir.appendingPathComponent("x"), support: dir.appendingPathComponent("xsup"))
+        let fm = FileManager.default
+        try fm.createDirectory(at: old.backupDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: old.keyFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.copyItem(at: fixture("key-vault.orkestro"), to: old.vault)
+        try fm.copyItem(at: fixture("key-vault.key"), to: old.keyFile)
+        try Data("b".utf8).write(to: old.backupDir.appendingPathComponent("Connections-backup.orkestro"))
+        let before = try Data(contentsOf: old.vault)
 
-        let store = VaultStore(paths: VaultPaths(documents: dir.appendingPathComponent("x"), support: dir.appendingPathComponent("xsup")))
-        XCTAssertTrue(VaultStore.orkestroVaultExists(src))
-        try store.copyFromOrkestro(src)
+        let new = VaultPaths(documents: dir.appendingPathComponent("o"), support: dir.appendingPathComponent("osup"))
+        XCTAssertTrue(try VaultPaths.carryOver(from: old, to: new))
+        XCTAssertTrue(fm.fileExists(atPath: new.backupDir.appendingPathComponent("Connections-backup.orkestro").path))
+        let store = VaultStore(paths: new)
+        _ = try store.open()
         XCTAssertEqual(store.status, .unlocked)
         XCTAssertEqual(try store.decrypt(store.nodes.first { $0.id == "r1" }!.password!), "P@ss wörd")
-        XCTAssertEqual(store.trust().first?.fingerprint, "SHA256:abc")
-        // Orkestro's file is untouched.
-        XCTAssertEqual(try Data(contentsOf: src.vault), before)
+        XCTAssertEqual(try Data(contentsOf: old.vault), before)
+        XCTAssertTrue(fm.fileExists(atPath: old.keyFile.path))
+        // Once: the new folder has its file now.
+        XCTAssertFalse(try VaultPaths.carryOver(from: old, to: new))
+        // Nothing to copy from.
+        let empty = VaultPaths(documents: dir.appendingPathComponent("none"), support: dir.appendingPathComponent("nonesup"))
+        XCTAssertFalse(try VaultPaths.carryOver(from: empty, to: VaultPaths(documents: dir.appendingPathComponent("n2"), support: dir.appendingPathComponent("n2sup"))))
     }
 
     func testMergeAddsAndUpdates() throws {
@@ -282,6 +291,18 @@ final class VaultStoreTests: XCTestCase {
         let name = store.listBackups().last!.name
         XCTAssertEqual(try store.restoreBackup(name), .unlocked)
         XCTAssertThrowsError(try store.restoreBackup("../x"))
+    }
+
+    /// Backups made one right after another don't replace each other (0.90).
+    func testBackupsInOneSecondKeepBoth() throws {
+        let dir = tempDir()
+        let store = VaultStore(paths: VaultPaths(documents: dir.appendingPathComponent("d"), support: dir.appendingPathComponent("s")))
+        _ = try store.open()
+        let a = try store.backup(label: "manual", keep: 10)
+        let b = try store.backup(label: "manual", keep: 10)
+        let c = try store.backup(label: "manual", keep: 10)
+        XCTAssertEqual(Set([a, b, c].map(\.lastPathComponent)).count, 3)
+        XCTAssertEqual(store.listBackups().filter { $0.kind == .manual }.count, 3)
     }
 
     /// "Keep the last N" counts every backup, whatever its kind; one made without a number

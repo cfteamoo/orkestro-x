@@ -1,4 +1,4 @@
-# Builds "Orkestro X.app" and the .dmg on a Mac and keeps them as the artifact "orkestro-x-dmg"
+# Builds "Orkestro.app" and the .dmg on a Mac and keeps them as the artifact "orkestro-x-dmg"
 # (with the libraries' versions and the macOS the build needs). Called by release.yml (betas, on
 # the owner's Mac) and by public-release.yml (releases for everyone, on GitHub's macOS 26).
 name: Build on a Mac

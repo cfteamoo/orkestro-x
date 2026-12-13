@@ -1,4 +1,4 @@
-# Orkestro X features (spec for 1.0)
+# Orkestro features (spec for 1.0)
 
 Approved by the owner on 2 Dec 2026 (Russian original in the claude.ai project
 "Orkestro X — список функций"). 1.0 = all of this works and the owner has checked it.
@@ -6,7 +6,7 @@ Approved by the owner on 2 Dec 2026 (Russian original in the claude.ai project
 1. **Window:** one window, tabs in the title bar next to the window buttons; size/position
    restored; resizable sidebar, hidden with ⌃⌘S (tabs leave room for the window buttons, not in
    full screen); theme system/light/dark; English (default) and Russian incl. menus; Home tab
-   (search, totals, status line), hidden with ⌃⌘H; update check (orkestro-x releases); quit/close
+   (search, totals, status line), hidden with ⌃⌘H; update check and install (orkestro-x releases, the .dmg's SHA-256 checked); quit/close
    question with open connections; log file.
 2. **Menus:** app menu as in every Mac app (About, Settings, Check for Updates, Services, Hide, Quit), File (Add ▸ Folder ⇧⌘N, RDP ⌘N, SSH ⌥⌘N,
    FTP/SFTP; Import ⇧⌘I; export .rdm / .orkestro-share; Close Tab ⌘W; Close Window ⇧⌘W),
@@ -23,8 +23,8 @@ Approved by the owner on 2 Dec 2026 (Russian original in the claude.ai project
    VPN); one row layout, Enter = default button.
 5. **List look:** icon colors (accent, palette, own color; one or per type), icon weight/size,
    text size/weight/spacing, row height, contrast, rendering.
-6. **Storage and security:** own vault in ~/Documents/Orkestro X (Orkestro's format), key file or
-   master password; first-launch copy from Orkestro (later merge again); backups with
+6. **Storage and security:** own vault in ~/Documents/Orkestro (the Orkestro format), always a
+   password (a default one per file or your own); the Orkestro X folders copied once; backups with
    list/restore/errors on Home; concealed password copy cleared after 60 s; server checks (SSH/SFTP
    keys, FTPS and RDP certificates, off by default) with a card and "remember"; safe writes.
 7. **Import/export:** .rdm import (passwords when the file has no file password) with destination
@@ -34,7 +34,7 @@ Approved by the owner on 2 Dec 2026 (Russian original in the claude.ai project
    context menu without switching; the chosen tab takes the keyboard; connecting screen
    (VPN → server → login, "trying again"); ended/error screen with Reconnect/Close; 15 s timeout,
    one more try right after a fresh VPN.
-9. **RDP (Orkestro's helper):** picture in the window, keyboard (⌘ → Ctrl by default, overrides,
+9. **RDP (own helper on FreeRDP 3):** picture in the window, keyboard (⌘ → Ctrl by default, overrides,
    keys or characters), mouse/trackpad (scroll speed), clipboard (text, files both ways, images),
    sound, NLA, High DPI, picture scale, resolution, color depth, graphics modes and performance
    flags with inheritance, remote cursor, live resize, Ctrl+Alt+Del, console session, certificate

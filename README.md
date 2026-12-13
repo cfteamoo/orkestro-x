@@ -1,4 +1,4 @@
-# Orkestro X
+# Orkestro
 
 A native macOS connection manager for Remote Desktop, SSH and FTP/SFTP (Swift, AppKit + SwiftUI).
 
@@ -11,7 +11,7 @@ A native macOS connection manager for Remote Desktop, SSH and FTP/SFTP (Swift, A
   rename, delete. SSH, SFTP and FTP run in a helper process per tab, in a sandbox.
 - **Connection tree** with folders, drag and drop, search; sessions in tabs.
 - **VPN without a separate client**: the VPN connections already set up in macOS (System Settings →
-  VPN) are set once on a folder; Orkestro X connects the right one before a session and
+  VPN) are set once on a folder; Orkestro connects the right one before a session and
   disconnects it after the last tab.
 - **Passwords encrypted** (AES-256-GCM, key from the password with Argon2id). Every file has a
   password: one the app makes or your own; this Mac can remember it.
@@ -21,7 +21,7 @@ A native macOS connection manager for Remote Desktop, SSH and FTP/SFTP (Swift, A
 - **Updates**: checks this repository's releases; beta versions if you turn them on.
 - English and Russian.
 
-Connections are kept in `~/Documents/Orkestro X/Connections.orkestro`. The file formats are the
+Connections are kept in `~/Documents/Orkestro/Connections.orkestro`. The file formats are the
 same as in Orkestro for Windows: files and `.orkestro-share` exports open in both.
 
 Builds so far are pre-releases (0.N): see [Releases](https://github.com/cfteamoo/orkestro-x/releases)
@@ -50,7 +50,7 @@ drawing with Metal or Core Graphics.
 
 ### VPN
 
-No separate VPN client: Orkestro X uses the VPN connections already set up in macOS. A VPN is set
+No separate VPN client: Orkestro uses the VPN connections already set up in macOS. A VPN is set
 once on a folder; before a session the app connects it and waits for it, after the last tab it
 disconnects it. It can disconnect another company's VPN first and asks before switching.
 
@@ -101,7 +101,8 @@ export PKG_CONFIG_PATH="$(brew --prefix libssh2)/lib/pkgconfig:$(brew --prefix o
 bash scripts/build-app.sh
 ```
 
-The build is signed ad hoc (no Developer ID yet), so macOS asks for confirmation on first launch.
+The build is signed ad hoc (no Developer ID yet), so macOS asks for confirmation on first launch:
+System Settings → Privacy & Security → "Open Anyway". Later versions install themselves (Update).
 
 ## Tests
 
@@ -116,12 +117,13 @@ the tests at them.
 
 ## Where the data is
 
-- Connections: `~/Documents/Orkestro X/Connections.orkestro` (JSON; passwords encrypted with
-  AES-256-GCM), backups in `~/Documents/Orkestro X/Backups`.
+- Connections: `~/Documents/Orkestro/Connections.orkestro` (JSON; passwords encrypted with
+  AES-256-GCM), backups in `~/Documents/Orkestro/Backups`. Until 0.89 the app was named Orkestro X
+  and kept them in `~/Documents/Orkestro X`; 0.90 copies them over once.
 - The file is always locked by a password. Out of the box it is a default one that the app makes
   for each connections file; it lies as `Connections-password-<computer>.txt` among the backups
   (whoever has that folder can open everything) and is remembered on this Mac. Or it is your
-  own: then `~/Library/Application Support/Orkestro X/master.key` is this Mac's copy of the
+  own: then `~/Library/Application Support/Orkestro/master.key` is this Mac's copy of the
   password's key, so the password is not asked at every start ("Remember the password on this
   Mac"), and the password itself is stored nowhere.
-- Log: `~/Library/Logs/Orkestro X/orkestro-x.log`. No passwords are written to it.
+- Log: `~/Library/Logs/Orkestro/orkestro.log`. No passwords are written to it.

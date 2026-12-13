@@ -16,7 +16,6 @@ struct TabItem: Identifiable, Equatable {
 enum Phase: Equatable {
     case loading
     case locked
-    case offerCopy
     case error(String)
     case ready
 }
@@ -104,9 +103,9 @@ final class AppModel {
     func start() {
         ExternalRdp.clear()
         do {
-            if !store.exists && VaultStore.orkestroVaultExists(.orkestro()) {
-                phase = .offerCopy
-                return
+            // 0.90: the connections of Orkestro X (its old folders) come along once.
+            if try VaultPaths.carryOver(from: .orkestroX(), to: .standard()) {
+                Log.shared.info("connections, backups and keys copied from the Orkestro X folders")
             }
             try openVault()
         } catch {
@@ -165,25 +164,6 @@ final class AppModel {
 
     var hiddenFolders: [String] {
         VaultPaths.privateFolders() + (store.chosenBackupDir.map { [$0.path] } ?? [])
-    }
-
-    func copyFromOrkestro() {
-        do {
-            try store.copyFromOrkestro(.orkestro())
-            if store.status == .locked {
-                settings = store.settings
-                applyLanguage()
-                phase = .locked
-            } else {
-                didUnlock()
-            }
-        } catch {
-            phase = .error(message(error))
-        }
-    }
-
-    func startEmpty() {
-        do { try openVault() } catch { phase = .error(message(error)) }
     }
 
     func runAutoBackup() {
@@ -519,7 +499,7 @@ final class AppModel {
 
     func showAbout() {
         NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationName: "Orkestro X",
+            .applicationName: "Orkestro",
             .applicationVersion: version
         ])
     }
@@ -616,7 +596,12 @@ final class AppModel {
             }
             if let ended = mine.first {
                 select(tab: ended.id)
-                Sessions.shared.reconnect(ended.id)
+                // After a wrong password: asked again, not sent again (0.90).
+                if Sessions.shared.wrongPassword(ended.id) {
+                    Sessions.shared.enterPassword(ended.id)
+                } else {
+                    Sessions.shared.reconnect(ended.id)
+                }
                 return
             }
         }

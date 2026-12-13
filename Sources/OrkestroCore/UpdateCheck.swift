@@ -1,3 +1,4 @@
+import Crypto
 import Foundation
 
 /// Which published version to offer as an update. Releases for everyone are X.Y; the builds
@@ -11,13 +12,18 @@ public enum UpdateCheck {
         public var beta: Bool
         /// The macOS it needs (its text says "Requires macOS N"); nil: nothing said.
         public var minMacOS: Int?
+        /// The .dmg's SHA-256 as its text gives it (lower-case hex); nil: not given — the app
+        /// then only opens the download, it doesn't install (0.90).
+        public var sha256: String?
 
-        public init(version: String, page: URL, dmg: URL? = nil, beta: Bool = false, minMacOS: Int? = nil) {
+        public init(version: String, page: URL, dmg: URL? = nil, beta: Bool = false, minMacOS: Int? = nil,
+                    sha256: String? = nil) {
             self.version = version
             self.page = page
             self.dmg = dmg
             self.beta = beta
             self.minMacOS = minMacOS
+            self.sha256 = sha256
         }
     }
 
@@ -58,6 +64,22 @@ public enum UpdateCheck {
         return Int(digits)
     }
 
+    /// "`<64 hex digits>`  Orkestro-1.0-arm64.dmg" in a release's text (as the release jobs write
+    /// it) → the digits in lower case, for that file.
+    public static func sha256(in text: String, file: String) -> String? {
+        for line in text.split(whereSeparator: \.isNewline) where line.contains(file) {
+            if let hex = line.split(whereSeparator: { !$0.isHexDigit }).first(where: { $0.count == 64 }) {
+                return hex.lowercased()
+            }
+        }
+        return nil
+    }
+
+    /// A file's SHA-256 as lower-case hex.
+    public static func sha256Hex(of data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
     /// The releases in GitHub's answer (GET /repos/…/releases); drafts are left out.
     public static func releases(_ json: JSONValue) -> [Release] {
         (json.arrayValue ?? []).compactMap { r -> Release? in
@@ -69,9 +91,11 @@ public enum UpdateCheck {
                 .first { $0.lowercased().hasSuffix(".dmg") }
                 .flatMap(URL.init(string:))
             let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+            let body = r["body"]?.stringValue ?? ""
             return Release(version: version, page: page, dmg: dmg,
                            beta: r["prerelease"]?.boolValue == true || isBetaName(version),
-                           minMacOS: requiredMacOS(r["body"]?.stringValue ?? ""))
+                           minMacOS: requiredMacOS(body),
+                           sha256: dmg.flatMap { sha256(in: body, file: $0.lastPathComponent) })
         }
     }
 

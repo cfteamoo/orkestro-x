@@ -13,8 +13,6 @@ struct MainView: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             case .locked:
                 UnlockView()
-            case .offerCopy:
-                CopyOfferView()
             case .error(let text):
                 ErrorView(text: text)
             case .ready:
@@ -231,25 +229,6 @@ struct UnlockView: View {
         error = model.unlock(password, remember: remember)
         busy = false
         if error != nil { password = "" }
-    }
-}
-
-/// First launch: offer to bring the connections over from Orkestro.
-struct CopyOfferView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        VStack(spacing: 16) {
-            AppIconView(size: 72)
-            Text(L.t("copy.title")).font(.title2.weight(.semibold))
-            Text(L.t("copy.text")).multilineTextAlignment(.center).frame(maxWidth: 440).foregroundStyle(.secondary)
-            HStack {
-                Button(L.t("copy.skip")) { model.startEmpty() }
-                Button(L.t("copy.button")) { model.copyFromOrkestro() }
-                    .keyboardShortcut(.defaultAction)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

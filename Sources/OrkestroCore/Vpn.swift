@@ -139,7 +139,7 @@ public struct VpnStep: Equatable, Sendable {
     }
 }
 
-/// VPNs Orkestro X looks after, sessions using them, switching between companies.
+/// VPNs Orkestro looks after, sessions using them, switching between companies.
 /// Calls of ensure() run one after another (several servers of one company share the VPN).
 public actor VpnEngine {
     struct Owned { var service: VpnService; var sessions: Set<String> }

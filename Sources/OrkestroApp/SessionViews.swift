@@ -35,8 +35,15 @@ struct ConnectingOverlay: View {
                         .textSelection(.enabled)
                 }
                 HStack {
-                    Button(L.t("session.reconnect")) { Sessions.shared.reconnect(state.id) }
-                        .keyboardShortcut(.defaultAction)
+                    // A wrong password: "Reconnect" would only send it again (0.90).
+                    if Sessions.shared.wrongPassword(state.id) {
+                        Button(L.t("session.enterPassword")) { Sessions.shared.enterPassword(state.id) }
+                            .keyboardShortcut(.defaultAction)
+                        Button(L.t("session.reconnect")) { Sessions.shared.reconnect(state.id) }
+                    } else {
+                        Button(L.t("session.reconnect")) { Sessions.shared.reconnect(state.id) }
+                            .keyboardShortcut(.defaultAction)
+                    }
                     Button(L.t("session.close")) { AppModel.shared.close(tab: state.id) }
                 }
             } else {

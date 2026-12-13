@@ -10,7 +10,7 @@ Programs in Contents/Helpers given as further arguments are handled like the app
 executable (Contents/Helpers is next to Contents/MacOS, so @executable_path/../Frameworks is the
 same folder for them).
 
-Usage: bundle-libs.py <path to Orkestro X.app> [helper executable ...]
+Usage: bundle-libs.py <path to Orkestro.app> [helper executable ...]
 """
 import os
 import shutil

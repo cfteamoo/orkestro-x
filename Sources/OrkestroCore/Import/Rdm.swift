@@ -55,7 +55,7 @@ public struct ImportedEntry: Sendable, Equatable {
 
 public struct ImportFile: Sendable, Equatable {
     public var entries: [ImportedEntry]
-    /// Entries of kinds Orkestro X doesn't support (shown after the import).
+    /// Entries of kinds Orkestro doesn't support (shown after the import).
     public var skipped: [(name: String, type: String)]
 
     public static func == (a: ImportFile, b: ImportFile) -> Bool {

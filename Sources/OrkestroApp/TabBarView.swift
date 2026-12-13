@@ -756,22 +756,11 @@ struct TabStripLayout: Layout {
     var available: CGFloat
 
     private func widths(_ subviews: Subviews) -> [CGFloat] {
-        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
-        if ideal.reduce(0, +) <= available { return ideal }
-        let least = subviews.indices.map { k in
-            min(subviews[k].sizeThatFits(ProposedViewSize(width: 0, height: nil)).width, ideal[k])
-        }
-        func capped(_ mark: CGFloat) -> [CGFloat] {
-            ideal.indices.map { k in max(least[k], min(ideal[k], mark)) }
-        }
-        if least.reduce(0, +) >= available { return least }
-        // The highest mark at which the row still fits.
-        var lo: CGFloat = 0, hi = ideal.max() ?? 0
-        for _ in 0..<40 {
-            let mid = (lo + hi) / 2
-            if capped(mid).reduce(0, +) <= available { lo = mid } else { hi = mid }
-        }
-        return capped(lo)
+        let ideal = subviews.map { Double($0.sizeThatFits(.unspecified).width) }
+        if ideal.reduce(0, +) <= Double(available) { return ideal.map { CGFloat($0) } }
+        let least = subviews.map { Double($0.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width) }
+        // The arithmetic lives in the core, where the tests check it (TabFit, 0.90).
+        return TabFit.widths(ideal: ideal, least: least, room: Double(available)).map { CGFloat($0) }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

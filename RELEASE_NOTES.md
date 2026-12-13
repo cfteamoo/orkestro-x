@@ -1,5 +1,45 @@
 # Orkestro X release notes
 
+## 0.90
+
+- **Orkestro X is now Orkestro.** The app, its menus and the .dmg carry the new name; the
+  connections, backups and keys move to `~/Documents/Orkestro` and
+  `~/Library/Application Support/Orkestro`: on the first start 0.90 copies them once from the
+  Orkestro X folders (those stay as they are). After installing, delete "Orkestro X" from
+  Applications. The offer to bring connections over from the old Electron Orkestro is gone.
+- **Update from the app:** "Update" downloads the new version, checks its SHA-256 against the
+  release and installs it when Orkestro restarts. Where that can't be done, the download page
+  opens, as before.
+- **Enter Password…** after a wrong password: the login window again (the user filled in, the
+  password empty); what you type stays with that tab and is not saved. A double click on such a
+  server in the tree asks for the password too instead of sending the wrong one again.
+- Backups made one right after another no longer replace each other.
+- Tabs → "Colors" is now "Color".
+- The tabs' widths are worked out in the core of the app and checked by tests.
+
+Not checked on a Mac: the new name and the copy of the data, Update (the first real one goes
+from 0.90 to the next version), Enter Password.
+
+## 1.0
+
+Orkestro — a native macOS connection manager for Remote Desktop, SSH and FTP/SFTP. The first
+release for everyone.
+
+- **Remote Desktop** on FreeRDP 3 in a sandboxed helper: NLA, certificates, clipboard with files
+  in both directions, sound, Retina resolution, picture scale, graphics modes.
+- **SSH** terminal; **files** over SFTP, FTPS and FTP with drag and drop.
+- **VPN without a separate client:** the VPN connections set up in macOS are set once on a folder;
+  Orkestro connects the right one before a session and disconnects it after the last tab.
+- Connection tree with folders and search, sessions in tabs; a look you can set almost to the
+  last detail.
+- Passwords encrypted (AES-256-GCM, Argon2id); backups; `.orkestro-share` files to share
+  connections with Orkestro for Windows; Remote Desktop Manager import and export.
+- Updates itself.
+
+**Installing:** open the .dmg and drag Orkestro to Applications. The app is not signed by Apple
+yet, so the first time macOS refuses to open it: open System Settings → Privacy & Security and
+click "Open Anyway". Later versions install themselves (Update).
+
 ## 0.89
 
 - **Tabs → Style** is named Flat, Cards and Capsules (were Flat, Square and Rounded).

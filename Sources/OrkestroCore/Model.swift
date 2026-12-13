@@ -1,6 +1,6 @@
 import Foundation
 
-// Orkestro X data model. The file format is Orkestro's (schema 2): a JSON object with nodes and
+// Orkestro data model. The file format is Orkestro's (schema 2): a JSON object with nodes and
 // settings. Nodes and settings are kept as JSON objects with typed accessors, so fields this
 // version doesn't know are written back unchanged.
 

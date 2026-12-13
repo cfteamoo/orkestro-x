@@ -1,8 +1,10 @@
-# Orkestro X project rules
+# Orkestro (macOS) project rules
 
-Orkestro X is the native macOS (Swift, AppKit + SwiftUI) version of Orkestro
-(`cfteamoo/orkestro`, Electron). Both apps live side by side; Orkestro keeps working.
-The spec is Orkestro's behaviour: `docs/FEATURES.md` lists every feature that 1.0 must have.
+Orkestro is a native macOS connection manager (Swift, AppKit + SwiftUI). Until 0.89 it was named
+Orkestro X; the repository keeps the name `orkestro-x`. The spec is `docs/FEATURES.md`: every
+feature that 1.0 must have. The old Electron app (`cfteamoo/orkestro`, now Orkestro Classic) is no
+longer the reference (the owner, 13.12: "мы давно его опередили"); the Windows app
+`cfteamoo/orkestro-w` is the one to compare with — solutions worth adding are looked for there.
 
 - Talk to the owner in **Russian**. Everything on GitHub — commit messages, release notes,
   README, docs, code comments and test names — is in **English**.
@@ -25,8 +27,7 @@ The spec is Orkestro's behaviour: `docs/FEATURES.md` lists every feature that 1.
   the Tests workflow). The app target builds only on macOS (Release workflow). Anything that depends
   on macOS window behaviour (drag areas, focus, menus, keys, system windows) is marked
   "not checked on a Mac" until the owner confirms it.
-- Versions: 0.1, 0.2 … (after 0.9 comes 0.10) are pre-releases while the app catches up with
-  Orkestro; **1.0** = everything in `docs/FEATURES.md` works and the owner has checked it. After
+- Versions: 0.1, 0.2 … (after 0.9 comes 0.10) are pre-releases; **1.0** = everything in `docs/FEATURES.md` works and the owner has checked it. After
   1.0 there are two kinds: **releases for everyone** 1.0, 1.1, 1.2 … (step 0.1) and the **betas**
   before each of them, 1.1-beta1, 1.1-beta2 … (they come before 1.1). The version is in `VERSION`
   (`0.N.0` → `v0.N`; `1.1.0-beta2` → `v1.1-beta2`; `scripts/version.sh` prints the short form).
@@ -41,14 +42,14 @@ The spec is Orkestro's behaviour: `docs/FEATURES.md` lists every feature that 1.
 - Update `RELEASE_NOTES.md` before a release (its first section becomes the release text).
 - Minimum macOS: 26 (releases for everyone; a beta needs the macOS of the Mac that built it).
   Apple Silicon only.
-- Data: `~/Documents/Orkestro X/Connections.orkestro` (Orkestro's format, schema 2), always
+- Data: `~/Documents/Orkestro/Connections.orkestro` (the Orkestro format, schema 2), always
   locked by a password: a default one the app makes for each file (`DefaultPassword`; it lies as
   `Connections-password-<computer>.txt` among the backups) or the user's own; this Mac's copy of its
-  key is `~/Library/Application Support/Orkestro X/master.key`. `vault.key` is the key of
-  a file of before 0.61 (read once, then removed). Orkestro's own files are only read (copy on
-  first launch). Bundle id `com.cfteamoo.orkestro.native` — never change it.
-- RDP uses Orkestro's helper (`native/rdp-helper`, C on FreeRDP 3, the owner's own code) as a
-  separate process with the same protocol.
+  key is `~/Library/Application Support/Orkestro/master.key`. `vault.key` is the key of
+  a file of before 0.61 (read once, then removed). The Orkestro X folders of up to 0.89 are copied
+  over once when the new folder has no file (`VaultPaths.carryOver`). Bundle id `com.cfteamoo.orkestro.native` — never change it.
+- RDP uses the app's own helper (`native/rdp-helper`, C on FreeRDP 3, the owner's own code) as a
+  separate process.
 - New settings default to how things look "out of the box". Our own code only: nothing copied
   from Conduit.
 - Small change: run only the affected tests. Large change: the whole suite before a build.

@@ -1,22 +1,22 @@
 import Foundation
 
-/// Where Orkestro X keeps its files, and where Orkestro keeps its own (for the first-launch copy).
+/// Where Orkestro keeps its files (0.90: the folders lost the X with the app's name).
 public struct VaultPaths: Sendable {
-    /// ~/Documents/Orkestro X/Connections.orkestro
+    /// ~/Documents/Orkestro/Connections.orkestro
     public var vault: URL
-    /// ~/Documents/Orkestro X/Backups — the standard backup folder (Settings can choose another:
+    /// ~/Documents/Orkestro/Backups — the standard backup folder (Settings can choose another:
     /// VaultStore.backupDir is where backups really go).
     public var backupDir: URL
-    /// ~/Library/Application Support/Orkestro X/vault.key — the key of a file without a password
+    /// ~/Library/Application Support/Orkestro/vault.key — the key of a file without a password
     /// (up to 0.60, and Orkestro's files). Since 0.61 every file has a password; this one is
     /// read to open an older file and removed once that file has its password.
     public var keyFile: URL
-    /// ~/Library/Application Support/Orkestro X/master.key — this Mac's copy of the password's
+    /// ~/Library/Application Support/Orkestro/master.key — this Mac's copy of the password's
     /// key ("Remember the password on this Mac"), so that the password is not asked at a start.
     public var rememberedFile: URL
     /// App version that last opened the vault.
     public var versionFile: URL
-    /// ~/Library/Application Support/Orkestro X/master.password — this Mac's copy of the
+    /// ~/Library/Application Support/Orkestro/master.password — this Mac's copy of the
     /// default password (DefaultPassword), beside the copy of its key: the text file among the
     /// backups is written again from it. It is there only while the default password is in use.
     public var localPasswordFile: URL { rememberedFile.deletingLastPathComponent().appendingPathComponent("master.password") }
@@ -37,25 +37,59 @@ public struct VaultPaths: Sendable {
             versionFile: support.appendingPathComponent("last-version"))
     }
 
-    /// Orkestro X's own folders.
+    /// The app's own folders.
     public static func standard(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> VaultPaths {
-        VaultPaths(
-            documents: home.appendingPathComponent("Documents/Orkestro X"),
-            support: home.appendingPathComponent("Library/Application Support/Orkestro X"))
-    }
-
-    /// The Electron Orkestro's files (read only, for the copy on first launch).
-    public static func orkestro(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> VaultPaths {
         VaultPaths(
             documents: home.appendingPathComponent("Documents/Orkestro"),
             support: home.appendingPathComponent("Library/Application Support/Orkestro"))
     }
 
-    /// The folders with connections, backups and keys of Orkestro X and Orkestro: what the RDP
-    /// helper's sandbox hides from it.
+    /// The folders of the app while it was named Orkestro X (up to 0.89): copied once into the
+    /// new ones (carryOver), then left as they are.
+    public static func orkestroX(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> VaultPaths {
+        VaultPaths(
+            documents: home.appendingPathComponent("Documents/Orkestro X"),
+            support: home.appendingPathComponent("Library/Application Support/Orkestro X"))
+    }
+
+    /// The Electron Orkestro Classic's own folders.
+    public static func classic(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> VaultPaths {
+        VaultPaths(
+            documents: home.appendingPathComponent("Documents/Orkestro Classic"),
+            support: home.appendingPathComponent("Library/Application Support/Orkestro Classic"))
+    }
+
+    /// The folders with connections, backups and keys — this app's, its old ones and Orkestro
+    /// Classic's: what the helpers' sandboxes hide from them.
     public static func privateFolders(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [String] {
-        [standard(home: home), orkestro(home: home)].flatMap {
+        [standard(home: home), orkestroX(home: home), classic(home: home)].flatMap {
             [$0.vault.deletingLastPathComponent().path, $0.keyFile.deletingLastPathComponent().path]
+        }
+    }
+
+    /// 0.90: the app's name lost its X, and so did its folders. Once — when the new folder has no
+    /// connections file and the old one has — everything in the old folders is copied over (the
+    /// connections file last, as the mark that the copy is complete); the old folders stay as
+    /// they are and nothing already in the new ones is replaced. True when it copied.
+    @discardableResult
+    public static func carryOver(from old: VaultPaths, to new: VaultPaths) throws -> Bool {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: new.vault.path), fm.fileExists(atPath: old.vault.path) else { return false }
+        try copyContents(of: old.keyFile.deletingLastPathComponent(), into: new.keyFile.deletingLastPathComponent(), except: [])
+        try copyContents(of: old.vault.deletingLastPathComponent(), into: new.vault.deletingLastPathComponent(),
+                         except: [old.vault.lastPathComponent])
+        try fm.copyItem(at: old.vault, to: new.vault)
+        return true
+    }
+
+    private static func copyContents(of src: URL, into dst: URL, except: Set<String>) throws {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil) else { return }
+        try fm.createDirectory(at: dst, withIntermediateDirectories: true)
+        for item in items where !except.contains(item.lastPathComponent) {
+            let target = dst.appendingPathComponent(item.lastPathComponent)
+            if fm.fileExists(atPath: target.path) { continue }
+            try fm.copyItem(at: item, to: target)
         }
     }
 }
@@ -854,33 +888,6 @@ public final class VaultStore {
         try writeAtomic(file.serialized(), to: paths.vault)
     }
 
-    // MARK: Copy from Orkestro (first launch)
-
-    /// Whether the Electron Orkestro has a connections file to copy.
-    public static func orkestroVaultExists(_ source: VaultPaths) -> Bool {
-        FileManager.default.fileExists(atPath: source.vault.path)
-    }
-
-    /// Copy Orkestro's connections into Orkestro X: the file as is (secrets stay encrypted with
-    /// Orkestro's key) plus its key file. A master password stays the same password.
-    /// Only when Orkestro X has no connections yet; Orkestro's files are only read.
-    public func copyFromOrkestro(_ source: VaultPaths) throws {
-        let data = try Data(contentsOf: source.vault)
-        let parsed = try VaultFile.parse(data)
-        if parsed.kdf == nil {
-            guard let text = try? String(contentsOf: source.keyFile, encoding: .utf8),
-                let k = Data(base64Encoded: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-                VaultCrypto.checkKey(parsed.sentinel, key: k)
-            else { throw VaultError.noKey }
-            try writeKey(k)
-        }
-        if exists { _ = try backup(label: "before-copy") }
-        var clean = parsed
-        Rdm.scrubForeign(&clean.nodes)
-        try writeAtomic(clean.serialized(), to: paths.vault)
-        try open()
-    }
-
     /// Bring connections from another (unlocked) store into this one: folders matched by name and
     /// place, connections by name + address (updated), others added. Returns (added, updated).
     @discardableResult
@@ -971,7 +978,14 @@ public final class VaultStore {
         try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
         ensurePasswordFile()
         let safe = label.replacingOccurrences(of: #"[^A-Za-z0-9.\-]"#, with: "_", options: .regularExpression)
-        let dest = backupDir.appendingPathComponent("Connections-\(Self.stamp(Date()))-\(safe).orkestro")
+        // Two backups within one millisecond (the name's stamp) got one name and the second
+        // replaced the first: the later one is a millisecond on (0.90, as Orkestro W).
+        var when = Date()
+        var dest = backupDir.appendingPathComponent("Connections-\(Self.stamp(when))-\(safe).orkestro")
+        while fm.fileExists(atPath: dest.path) {
+            when = when.addingTimeInterval(0.001)
+            dest = backupDir.appendingPathComponent("Connections-\(Self.stamp(when))-\(safe).orkestro")
+        }
         try writeAtomic(try Data(contentsOf: paths.vault), to: dest)
         prune(keep: keep ?? backupKeepSetting, sparing: sparing)
         return dest

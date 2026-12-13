@@ -4,8 +4,11 @@ import Observation
 import OrkestroCore
 
 /// Update check against GitHub Releases of cfteamoo/orkestro-x: releases for everyone, and the
-/// betas between them when the "Get beta versions" setting is on (UpdateCheck). Opens the .dmg
-/// link; installing stays with the user.
+/// betas between them when the "Get beta versions" setting is on (UpdateCheck). "Update"
+/// downloads the .dmg, checks its SHA-256 against the release's text and copies the app out of
+/// it beside this one; when the app quits, a small script puts it in this one's place and opens
+/// it (0.90, as Orkestro W does it). Without a sum in the text, or where the app's folder can't
+/// be written to, the .dmg is only opened, as before.
 @MainActor
 @Observable
 final class Updates {
@@ -16,6 +19,9 @@ final class Updates {
     typealias Release = UpdateCheck.Release
 
     private(set) var checking = false
+    private(set) var installing = false
+    /// The script that swaps the app when it quits (an update is ready).
+    @ObservationIgnored private var pendingSwap: URL?
     private(set) var available: Release?
     private(set) var statusText = ""
 
@@ -57,14 +63,153 @@ final class Updates {
     }
 
     func askDownload(_ r: Release) {
+        let canInstall = r.dmg != nil && r.sha256 != nil
         let a = NSAlert()
         a.messageText = L.t("app.updateAvailable", r.version)
-        a.informativeText = L.t("app.openDownloadPage")
-        a.addButton(withTitle: L.t("common.download"))
+        a.informativeText = canInstall ? L.t("updates.installQuestion") : L.t("app.openDownloadPage")
+        a.addButton(withTitle: canInstall ? L.t("updates.install") : L.t("common.download"))
         a.addButton(withTitle: L.t("common.later"))
-        if a.runModal() == .alertFirstButtonReturn { openDownload(r) }
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        if canInstall { install(r) } else { openDownload(r) }
     }
 
     func openDownload(_ r: Release) { NSWorkspace.shared.open(r.dmg ?? r.page) }
+
+    enum UpdateError: Error {
+        case download(Int), checksum, noApp, notWritable, tool(String)
+    }
+
+    func install(_ r: Release) {
+        guard !installing, let dmg = r.dmg, let sum = r.sha256 else { return openDownload(r) }
+        let current = Bundle.main.bundleURL
+        let folder = current.deletingLastPathComponent()
+        guard current.pathExtension == "app", FileManager.default.isWritableFile(atPath: folder.path) else {
+            return failed(r, UpdateError.notWritable)
+        }
+        installing = true
+        let notice = AppModel.shared.toast(L.t("updates.downloading", r.version), sticky: true)
+        Task {
+            defer {
+                installing = false
+                AppModel.shared.dismiss(toast: notice)
+            }
+            do {
+                let (downloaded, resp) = try await URLSession.shared.download(from: dmg)
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                guard code == 200 else { throw UpdateError.download(code) }
+                // Ours from here on: the system may take its temporary file away.
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("orkestro-update-\(UUID().uuidString).dmg")
+                try FileManager.default.moveItem(at: downloaded, to: file)
+                defer { try? FileManager.default.removeItem(at: file) }
+                let staged = try await Task.detached { () throws -> (URL, String) in
+                    let data = try Data(contentsOf: file, options: .mappedIfSafe)
+                    guard UpdateCheck.sha256Hex(of: data) == sum else { throw UpdateError.checksum }
+                    return try Updates.stage(dmg: file, beside: current)
+                }.value
+                try prepareSwap(staged: staged.0, into: folder.appendingPathComponent(staged.1), replacing: current)
+                Log.shared.info("update \(r.version) ready: \(staged.1), the SHA-256 matches")
+                let a = NSAlert()
+                a.messageText = L.t("updates.readyTitle", r.version)
+                a.informativeText = L.t("updates.readyText")
+                a.addButton(withTitle: L.t("updates.restart"))
+                a.addButton(withTitle: L.t("common.later"))
+                if a.runModal() == .alertFirstButtonReturn { NSApp.terminate(nil) }
+            } catch {
+                failed(r, error)
+            }
+        }
+    }
+
+    private func failed(_ r: Release, _ error: Error) {
+        let why: String
+        switch error as? UpdateError {
+        case .checksum?: why = L.t("updates.errChecksum")
+        case .notWritable?: why = L.t("updates.errNotWritable")
+        case .noApp?: why = L.t("updates.errNoApp")
+        case .download(let code)?: why = L.t("updates.githubStatus", code)
+        case .tool(let text)?: why = text
+        case nil: why = error.localizedDescription
+        }
+        Log.shared.warn("update \(r.version) not installed: \(why)")
+        let a = NSAlert()
+        a.messageText = L.t("updates.failedTitle")
+        a.informativeText = why
+        a.addButton(withTitle: L.t("updates.openPage"))
+        a.addButton(withTitle: L.t("common.cancel"))
+        if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(r.page) }
+    }
+
+    /// Mounts the .dmg, copies the app in it beside `current` under a hidden name and lets the
+    /// .dmg go. Returns the copy and the name the app has in the .dmg ("Orkestro.app").
+    nonisolated static func stage(dmg: URL, beside current: URL) throws -> (URL, String) {
+        let fm = FileManager.default
+        let mount = fm.temporaryDirectory.appendingPathComponent("Orkestro update \(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: mount, withIntermediateDirectories: true)
+        try run("/usr/bin/hdiutil", ["attach", dmg.path, "-nobrowse", "-readonly", "-noautoopen", "-noverify", "-mountpoint", mount.path])
+        defer {
+            _ = try? run("/usr/bin/hdiutil", ["detach", mount.path, "-force"])
+            try? fm.removeItem(at: mount)
+        }
+        guard let app = try fm.contentsOfDirectory(at: mount, includingPropertiesForKeys: nil)
+            .first(where: { $0.pathExtension == "app" }) else { throw UpdateError.noApp }
+        let staged = current.deletingLastPathComponent().appendingPathComponent(".\(app.lastPathComponent).update", isDirectory: true)
+        try? fm.removeItem(at: staged)
+        try run("/usr/bin/ditto", [app.path, staged.path])
+        return (staged, app.lastPathComponent)
+    }
+
+    @discardableResult
+    nonisolated static func run(_ tool: String, _ args: [String]) throws -> String {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = args
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = out
+        try p.run()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        let text = String(decoding: data, as: UTF8.self)
+        guard p.terminationStatus == 0 else { throw UpdateError.tool("\(URL(fileURLWithPath: tool).lastPathComponent): \(text)") }
+        return text
+    }
+
+    /// The script run as the app quits: it waits for the app to end, moves the old app aside,
+    /// puts the new one in place (a renamed app takes the new name: "Orkestro X.app" →
+    /// "Orkestro.app") and opens it; if the move fails, the old one comes back and opens.
+    private func prepareSwap(staged: URL, into dest: URL, replacing current: URL) throws {
+        func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let back = current.path + ".previous"
+        let text = """
+            #!/bin/sh
+            while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.3; done
+            rm -rf \(q(back))
+            mv \(q(current.path)) \(q(back)) || exit 1
+            if [ \(q(dest.path)) != \(q(current.path)) ] && [ -e \(q(dest.path)) ]; then rm -rf \(q(dest.path)); fi
+            if mv \(q(staged.path)) \(q(dest.path)); then
+              rm -rf \(q(back))
+              open \(q(dest.path))
+            else
+              mv \(q(back)) \(q(current.path))
+              open \(q(current.path))
+            fi
+            rm -f "$0"
+
+            """
+        let script = FileManager.default.temporaryDirectory.appendingPathComponent("orkestro-update-\(UUID().uuidString).sh")
+        try text.write(to: script, atomically: true, encoding: .utf8)
+        pendingSwap = script
+    }
+
+    /// Called as the app quits (applicationShouldTerminate): starts the swap, if an update is
+    /// ready. The script outlives the app.
+    func runPendingSwap() {
+        guard let script = pendingSwap else { return }
+        pendingSwap = nil
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = [script.path]
+        do { try p.run() } catch { Log.shared.warn("update: the swap did not start: \(error)") }
+    }
 }
 #endif

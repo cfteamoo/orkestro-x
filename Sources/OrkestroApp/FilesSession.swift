@@ -95,7 +95,7 @@ final class FilesSession {
         backend.onLost = { _ in
             Task { @MainActor in Sessions.shared.ended(tid, error: L.t("files.err.lost")) }
         }
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Orkestro X Files", isDirectory: true)
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Orkestro Files", isDirectory: true)
         let e = FilesEngine(backend: backend, tmpRoot: tmp, parallel: { FilesSession.parallelSetting() }) { [weak self] info in
             Task { @MainActor in self?.update(info) }
         }
