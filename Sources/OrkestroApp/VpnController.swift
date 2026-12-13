@@ -175,6 +175,15 @@ final class VpnController {
         }
     }
 
+    /// The names of this Mac's VPNs, asked fresh (nil when macOS doesn't answer); the list shown
+    /// elsewhere is refreshed with it.
+    func serviceNames() async -> [String]? {
+        guard let list = try? await engine.ops.list() else { return nil }
+        if services != list { services = list }
+        servicesLoaded = true
+        return list.map(\.name)
+    }
+
     func disconnect(_ name: String) {
         connected.removeAll { $0 == name }
         Sessions.shared.vpnDropped(name)

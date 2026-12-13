@@ -59,7 +59,7 @@ final class ImportPreviewTests: XCTestCase {
         XCTAssertEqual(Rdm.updates(ImportFile(entries: [], skipped: []), in: nodes, target: nil).count, 0)
         // Looking changes nothing; the import itself reports the same connection.
         XCTAssertEqual(nodes, tree())
-        let r = try Rdm.build(file, into: nodes, target: nil, encrypt: sec)
+        let r = try Rdm.build(file, into: nodes, target: nil, localVpns: [], encrypt: sec)
         XCTAssertEqual(r.updatedIds, ["gw"])
         XCTAssertEqual(r.updated, 1)
         XCTAssertEqual(r.nodes.first { $0.id == "gw" }?.port, 2200)

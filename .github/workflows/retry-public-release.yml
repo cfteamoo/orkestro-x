@@ -1,0 +1,45 @@
+# Keeps a release for everyone in GitHub's queue while macOS machines are short.
+# GitHub drops a queued macOS job after about 15 minutes when no machine is free ("The job was
+# not acquired by Runner…"). This starts the build of the newest "Release for everyone" run again
+# when that happened: right after the run ends, and every 15 minutes as a safety net (a rerun
+# started with this workflow's token may not raise the completion event again). Runs on Linux,
+# which is free for a public repository. A build cancelled by hand, a failed step or an older run
+# is left alone. Betas build on the owner's Mac, whose queue does not drop jobs: nothing to do.
+name: Retry release for everyone
+
+on:
+  workflow_run:
+    workflows: [Release for everyone]
+    types: [completed]
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+# A rerun gets the rights of whoever started it: contents: write lets the rerun publish.
+permissions:
+  actions: write
+  contents: write
+
+concurrency: retry-public-release
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun a build that never got a machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          run=$(gh api "repos/$REPO/actions/workflows/public-release.yml/runs?per_page=1" --jq '.workflow_runs[0] | select(.status == "completed") | .id')
+          if [ -z "$run" ]; then echo "The newest release run is still going (or there is none): nothing to do"; exit 0; fi
+          # The build job is the reusable build-mac.yml, listed as "build / build".
+          build=$(gh api "repos/$REPO/actions/runs/$run/jobs" --jq '[.jobs[] | select(.name | startswith("build"))][0] | "\(.id) \(.conclusion) \(.steps | length)"')
+          echo "Release run $run, build job: ${build:-none}"
+          read -r job conclusion steps <<< "$build"
+          if [ "$conclusion" != "cancelled" ] || [ "$steps" != "0" ]; then echo "Not a build without a machine: nothing to do"; exit 0; fi
+          if ! gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q "not acquired"; then
+            echo "Cancelled for another reason (by hand?): not retrying"; exit 0
+          fi
+          echo "No macOS machine was free: starting the build again"
+          gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs"

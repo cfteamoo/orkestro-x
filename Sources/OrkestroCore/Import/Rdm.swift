@@ -116,6 +116,9 @@ public struct ImportResult: Sendable {
     public var passwordsImported = 0
     /// Passwords that could not be decoded.
     public var passwordsFailed = 0
+    /// VPNs the file names for new folders and connections that this Mac doesn't have (so they
+    /// were left without that VPN), sorted, each once.
+    public var missingVpns: [String] = []
 }
 
 public enum Rdm {
@@ -246,9 +249,23 @@ public enum Rdm {
     /// does not duplicate: a folder with the same name in the same place is reused; a connection
     /// of the same kind with the same name and address in the same folder is updated (username,
     /// domain, password, port), everything else of it is kept.
-    public static func build(_ file: ImportFile, into existing: [Node], target: String?,
+    ///
+    /// VPN (the owner's rule, as in the Windows app): an import never changes the VPN of a folder
+    /// or connection already in the tree. A new one takes the file's VPN only when `localVpns` (the
+    /// VPNs this Mac has) holds one of that name, case ignored, written as this Mac names it;
+    /// otherwise it gets none: a folder follows the folder above, a connection "as its folder".
+    /// "No VPN" comes over as it is.
+    public static func build(_ file: ImportFile, into existing: [Node], target: String?, localVpns: [String],
                              encrypt: (String) throws -> Secret) throws -> ImportResult {
-        try build(file, into: existing, target: target, preview: false, encrypt: encrypt)
+        try build(file, into: existing, target: target, localVpns: localVpns, preview: false, encrypt: encrypt)
+    }
+
+    /// What an import would leave out: the file's VPNs for new folders and connections that are
+    /// not among `localVpns`. For showing before the import.
+    public static func missingVpns(_ file: ImportFile, in existing: [Node], target: String?, localVpns: [String]) -> [String] {
+        let noSecret: (String) throws -> Secret = { _ in Secret(ct: "", iv: "", tag: "") }
+        let r = try? build(file, into: existing, target: target, localVpns: localVpns, preview: true, encrypt: noSecret)
+        return r?.missingVpns ?? []
     }
 
     /// The existing connections an import would change (same kind, name and address in the same
@@ -256,17 +273,48 @@ public enum Rdm {
     /// For showing them before the import.
     public static func updates(_ file: ImportFile, in existing: [Node], target: String?) -> [Node] {
         let noSecret: (String) throws -> Secret = { _ in Secret(ct: "", iv: "", tag: "") }
-        guard let r = try? build(file, into: existing, target: target, preview: true, encrypt: noSecret) else { return [] }
+        guard let r = try? build(file, into: existing, target: target, localVpns: [], preview: true,
+                                 encrypt: noSecret) else { return [] }
         let ids = Set(r.updatedIds)
         return existing.filter { ids.contains($0.id) }
     }
 
     /// `preview`: only find out what would happen (no password is decoded or encrypted).
-    static func build(_ file: ImportFile, into existing: [Node], target: String?, preview: Bool,
+    static func build(_ file: ImportFile, into existing: [Node], target: String?, localVpns: [String], preview: Bool,
                       encrypt: (String) throws -> Secret) throws -> ImportResult {
         var res = ImportResult(nodes: existing)
         func same(_ a: String, _ b: String) -> Bool {
             a.trimmingCharacters(in: .whitespaces).lowercased() == b.trimmingCharacters(in: .whitespaces).lowercased()
+        }
+        let existingIds = Set(existing.map(\.id))
+        var missing = Set<String>()
+        /// The file's VPN as this Mac names it, or nil (and remembered as missing).
+        func localVpn(_ name: String) -> String? {
+            if let mine = localVpns.first(where: { same($0, name) }) { return mine }
+            missing.insert(name.trimmingCharacters(in: .whitespaces))
+            return nil
+        }
+        /// A new folder's or connection's VPN settings from the file, after the rule above.
+        func vpnForNew(_ extra: [String: JSONValue], kind: NodeKind) -> [String: JSONValue] {
+            var out = extra
+            let name = extra["vpn"]?.stringValue.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+            if kind == .folder {
+                // A folder's own VPN, or "none" (kept as it is).
+                if let name { out["vpn"] = localVpn(name).map { JSONValue.string($0) } }
+                return out
+            }
+            if extra["vpnMode"]?.stringValue == VpnMode.custom.rawValue {
+                if let name, let mine = localVpn(name) {
+                    out["vpn"] = .string(mine)
+                } else {
+                    out["vpn"] = nil
+                    out["vpnMode"] = .string(VpnMode.folder.rawValue)
+                }
+            } else {
+                // "As its folder" or "no VPN": a leftover name means nothing here.
+                out["vpn"] = nil
+            }
+            return out
         }
         func ensureFolder(_ segments: [String]) -> String? {
             var parent = target
@@ -299,11 +347,18 @@ public enum Rdm {
 
         for e in file.entries {
             // Settings from a shared file: only the known ones, with values of the right kind.
-            let extra = Share.cleanExtra(e.extra ?? [:], kind: e.kind)
+            var extra = Share.cleanExtra(e.extra ?? [:], kind: e.kind)
+            // An existing folder or connection keeps its own VPN whatever the file says.
+            let fileVpn = extra.filter { $0.key == "vpn" || $0.key == "vpnMode" }
+            extra["vpn"] = nil
+            extra["vpnMode"] = nil
             if e.kind == .folder {
                 let id = ensureFolder(e.parentPath + [e.name])
                 if let id, let i = res.nodes.firstIndex(where: { $0.id == id }) {
                     for (k, v) in extra { res.nodes[i].raw[k] = v }
+                    if !existingIds.contains(id) {
+                        for (k, v) in vpnForNew(fileVpn, kind: .folder) { res.nodes[i].raw[k] = v }
+                    }
                 }
                 continue
             }
@@ -327,6 +382,7 @@ public enum Rdm {
             }
             var n = Node(kind: e.kind, name: e.name, parentId: parent, order: Tree.nextOrder(res.nodes, parentId: parent))
             for (k, v) in extra { n.raw[k] = v }
+            for (k, v) in vpnForNew(fileVpn, kind: e.kind) { n.raw[k] = v }
             n.host = host
             n.username = e.username ?? ""
             n.password = secret
@@ -345,6 +401,7 @@ public enum Rdm {
             if !e.raw.isEmpty { n.raw["foreign"] = foreign(n.raw["foreign"], rdm: e.raw) }
             res.nodes.append(n)
         }
+        res.missingVpns = missing.sorted { $0.lowercased() < $1.lowercased() }
         return res
     }
 

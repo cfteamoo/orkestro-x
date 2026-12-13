@@ -17,7 +17,7 @@ final class RdmSecretsTests: XCTestCase {
     /// tree: they are readable by anyone, RDM's key being the same everywhere.
     func testImportKeepsNoRdmPasswords() throws {
         let file = try Rdm.parse(String(contentsOf: fixture("sample-plain.rdm"), encoding: .utf8))
-        let r = try Rdm.build(file, into: [], target: nil, encrypt: sec)
+        let r = try Rdm.build(file, into: [], target: nil, localVpns: [], encrypt: sec)
         let saved = JSONValue.array(r.nodes.map(\.json)).serialized(pretty: false)
         XCTAssertFalse(saved.contains("SafePassword"))
         XCTAssertFalse(saved.contains("PasswordHistory"))
@@ -30,7 +30,7 @@ final class RdmSecretsTests: XCTestCase {
 
     func testExportWithoutPasswords() throws {
         let file = try Rdm.parse(String(contentsOf: fixture("sample-plain.rdm"), encoding: .utf8))
-        let r = try Rdm.build(file, into: [], target: nil, encrypt: sec)
+        let r = try Rdm.build(file, into: [], target: nil, localVpns: [], encrypt: sec)
         let (xml, written) = Rdm.export(r.nodes, folders: nil, passwords: false, decrypt: plain)
         XCTAssertEqual(written, 0)
         XCTAssertFalse(xml.contains("SafePassword"))
@@ -158,7 +158,7 @@ final class ShareSafetyTests: XCTestCase {
             ])
         ])
         let file = try Share.decode(Share.encode([entry], password: "p-123456"), password: "p-123456")
-        let r = try Rdm.build(file, into: [db], target: nil, encrypt: sec)
+        let r = try Rdm.build(file, into: [db], target: nil, localVpns: [], encrypt: sec)
         XCTAssertEqual(r.updated, 1)
         XCTAssertEqual(r.nodes.count, 1)
         let n = try XCTUnwrap(r.nodes.first)
@@ -168,9 +168,9 @@ final class ShareSafetyTests: XCTestCase {
         XCTAssertEqual(n.password.map(plain), "saved")
         XCTAssertNil(n.raw["hostKeyCheck"])
         XCTAssertNil(n.raw["unknownField"])
-        // Ordinary settings still come along.
+        // Ordinary settings still come along; the VPN of a connection already here never does.
         XCTAssertEqual(n["termTheme"], "dark")
-        XCTAssertEqual(n["vpn"], "Office VPN")
+        XCTAssertNil(n["vpn"])
     }
 
     func testSettingsOfTheWrongKindAreDropped() {

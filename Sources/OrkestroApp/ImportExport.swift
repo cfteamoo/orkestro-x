@@ -80,8 +80,17 @@ final class ImportExport {
         model.importFlow = nil
         guard let all = flow.file else { return }
         let file = checked.map { all.selecting($0) } ?? all
+        // New folders and connections take the file's VPN only when this Mac has it (asked fresh;
+        // no answer from macOS means none is known, so none is set).
+        Task {
+            let vpns = await VpnController.shared.serviceNames() ?? []
+            self.finish(file, all: all, target: target, localVpns: vpns)
+        }
+    }
+
+    private func finish(_ file: ImportFile, all: ImportFile, target: String?, localVpns: [String]) {
         do {
-            let r = try Rdm.build(file, into: model.nodes, target: target) { try model.store.encrypt($0) }
+            let r = try Rdm.build(file, into: model.nodes, target: target, localVpns: localVpns) { try model.store.encrypt($0) }
             model.nodes = r.nodes
             if let t = target, let opened = Tree.expand(model.nodes, to: t) { model.nodes = opened }
             model.save()
@@ -89,8 +98,9 @@ final class ImportExport {
             if r.updated > 0 { lines.append(L.t("rdm.updated", r.updated)) }
             lines.append(L.t("rdm.passwordsImported", r.passwordsImported))
             if r.passwordsFailed > 0 { lines.append(L.t("rdm.passwordsFailed", r.passwordsFailed)) }
+            if !r.missingVpns.isEmpty { lines.append(L.t("rdm.missingVpnsDone", r.missingVpns.joined(separator: ", "))) }
             for s in all.skipped { lines.append(L.t("rdm.skipped", s.name, s.type)) }
-            let warn = r.passwordsFailed > 0 || !all.skipped.isEmpty
+            let warn = r.passwordsFailed > 0 || !all.skipped.isEmpty || !r.missingVpns.isEmpty
             notice(L.t("rdm.importDone"), lines, style: warn ? .warning : .informational)
         } catch {
             notice(L.t("rdm.importFailed"), [model.message(error)], style: .critical)
@@ -282,7 +292,10 @@ struct ImportSheet: View {
         }
         .padding(20)
         .frame(width: 480)
-        .onAppear { target = flow.target }
+        .onAppear {
+            target = flow.target
+            VpnController.shared.loadServices()
+        }
     }
 
     private var unlockStep: some View {
@@ -349,12 +362,24 @@ struct ImportSheet: View {
             }
             // Connections already in the tree that the file would change (same name and address
             // in the same folder): shown before anything is imported.
-            let updates = Rdm.updates(all ? file : file.selecting(checked), in: model.nodes, target: target)
+            let chosen = all ? file : file.selecting(checked)
+            let updates = Rdm.updates(chosen, in: model.nodes, target: target)
             if !updates.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L.t("rdm.willUpdate", updates.count)).font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(updateNames(updates)).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            // VPNs the file names for new folders and connections that this Mac doesn't have
+            // (shown once macOS has given its list; the sheet asks for it when it opens).
+            let vpnList = VpnController.shared
+            if vpnList.servicesLoaded {
+                let missing = Rdm.missingVpns(chosen, in: model.nodes, target: target,
+                                              localVpns: vpnList.services.map(\.name))
+                if !missing.isEmpty {
+                    Text(L.t("rdm.missingVpns", missing.joined(separator: ", "))).font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

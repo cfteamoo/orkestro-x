@@ -1,5 +1,19 @@
 # Orkestro X release notes
 
+## 0.93
+
+- **Import and VPN** (the same rule as the Windows app): importing a shared file or an .rdm never
+  changes the VPN of folders and connections already in the tree. New ones take the file's VPN
+  only when this Mac has a VPN of that name (case ignored, written as macOS names it); otherwise a
+  new folder follows the folder above and a new connection goes "as its folder". "No VPN" comes
+  over as it is. The import window lists the file's VPNs that this Mac doesn't have.
+- Settings → Tabs → Color and Background → Color: "Like classic macOS" is now "Classic macOS",
+  and a hint says the colors go from the lightest to the darkest.
+- Release for everyone: when GitHub drops its build for want of a free macOS machine, the build is
+  started again by itself (right after, and every 15 minutes).
+
+Not checked on a Mac: the VPN line in the import window, the hints.
+
 ## 0.92
 
 - **Update** no longer hangs after "Restart": in 0.90 – 0.91 the app began to quit and waited

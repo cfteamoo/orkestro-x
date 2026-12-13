@@ -169,6 +169,8 @@ struct ListSettings: View {
                         Text(L.t("settings.tabColorSets.\(m)")).tag(m)
                     }
                 }
+                // The sets are listed from the lightest to the darkest (the owner's wish, 0.93).
+                Hint(L.t("settings.colorOrderHint"))
                 Picker(L.t("settings.tabCompany"), selection: b.string("tabCompanyMode")) {
                     ForEach(["always", "same", "never"], id: \.self) { m in
                         Text(L.t("settings.tabCompanyModes.\(m)")).tag(m)
@@ -197,6 +199,7 @@ struct ListSettings: View {
                         Text(L.t("settings.tabColorSets.\(m)")).tag(m)
                     }
                 }
+                Hint(L.t("settings.colorOrderHint"))
             } header: {
                 Text(L.t("settings.sections.background"))
             }
