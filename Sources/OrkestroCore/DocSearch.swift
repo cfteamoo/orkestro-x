@@ -70,7 +70,7 @@ public enum DocSearch {
     }
 
     /// Text: no zero bytes at the start (UTF-8, Windows-1251 and the like), or UTF-16 — by its
-    /// mark, or by every other byte being zero (Latin text without the mark).
+    /// mark, or by zero bytes at every other place only (a text without the mark).
     static func isText(_ data: Data) -> Bool {
         let head = [UInt8](data.prefix(4096))
         guard head.contains(0) else { return true }
@@ -79,8 +79,9 @@ public enum DocSearch {
         for (i, b) in head.enumerated() where b == 0 { zeros[i % 2] += 1 }
         let half = head.count / 2
         guard half >= 2 else { return false }
-        // One side nearly all zeros, the other with next to none.
-        return (zeros[0] * 10 >= half * 6 && zeros[1] * 20 <= half) || (zeros[1] * 10 >= half * 6 && zeros[0] * 20 <= half)
+        // Zeros on one side only (the high bytes of Latin letters, digits and line ends; a text
+        // in Cyrillic has them at a quarter of the places or more), next to none on the other.
+        return (zeros[0] * 4 >= half && zeros[1] * 20 <= half) || (zeros[1] * 4 >= half && zeros[0] * 20 <= half)
     }
 
     // MARK: Needles
