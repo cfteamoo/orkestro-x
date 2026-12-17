@@ -1593,7 +1593,9 @@ final class DocSearchTests: XCTestCase {
         cp += try XCTUnwrap(DocSearch.windows1251(pw))
         try Data(cp).write(to: b.appendingPathComponent("cp1251.conf"))
         // Not text: zero bytes. Hidden. Too large.
-        try (Data([0, 1, 2, 0, 0, 3]) + Data(pw.utf8)).write(to: b.appendingPathComponent("binary.bin"))
+        try (Data([0, 1, 2, 0, 0, 3]) + Data(pw.utf8)).write(to: b.appendingPathComponent("binary.dat"))
+        // Not read at all: a type that is no text.
+        _ = try write("pass \(pw)", "scan.PDF", in: b)
         _ = try write("pass \(pw)", ".hidden.txt", in: b)
         var big = Data(count: 0)
         big.append(Data(repeating: 0x20, count: DocSearch.maxFileSize))
@@ -1603,7 +1605,23 @@ final class DocSearchTests: XCTestCase {
         let r = DocSearch.find(password: pw, address: "", folders: [a, b, a, b.appendingPathComponent("missing")])
         XCTAssertEqual(Set(names(r)), ["utf16.txt", "utf16le.md", "utf8", "cp1251.conf"])
         XCTAssertEqual(r?.files.count, 4)
+        let report = DocSearch.search(password: pw, address: "", folders: [a, b])
+        XCTAssertEqual(report.files, 4)
+        XCTAssertEqual(report.notDownloaded, 0)
+        XCTAssertGreaterThan(report.bytes, 0)
         XCTAssertNil(DocSearch.windows1251("密"))
+    }
+
+    func testManyFilesOnAllCores() throws {
+        let dir = tempDir()
+        for i in 0..<300 { _ = try write("server \(i)\nIP 10.0.\(i / 250).\(i % 250)\npass Pw#\(i)!x\n", "s\(i).txt", in: dir) }
+        XCTAssertEqual(names(DocSearch.find(password: "Pw#217!x", address: "", folders: [dir])), ["s217.txt"])
+        XCTAssertEqual(names(DocSearch.find(password: nil, address: "10.0.1.7", folders: [dir])), ["s257.txt"])
+        // A password that is the start of others: narrowed by the address.
+        XCTAssertEqual(names(DocSearch.find(password: "Pw#21", address: "10.0.0.21", folders: [dir])), ["s21.txt"])
+        let report = DocSearch.search(password: "Pw#0!x", address: "", folders: [dir])
+        XCTAssertEqual(report.files, 300)
+        XCTAssertEqual(report.found?.files.count, 1)
     }
 
     func testSettings() {

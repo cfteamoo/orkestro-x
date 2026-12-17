@@ -131,6 +131,7 @@ extension L {
         "docs.noFolders": "No documentation folders are set. Add them in Settings → General.",
         "docs.notFound": "Documentation not found",
         "docs.open": "Open",
+        "docs.searching": "Looking for the documentation…",
         "errors.auth": "Wrong username or password",
         "errors.disabled": "The account is disabled",
         "errors.dns": "Server name not found — check the address",

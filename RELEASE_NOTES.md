@@ -1,5 +1,19 @@
 # Orkestro X release notes
 
+## 1.1-beta3
+
+- **Open Documentation is quick now** (it took about 5 seconds on some 3000 files). The files
+  are read on all cores, each once and only in its own encoding; the address is looked for only
+  where it is needed (in the files that hold the password, or everywhere when none does); PDFs,
+  pictures, archives, office files, video and the like are not read at all; files larger than
+  512 KB are not read (it was 5 MB). The folders are still searched anew every time.
+- A file of a cloud folder that is not downloaded to this Mac is skipped, not downloaded.
+- A search longer than half a second shows "Looking for the documentation…".
+- The log gets a line per search: how many text files and megabytes were read and in how many
+  seconds (no password, no file names).
+
+Not checked on a Mac: the speed itself, the notice, skipping of files that are not downloaded.
+
 ## 1.1-beta2
 
 - **Open Documentation:** Settings → General → Documentation, off out of the box. Turned on, it
