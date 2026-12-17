@@ -126,7 +126,6 @@ extension L {
         "conn.vpnNone": "Без VPN",
         "conn.vpnService": "Служба VPN",
         "docs.choosePrompt": "Добавить",
-        "docs.chooseText": "Выберите файл, который открыть.",
         "docs.chooseTitle": "Найдено несколько файлов",
         "docs.noFolders": "Папки документации не заданы. Добавьте их в «Настройки → Общие».",
         "docs.notFound": "Документация не найдена",

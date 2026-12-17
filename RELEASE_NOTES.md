@@ -1,5 +1,19 @@
 # Orkestro X release notes
 
+## 1.1-beta4
+
+- **Open Documentation, several files fit:** a list with all of them in sight instead of a
+  pop-up button showing one. Each row has the file's name and, under it, its folder and the day
+  it was changed; the file changed last is first. A double click or Return opens the chosen file
+  and closes the window, Escape closes it. A long folder path loses its start, not its end.
+- "Looking for the documentation…" shows after a quarter of a second (it was half a second).
+- Files larger than 256 KB are not read (it was 512 KB).
+- The walk through the folders does less per file, and the log's line tells the walk's time
+  from the reading's, with the number of all files met (1.1-beta3: about 1 second for 5388 text
+  files in a cloud folder, where 1.1-beta2 took 5).
+
+Not checked on a Mac: the list window, its double click and keys.
+
 ## 1.1-beta3
 
 - **Open Documentation is quick now** (it took about 5 seconds on some 3000 files). The files

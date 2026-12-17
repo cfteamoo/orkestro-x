@@ -87,6 +87,8 @@ final class AppModel {
     @ObservationIgnored private var trustQueue: [TrustAsk] = []
     var importFlow: ImportFlow?
     var exportFlow: ExportFlow?
+    /// "Open Documentation" found several files: the sheet to choose one in.
+    var docsChoice: DocsChoice?
     var backupError: String?
 
     private var clipboardClear: Task<Void, Never>?

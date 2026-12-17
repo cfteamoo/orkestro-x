@@ -90,6 +90,7 @@ struct ReadyView: View {
         .sheet(item: $model.credentialAsk) { ask in CredentialSheet(ask: ask) }
         .sheet(item: $model.importFlow) { flow in ImportSheet(flow: flow) }
         .sheet(item: $model.exportFlow) { flow in ExportSheet(flow: flow) }
+        .sheet(item: $model.docsChoice) { choice in DocsSheet(choice: choice) }
     }
 
     private var homeHiddenActive: Bool {

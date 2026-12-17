@@ -1,12 +1,13 @@
 #if os(macOS)
 import AppKit
 import OrkestroCore
+import SwiftUI
 
 /// "Open Documentation" in a connection's menu (Settings → General → Documentation): the notes
 /// file of the server is looked for in the chosen folders (`DocSearch`: by the saved password,
-/// then by the address) and opened in the program macOS has for it. The folders are searched
-/// anew every time, off the main thread; the password stays in memory, is not logged and is in
-/// no message.
+/// then by the address) and opened in the program macOS has for it; several fit — the user
+/// chooses in `DocsSheet`. The folders are searched anew every time, off the main thread; the
+/// password stays in memory, is not logged and is in no message.
 @MainActor
 enum Docs {
     static func open(_ node: Node, model: AppModel) {
@@ -17,9 +18,9 @@ enum Docs {
         let password = node.password.flatMap { try? model.store.decrypt($0) }
         let address = node.host
         Task { @MainActor in
-            // A search that takes a moment says so.
+            // A search longer than a quarter of a second says so (the owner's figure).
             let slow = Task { @MainActor () -> UUID? in
-                try? await Task.sleep(for: .milliseconds(500))
+                try? await Task.sleep(for: .milliseconds(250))
                 return Task.isCancelled ? nil : model.toast(L.t("docs.searching"), sticky: true, bar: .busy)
             }
             let report = await Task.detached(priority: .userInitiated) {
@@ -36,19 +37,23 @@ enum Docs {
             }
             let megabytes = String(format: "%.1f", Double(report.bytes) / 1_048_576)
             let seconds = String(format: "%.2f", report.seconds)
-            Log.shared.info("docs: \(result); \(report.files) text file(s), \(megabytes) MB read in \(seconds) s, \(report.notDownloaded) not downloaded skipped")
+            let walk = String(format: "%.2f", report.walkSeconds)
+            Log.shared.info("docs: \(result); \(report.files) text file(s), \(megabytes) MB read in \(seconds) s (the walk through \(report.seen) file(s) \(walk) s), \(report.notDownloaded) not downloaded skipped")
             guard let found = report.found else { model.toast(L.t("docs.notFound")); return }
             if found.files.count == 1 {
                 show(found.files[0])
-            } else if let url = choose(found.files, folders: folders) {
-                show(url)
+            } else {
+                // Several fit: the user chooses in a sheet (DocsSheet).
+                model.docsChoice = DocsChoice(
+                    server: node.host.isEmpty ? node.name : "\(node.name) · \(node.host)",
+                    items: found.files.map { DocsChoice.Item(url: $0, place: place($0, folders: folders), date: DocSearch.modified($0)) })
             }
         }
     }
 
     /// In the program macOS opens such a file with; a text file macOS has no program for (no
     /// extension, .conf) opens in TextEdit.
-    private static func show(_ url: URL) {
+    static func show(_ url: URL) {
         if NSWorkspace.shared.open(url) { return }
         guard let textEdit = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") else {
             NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -57,31 +62,82 @@ enum Docs {
         NSWorkspace.shared.open([url], withApplicationAt: textEdit, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
     }
 
-    /// Several files fit: the user chooses. Each is named by its path inside its folder.
-    private static func choose(_ files: [URL], folders: [URL]) -> URL? {
-        let a = NSAlert()
-        a.messageText = L.t("docs.chooseTitle")
-        a.informativeText = L.t("docs.chooseText")
-        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 360, height: 26), pullsDown: false)
-        // Items of a menu, not titles: two files of one name in different folders both stay.
-        for f in files { popup.menu?.addItem(NSMenuItem(title: name(f, folders: folders), action: nil, keyEquivalent: "")) }
-        popup.selectItem(at: 0)
-        a.accessoryView = popup
-        a.addButton(withTitle: L.t("docs.open"))
-        a.addButton(withTitle: L.t("common.cancel"))
-        guard a.runModal() == .alertFirstButtonReturn else { return nil }
-        let i = popup.indexOfSelectedItem
-        return files.indices.contains(i) ? files[i] : nil
-    }
-
-    /// "Folder/sub/file.txt": the chosen folder's name and the path inside it.
-    private static func name(_ file: URL, folders: [URL]) -> String {
-        let path = file.standardizedFileURL.path
+    /// "Folder/sub": the chosen folder's name and the file's folder inside it.
+    private static func place(_ file: URL, folders: [URL]) -> String {
+        let dir = file.deletingLastPathComponent().standardizedFileURL.path
         for folder in folders {
             let root = folder.standardizedFileURL.path
-            if path.hasPrefix(root + "/") { return folder.lastPathComponent + String(path.dropFirst(root.count)) }
+            if dir == root || dir.hasPrefix(root + "/") { return folder.lastPathComponent + String(dir.dropFirst(root.count)) }
         }
-        return (path as NSString).abbreviatingWithTildeInPath
+        return (dir as NSString).abbreviatingWithTildeInPath
+    }
+}
+
+/// Several files fit a server: what the sheet shows.
+struct DocsChoice: Identifiable {
+    struct Item: Identifiable {
+        let url: URL
+        /// The folder the file lies in, from the chosen folder down.
+        let place: String
+        let date: Date
+        var id: URL { url }
+    }
+    let id = UUID()
+    /// "Name · address" of the connection.
+    let server: String
+    /// The file changed last first.
+    let items: [Item]
+}
+
+/// The files that fit, all in sight (it was a pop-up button showing one): the name, under it the
+/// folder and the day it was changed. A double click or Return opens the chosen one and closes
+/// the sheet; Escape closes it. A long folder path loses its start, not its end.
+struct DocsSheet: View {
+    @Environment(AppModel.self) private var model
+    let choice: DocsChoice
+    @State private var selected: URL?
+    @FocusState private var listFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L.t("docs.chooseTitle")).font(.headline)
+                Text(choice.server).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            List(choice.items, selection: $selected) { item in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                    Text(verbatim: "\(item.place) · \(item.date.formatted(date: .numeric, time: .omitted))")
+                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                }
+                .padding(.vertical, 2)
+            }
+            .contextMenu(forSelectionType: URL.self, menu: { _ in EmptyView() }, primaryAction: { urls in
+                if let url = urls.first { open(url) }
+            })
+            .listStyle(.bordered)
+            .focused($listFocused)
+            .frame(height: CGFloat(min(choice.items.count, 7)) * 44 + 10)
+            HStack {
+                Spacer()
+                Button(L.t("common.cancel")) { model.docsChoice = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button(L.t("docs.open")) { if let selected { open(selected) } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(selected == nil)
+            }
+        }
+        .padding(16)
+        .frame(width: 480)
+        .onAppear {
+            selected = choice.items.first?.url
+            listFocused = true
+        }
+    }
+
+    private func open(_ url: URL) {
+        model.docsChoice = nil
+        Docs.show(url)
     }
 }
 #endif

@@ -15,7 +15,7 @@ import Foundation
 public enum DocSearch {
     /// Larger files are not read: notes about a server are a few kilobytes, a large file is a
     /// log or a dump.
-    public static let maxFileSize = 512 * 1024
+    public static let maxFileSize = 256 * 1024
 
     /// Files of these types are not text and are not read (the rest are told by their content).
     static let skippedTypes: Set<String> = [
@@ -28,7 +28,7 @@ public enum DocSearch {
     public enum By: Equatable, Sendable { case password, address }
 
     public struct Found: Equatable, Sendable {
-        /// The files, sorted by path; several: the user chooses.
+        /// The files; several: the user chooses, the one changed last comes first.
         public var files: [URL]
         public var by: By
     }
@@ -42,6 +42,9 @@ public enum DocSearch {
         /// Files in a cloud folder that are not on this Mac: reading one would download it.
         public var notDownloaded = 0
         public var seconds = 0.0
+        /// Every file met in the folders, and the part of `seconds` the walk through them took.
+        public var seen = 0
+        public var walkSeconds = 0.0
     }
 
     /// The files about a server; nil: none found.
@@ -59,6 +62,8 @@ public enum DocSearch {
         guard !passwordNeedles.isEmpty || !addressNeedles.isEmpty else { return report }
         let list = candidates(in: folders)
         report.notDownloaded = list.notDownloaded
+        report.seen = list.seen
+        report.walkSeconds = Date().timeIntervalSince(start)
         let files = list.files
 
         // One pass on all cores: is the file text, and does it hold the password.
@@ -97,10 +102,10 @@ public enum DocSearch {
         } else if byPassword.count > 1 {
             // The address narrows the choice; in none of them: the user chooses among all.
             let both = withAddress(byPassword)
-            report.found = Found(files: both.isEmpty ? byPassword.map { files[$0] } : both, by: .password)
+            report.found = Found(files: newestFirst(both.isEmpty ? byPassword.map { files[$0] } : both), by: .password)
         } else {
             let byAddress = withAddress(files.indices.filter { isTextFile[$0] })
-            if !byAddress.isEmpty { report.found = Found(files: byAddress, by: .address) }
+            if !byAddress.isEmpty { report.found = Found(files: newestFirst(byAddress), by: .address) }
         }
         report.seconds = Date().timeIntervalSince(start)
         return report
@@ -108,28 +113,45 @@ public enum DocSearch {
 
     // MARK: Files
 
+    /// The file changed last first (the fresh notes are more often the ones wanted); files of
+    /// one time by path.
+    static func newestFirst(_ files: [URL]) -> [URL] {
+        guard files.count > 1 else { return files }
+        let dated = files.map { ($0, modified($0)) }
+        return dated.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.path < $1.0.path }.map(\.0)
+    }
+
+    public static func modified(_ url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+    }
+
     /// Every regular file of the folders and their subfolders that may be notes: up to
-    /// `maxFileSize`, not of a type that is no text, once each, sorted by path. Hidden files and
-    /// the insides of packages (.app, .rtfd) are left out; so are files of a cloud folder that
-    /// are not downloaded (counted).
-    static func candidates(in folders: [URL]) -> (files: [URL], notDownloaded: Int) {
+    /// `maxFileSize`, not of a type that is no text, sorted by path. Hidden files and the insides
+    /// of packages (.app, .rtfd) are left out; so are files of a cloud folder that are not
+    /// downloaded (counted). A folder given twice, or lying inside another of them, is walked
+    /// once — told by the folders' paths, so nothing is worked out per file.
+    static func candidates(in folders: [URL]) -> (files: [URL], notDownloaded: Int, seen: Int) {
         let fm = FileManager.default
-        var seen = Set<String>()
+        var roots: [String] = []
+        for path in folders.map({ $0.standardizedFileURL.path }).sorted() where !roots.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
+            roots.append(path)
+        }
         var out: [URL] = []
         var notDownloaded = 0
-        for folder in folders {
+        var seen = 0
+        for root in roots {
             guard let walk = fm.enumerator(
-                at: folder, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+                at: URL(fileURLWithPath: root, isDirectory: true), includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
                 options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
             for case let url as URL in walk {
+                guard let v = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), v.isRegularFile == true else { continue }
+                seen += 1
                 guard !skippedTypes.contains(url.pathExtension.lowercased()),
-                      let v = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-                      v.isRegularFile == true, let size = v.fileSize, size > 0, size <= maxFileSize,
-                      seen.insert(url.standardizedFileURL.path).inserted else { continue }
+                      let size = v.fileSize, size > 0, size <= maxFileSize else { continue }
                 if isNotDownloaded(url) { notDownloaded += 1 } else { out.append(url) }
             }
         }
-        return (out.sorted { $0.path < $1.path }, notDownloaded)
+        return (out.sorted { $0.path < $1.path }, notDownloaded, seen)
     }
 
     /// A file of a cloud folder (iCloud Drive and the like) whose content is not on this Mac:

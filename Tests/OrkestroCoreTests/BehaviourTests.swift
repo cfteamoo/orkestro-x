@@ -1554,8 +1554,7 @@ final class DocSearchTests: XCTestCase {
         XCTAssertEqual(names(r), ["alpha.txt"])
         XCTAssertEqual(r?.by, .password)
         // A subfolder is searched too; the address is not needed while one file holds the password.
-        XCTAssertEqual(names(DocSearch.find(password: "Ab#12@x", address: "", folders: [dir])),
-                       ["alpha.txt", "beta.txt"])
+        XCTAssertEqual(Set(names(DocSearch.find(password: "Ab#12@x", address: "", folders: [dir]))), ["alpha.txt", "beta.txt"])
     }
 
     func testSeveralFilesWithThePasswordAreNarrowedByTheAddress() throws {
@@ -1566,8 +1565,17 @@ final class DocSearchTests: XCTestCase {
         // 10.0.0.1 is not a part of 10.0.0.15.
         XCTAssertEqual(names(DocSearch.find(password: "Same#Pass1", address: "10.0.0.1", folders: [dir])), ["one.txt"])
         // The address is in none of them: the choice is among all.
-        XCTAssertEqual(names(DocSearch.find(password: "Same#Pass1", address: "10.0.0.9", folders: [dir])),
+        XCTAssertEqual(Set(names(DocSearch.find(password: "Same#Pass1", address: "10.0.0.9", folders: [dir]))),
                        ["fifteen.txt", "one.txt", "third.txt"])
+        // Several: the file changed last comes first; a folder inside another is walked once.
+        let fm = FileManager.default
+        for (name, age) in [("one.txt", 300.0), ("fifteen.txt", 100.0), ("third.txt", 200.0)] {
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -age)], ofItemAtPath: dir.appendingPathComponent(name).path)
+        }
+        let sub = dir.appendingPathComponent("sub")
+        try fm.createDirectory(at: sub, withIntermediateDirectories: true)
+        XCTAssertEqual(names(DocSearch.find(password: "Same#Pass1", address: "", folders: [sub, dir, dir])),
+                       ["fifteen.txt", "third.txt", "one.txt"])
     }
 
     func testAddressWhenThereIsNoPasswordOrItIsNotFound() throws {
@@ -1607,6 +1615,8 @@ final class DocSearchTests: XCTestCase {
         XCTAssertEqual(r?.files.count, 4)
         let report = DocSearch.search(password: pw, address: "", folders: [a, b])
         XCTAssertEqual(report.files, 4)
+        // Every file met, but the hidden one: four texts, the binary, the PDF, the large one.
+        XCTAssertEqual(report.seen, 7)
         XCTAssertEqual(report.notDownloaded, 0)
         XCTAssertGreaterThan(report.bytes, 0)
         XCTAssertNil(DocSearch.windows1251("密"))
