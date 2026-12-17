@@ -1,5 +1,26 @@
 # Orkestro X release notes
 
+## 1.1-beta2
+
+- **Open Documentation:** Settings → General → Documentation, off out of the box. Turned on, it
+  takes one or more folders, and a connection's right-click menu gets "Open Documentation" as
+  its first item, above "Edit…". It finds the notes file of that server in the folders and their
+  subfolders and opens it in the program macOS has for it (a text file without one opens in
+  TextEdit).
+  - The file is looked for by the server's saved password. Several files hold it: those of them
+    that also hold the server's address. Still several: a list to choose from.
+  - No saved password, or no file holds it: by the address alone. The address is found as a
+    whole and in any case of letters: 10.0.0.1 is not found in 10.0.0.15.
+  - Any character may be in the password (`#`, `@`, `$`, quotes, spaces): it is compared exactly.
+    Text files of any name up to 5 MB are read, in UTF-8, UTF-16 and Windows-1251.
+  - The folders are searched anew every time, nothing is kept between searches; the password is
+    not written to the log or shown anywhere.
+- The check build on GitHub's macOS 26 machine is started by hand before a release for everyone,
+  no longer by every push (betas build on the owner's Mac alone).
+
+Not checked on a Mac: the Documentation section, the menu item, the list of several files,
+whether macOS asks for access to the folders.
+
 ## 1.1-beta1
 
 - **Backup from another place:** Settings → Backups, the first row of the list: "Restore from

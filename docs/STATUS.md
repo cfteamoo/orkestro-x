@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.96**, release **1.0** (14 Dec), beta **1.1-beta1** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.96**, release **1.0** (14 Dec), betas **1.1-beta1, 1.1-beta2** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **1.1-beta2 (not checked on a Mac):** "Open Documentation": `DocSearch` (core, tested: by the password, several narrowed by the address, else by the address; bytes in UTF-8 / UTF-16 / Windows-1251, files up to 5 MB, nothing cached), settings `docsEnabled` (off) and `docsFolders`, `Docs.swift` (search off the main thread, NSAlert with a pop-up for several files, TextEdit when macOS has no program), first item of `TreeContextMenu`, Settings → General → Documentation.
 - **1.1-beta1 (not checked on a Mac):** `VaultStore.restoreFile(_:password:)` (another place: the password files beside the chosen file are tried, only read, the derived key not cached) shares `restoreIntoOpen` with `restoreBackup`; Settings → Backups first row "Restore from File…"; tree empty-space menu "Lock dragging" (`treeDragLock`); workflow `check-macos26.yml` (built as the release is; the retry covers it; since 17.12 started by hand only, before a release for everyone).
 - **0.96 (not checked on a Mac):** `MacField` hosts `NativeTextField` (NSTextField / NSSecureTextField, `FocusTextField` reports focus and takes the keyboard once); Return / Esc go to the window through `EnvironmentValues.editorKeys`; connection window 560 pt.
 - **0.95 (not checked on a Mac):** `MacField` text explicitly leading (the grouped Form right-aligns fields); folder window 450 pt, connection window 630 pt, no own gap above the Form.

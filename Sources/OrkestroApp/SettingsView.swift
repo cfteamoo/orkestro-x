@@ -127,8 +127,44 @@ struct GeneralSettings: View {
             } header: {
                 SectionTitle(L.t("settings.sections.updates"), hint: L.t("settings.updatesHint"))
             }
+            // "Open Documentation" in a connection's menu: off out of the box; the folders show
+            // only while it is on. Saved at once, as every setting.
+            Section(L.t("settings.sections.docs")) {
+                Hinted(L.t("settings.docsHint")) {
+                    Toggle(L.t("settings.docsEnabled"), isOn: b.bool("docsEnabled"))
+                }
+                if model.settings.docsEnabled {
+                    ForEach(model.settings.docsFolders, id: \.self) { path in
+                        HStack {
+                            Text((path as NSString).abbreviatingWithTildeInPath)
+                                .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                            Spacer()
+                            Button(L.t("settings.docsRemove")) { removeDocsFolder(path) }
+                        }
+                    }
+                    HStack {
+                        Hint(L.t("settings.docsSubfolders"))
+                        Button(L.t("settings.docsAdd")) { addDocsFolders() }
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
+    }
+
+    private func removeDocsFolder(_ path: String) {
+        model.updateSettings { s in s.docsFolders = s.docsFolders.filter { $0 != path } }
+    }
+
+    private func addDocsFolders() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.allowsMultipleSelection = true
+        p.prompt = L.t("docs.choosePrompt")
+        guard p.runModal() == .OK else { return }
+        let added = p.urls.map { $0.standardizedFileURL.path }
+        model.updateSettings { s in s.docsFolders = s.docsFolders + added }
     }
 }
 

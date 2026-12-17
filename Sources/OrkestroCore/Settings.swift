@@ -93,6 +93,10 @@ public struct Settings: Equatable, Sendable {
         "rememberMaster": true,
         // Settings → Order: rows of the tree can't be dragged (against a slip of the mouse).
         "treeDragLock": false,
+        // Settings → General → Documentation: "Open Documentation" in a connection's menu, and
+        // the folders (full paths) its notes file is looked for in.
+        "docsEnabled": false,
+        "docsFolders": [],
         // Orkestro only — Settings → Notifications. Defaults as things worked before, except
         // RDP copy cards for any size (the owner's choice).
         "notifyRdpCards": "any",
@@ -153,6 +157,16 @@ public struct Settings: Equatable, Sendable {
     public var sortManual: Bool { string("sort") == "manual" }
     /// Servers and folders can't be dragged in the tree.
     public var treeDragLock: Bool { bool("treeDragLock") }
+    /// "Open Documentation" is in the connections' menu.
+    public var docsEnabled: Bool { bool("docsEnabled") }
+    /// The folders the notes files are looked for in: full paths, each once, none empty.
+    public var docsFolders: [String] {
+        get { (self["docsFolders"]?.arrayValue ?? []).compactMap { $0.stringValue }.filter { !$0.isEmpty } }
+        set {
+            var seen = Set<String>()
+            raw["docsFolders"] = .array(newValue.filter { !$0.isEmpty && seen.insert($0).inserted }.map { .string($0) })
+        }
+    }
     public var masterPassword: Bool {
         get { bool("masterPassword") }
         set { set("masterPassword", newValue) }

@@ -1533,3 +1533,84 @@ final class TabFitTests: XCTestCase {
         near(TabFit.widths(ideal: [30, 200], least: [40, 40], room: 100), [30, 70])
     }
 }
+
+// "Open Documentation": the notes file of a server is found by its password, then its address.
+// Every name, address and password here is made up.
+final class DocSearchTests: XCTestCase {
+    private func write(_ text: String, _ name: String, in dir: URL, as encoding: String.Encoding = .utf8) throws -> URL {
+        let url = dir.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try text.data(using: encoding)!.write(to: url)
+        return url
+    }
+    private func names(_ f: DocSearch.Found?) -> [String] { (f?.files ?? []).map(\.lastPathComponent) }
+
+    func testFoundByPasswordWithSpecialCharacters() throws {
+        let dir = tempDir()
+        let pw = "Ab#12@x$%\\\"* q"
+        _ = try write("Server alpha\nIP 10.0.0.5\nlogin admin\npass \(pw)\n", "alpha.txt", in: dir)
+        _ = try write("Server beta\nIP 10.0.0.6\npass Ab#12@x\n", "sub/beta.txt", in: dir)
+        let r = DocSearch.find(password: pw, address: "10.0.0.5", folders: [dir])
+        XCTAssertEqual(names(r), ["alpha.txt"])
+        XCTAssertEqual(r?.by, .password)
+        // A subfolder is searched too; the address is not needed while one file holds the password.
+        XCTAssertEqual(names(DocSearch.find(password: "Ab#12@x", address: "", folders: [dir])),
+                       ["alpha.txt", "beta.txt"])
+    }
+
+    func testSeveralFilesWithThePasswordAreNarrowedByTheAddress() throws {
+        let dir = tempDir()
+        _ = try write("10.0.0.1 pass Same#Pass1", "one.txt", in: dir)
+        _ = try write("10.0.0.15 pass Same#Pass1", "fifteen.txt", in: dir)
+        _ = try write("no address, pass Same#Pass1", "third.txt", in: dir)
+        // 10.0.0.1 is not a part of 10.0.0.15.
+        XCTAssertEqual(names(DocSearch.find(password: "Same#Pass1", address: "10.0.0.1", folders: [dir])), ["one.txt"])
+        // The address is in none of them: the choice is among all.
+        XCTAssertEqual(names(DocSearch.find(password: "Same#Pass1", address: "10.0.0.9", folders: [dir])),
+                       ["fifteen.txt", "one.txt", "third.txt"])
+    }
+
+    func testAddressWhenThereIsNoPasswordOrItIsNotFound() throws {
+        let dir = tempDir()
+        _ = try write("host: SRV1.Example.test\n", "srv1.txt", in: dir, as: .utf16)
+        _ = try write("host: srv10.example.test, 192.0.2.7;\n", "srv10.txt", in: dir)
+        let r = DocSearch.find(password: nil, address: "srv1.example.test", folders: [dir])
+        XCTAssertEqual(names(r), ["srv1.txt"])
+        XCTAssertEqual(r?.by, .address)
+        XCTAssertEqual(names(DocSearch.find(password: "NotInAnyFile#1", address: "192.0.2.7", folders: [dir])), ["srv10.txt"])
+        XCTAssertNil(DocSearch.find(password: "NotInAnyFile#1", address: "192.0.2.70", folders: [dir]))
+        XCTAssertNil(DocSearch.find(password: "", address: "", folders: [dir]))
+        XCTAssertNil(DocSearch.find(password: "x", address: "y", folders: []))
+    }
+
+    func testEncodingsSeveralFoldersAndFilesLeftOut() throws {
+        let a = tempDir(), b = tempDir()
+        let pw = "Пароль#7ё"
+        _ = try write("сервер\r\nпароль \(pw)\r\n", "utf16.txt", in: a, as: .utf16)
+        _ = try write("pass \(pw)", "utf16le.md", in: a, as: .utf16LittleEndian)
+        _ = try write("pass \(pw)", "utf8", in: b)
+        var cp = Array("pass ".utf8)
+        cp += try XCTUnwrap(DocSearch.windows1251(pw))
+        try Data(cp).write(to: b.appendingPathComponent("cp1251.conf"))
+        // Not text: zero bytes. Hidden. Too large.
+        try (Data([0, 1, 2, 0, 0, 3]) + Data(pw.utf8)).write(to: b.appendingPathComponent("binary.bin"))
+        _ = try write("pass \(pw)", ".hidden.txt", in: b)
+        var big = Data(count: 0)
+        big.append(Data(repeating: 0x20, count: DocSearch.maxFileSize))
+        big.append(Data(pw.utf8))
+        try big.write(to: b.appendingPathComponent("big.txt"))
+        // The same folder twice, and a folder that is not there.
+        let r = DocSearch.find(password: pw, address: "", folders: [a, b, a, b.appendingPathComponent("missing")])
+        XCTAssertEqual(Set(names(r)), ["utf16.txt", "utf16le.md", "utf8", "cp1251.conf"])
+        XCTAssertEqual(r?.files.count, 4)
+        XCTAssertNil(DocSearch.windows1251("密"))
+    }
+
+    func testSettings() {
+        var s = Settings.merged([:])
+        XCTAssertFalse(s.docsEnabled)
+        XCTAssertEqual(s.docsFolders, [])
+        s.docsFolders = ["/tmp/a", "/tmp/b", "/tmp/a", ""]
+        XCTAssertEqual(s.docsFolders, ["/tmp/a", "/tmp/b"])
+    }
+}

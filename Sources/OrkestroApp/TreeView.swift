@@ -345,6 +345,11 @@ struct TreeContextMenu: View {
     let node: Node
 
     var body: some View {
+        // Only while it is turned on in Settings (General → Documentation); first, in one group
+        // with "Edit…" (the owner's order).
+        if !node.isFolder, model.settings.docsEnabled {
+            Button(L.t("tree.openDocs")) { Docs.open(node, model: model) }
+        }
         Button(L.t("tree.properties")) { model.edit(node.id) }
             .keyboardShortcut("o", modifiers: .command)
         Divider()
