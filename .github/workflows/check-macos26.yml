@@ -1,19 +1,18 @@
-# A check build of every push to main on GitHub's macOS 26 machine, the same build as a release
-# for everyone (public-release.yml): the same machine, the same Xcode and Swift. Betas are built
-# on the owner's Mac with a newer Xcode, which accepts code that the release's Swift may not
-# (1.0's first release build failed so). Nothing is published; the beta does not wait for this.
-# Before every release for everyone the newest check of main must be green.
+# A check build on GitHub's macOS 26 machine, the same build as a release for everyone
+# (public-release.yml): the same machine, the same Xcode and Swift. Betas are built on the owner's
+# Mac with a newer Xcode, which accepts code that the release's Swift may not (1.0's first release
+# build failed so). Started by hand only, before a release for everyone (the owner, 17.12: betas
+# go through his Mac alone); the release is started only once this run of main's commit is green.
+# Nothing is published.
 name: Check on macOS 26
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Only the newest push matters: an older check still waiting for a machine gives way.
+# Only the newest run matters: an older check still waiting for a machine gives way.
 concurrency:
   group: check-macos26
   cancel-in-progress: true
