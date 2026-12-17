@@ -1622,6 +1622,38 @@ final class DocSearchTests: XCTestCase {
         XCTAssertNil(DocSearch.windows1251("密"))
     }
 
+    func testAddressInThePathAndTheSamePasswordOfSeveralServers() throws {
+        let dir = tempDir()
+        // One password written down for several servers; the server's own notes lie in a folder
+        // named by its address and do not hold the password.
+        _ = try write("pass Shared#Pw9", "Acme 10.0.0.20/Config.txt", in: dir)
+        _ = try write("domain admin, pass Shared#Pw9", "Admins/domain.txt", in: dir)
+        _ = try write("roles: terminal", "Acme 10.0.0.30/Config.txt", in: dir)
+        _ = try write("roles: gateway", "Acme 10.0.0.3/Config.txt", in: dir)
+        _ = try write("see also 10.0.0.30", "Notes/other.txt", in: dir)
+        let r = try XCTUnwrap(DocSearch.find(password: "Shared#Pw9", address: "10.0.0.30", folders: [dir]))
+        XCTAssertEqual(r.by, .password)
+        // With the address first (in the path, in the text; not 10.0.0.3), then the password alone.
+        XCTAssertEqual(Set(r.matches.prefix(2).map { $0.url.deletingLastPathComponent().lastPathComponent }), ["Acme 10.0.0.30", "Notes"])
+        XCTAssertTrue(r.matches.prefix(2).allSatisfy { $0.address && !$0.password })
+        XCTAssertEqual(Set(r.matches.dropFirst(2).map { $0.url.deletingLastPathComponent().lastPathComponent }), ["Acme 10.0.0.20", "Admins"])
+        XCTAssertTrue(r.matches.dropFirst(2).allSatisfy { $0.password && !$0.address })
+        XCTAssertEqual(r.matches.count, 4)
+        // The address of one of the files with the password: that file alone.
+        let one = try XCTUnwrap(DocSearch.find(password: "Shared#Pw9", address: "10.0.0.20", folders: [dir]))
+        XCTAssertEqual(one.matches, [DocSearch.Match(url: one.files[0], password: true, address: true)])
+        XCTAssertEqual(one.files[0].deletingLastPathComponent().lastPathComponent, "Acme 10.0.0.20")
+        // No password: by the path alone.
+        XCTAssertEqual(DocSearch.find(password: nil, address: "10.0.0.3", folders: [dir])?.files.map { $0.deletingLastPathComponent().lastPathComponent },
+                       ["Acme 10.0.0.3"])
+        // Packages are not entered, types are told in any case of letters.
+        _ = try write("pass Shared#Pw9 10.0.0.77", "Tool.app/Contents/readme.txt", in: dir)
+        XCTAssertNil(DocSearch.find(password: nil, address: "10.0.0.77", folders: [dir]))
+        XCTAssertEqual(DocSearch.fileType("Notes.TXT"), "txt")
+        XCTAssertEqual(DocSearch.fileType(".profile"), "")
+        XCTAssertEqual(DocSearch.fileType("Makefile"), "")
+    }
+
     func testManyFilesOnAllCores() throws {
         let dir = tempDir()
         for i in 0..<300 { _ = try write("server \(i)\nIP 10.0.\(i / 250).\(i % 250)\npass Pw#\(i)!x\n", "s\(i).txt", in: dir) }

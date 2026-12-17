@@ -25,12 +25,29 @@ public enum DocSearch {
         "mp3", "mp4", "m4a", "mov", "avi", "mkv", "wav", "sqlite", "db"
     ]
 
+    /// Folders of these types are one document or program to the user (packages): not entered.
+    static let packageTypes: Set<String> = [
+        "app", "rtfd", "bundle", "framework", "plugin", "kext", "photoslibrary", "xcodeproj", "xcworkspace",
+        "pkg", "mpkg", "sparsebundle", "dsym", "pages", "numbers", "key", "download"
+    ]
+
     public enum By: Equatable, Sendable { case password, address }
 
+    /// A file that fits, and what of the server it holds. The address counts in the file's text
+    /// and in its path too (the names of the file and of its folders, from the chosen folder
+    /// down): the owner's folders are named by their servers' addresses.
+    public struct Match: Equatable, Sendable {
+        public var url: URL
+        public var password: Bool
+        public var address: Bool
+    }
+
     public struct Found: Equatable, Sendable {
-        /// The files; several: the user chooses, the one changed last comes first.
-        public var files: [URL]
+        /// Several: the user chooses. Files with the address come before files with the password
+        /// alone; among equals the one changed last is first.
+        public var matches: [Match]
         public var by: By
+        public var files: [URL] { matches.map(\.url) }
     }
 
     /// A search with its numbers, for the log.
@@ -66,46 +83,44 @@ public enum DocSearch {
         report.walkSeconds = Date().timeIntervalSince(start)
         let files = list.files
 
-        // One pass on all cores: is the file text, and does it hold the password.
+        // One pass on all cores, each file read once: is it text, does it hold the password,
+        // does it (or its path) hold the address.
         var isTextFile = [Bool](repeating: false, count: files.count)
         var hasPassword = [Bool](repeating: false, count: files.count)
+        var hasAddress = [Bool](repeating: false, count: files.count)
         var sizes = [Int](repeating: 0, count: files.count)
         let lock = NSLock()
         DispatchQueue.concurrentPerform(iterations: files.count) { i in
-            guard let data = try? Data(contentsOf: files[i]), let kind = encoding(of: data) else { return }
-            let hit = holds(data, passwordNeedles, kind, address: false)
+            let url = URL(fileURLWithPath: files[i].path)
+            guard let data = try? Data(contentsOf: url), let kind = encoding(of: data) else { return }
+            let withPassword = holds(data, passwordNeedles, kind, address: false)
+            let withAddress = holds(data, addressNeedles, kind, address: true)
+                || holds(Data(files[i].inside.utf8), addressNeedles, .bytes, address: true)
             lock.lock()
             isTextFile[i] = true
-            hasPassword[i] = hit
+            hasPassword[i] = withPassword
+            hasAddress[i] = withAddress
             sizes[i] = data.count
             lock.unlock()
         }
         report.files = isTextFile.filter { $0 }.count
         report.bytes = sizes.reduce(0, +)
 
-        func withAddress(_ indices: [Int]) -> [URL] {
-            guard !addressNeedles.isEmpty, !indices.isEmpty else { return [] }
-            var hit = [Bool](repeating: false, count: indices.count)
-            DispatchQueue.concurrentPerform(iterations: indices.count) { k in
-                guard let data = try? Data(contentsOf: files[indices[k]]), let kind = encoding(of: data),
-                      holds(data, addressNeedles, kind, address: true) else { return }
-                lock.lock()
-                hit[k] = true
-                lock.unlock()
-            }
-            return indices.indices.filter { hit[$0] }.map { files[indices[$0]] }
+        func listed(_ indices: [Int]) -> [Match] {
+            newestFirst(indices.map { Match(url: URL(fileURLWithPath: files[$0].path), password: hasPassword[$0], address: hasAddress[$0]) })
         }
-
         let byPassword = files.indices.filter { hasPassword[$0] }
+        let byAddress = files.indices.filter { isTextFile[$0] && hasAddress[$0] && !hasPassword[$0] }
         if byPassword.count == 1 {
-            report.found = Found(files: [files[byPassword[0]]], by: .password)
+            report.found = Found(matches: listed(byPassword), by: .password)
         } else if byPassword.count > 1 {
-            // The address narrows the choice; in none of them: the user chooses among all.
-            let both = withAddress(byPassword)
-            report.found = Found(files: newestFirst(both.isEmpty ? byPassword.map { files[$0] } : both), by: .password)
-        } else {
-            let byAddress = withAddress(files.indices.filter { isTextFile[$0] })
-            if !byAddress.isEmpty { report.found = Found(files: newestFirst(byAddress), by: .address) }
+            // The address narrows the choice. In none of them (the same password written down
+            // for several servers): the files with the address among all the others come first,
+            // then these, each marked with what it holds.
+            let both = byPassword.filter { hasAddress[$0] }
+            report.found = Found(matches: both.isEmpty ? listed(byAddress) + listed(byPassword) : listed(both), by: .password)
+        } else if !byAddress.isEmpty {
+            report.found = Found(matches: listed(byAddress), by: .address)
         }
         report.seconds = Date().timeIntervalSince(start)
         return report
@@ -115,55 +130,115 @@ public enum DocSearch {
 
     /// The file changed last first (the fresh notes are more often the ones wanted); files of
     /// one time by path.
-    static func newestFirst(_ files: [URL]) -> [URL] {
-        guard files.count > 1 else { return files }
-        let dated = files.map { ($0, modified($0)) }
-        return dated.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.path < $1.0.path }.map(\.0)
+    static func newestFirst(_ found: [Match]) -> [Match] {
+        guard found.count > 1 else { return found }
+        let dated = found.map { ($0, modified($0.url)) }
+        return dated.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.url.path < $1.0.url.path }.map(\.0)
     }
 
     public static func modified(_ url: URL) -> Date {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
     }
 
+    /// A file that may be notes: its full path, and its path from the chosen folder down, that
+    /// folder's name first ("Servers/Acme 10.0.0.5/Config.txt").
+    struct Candidate: Equatable {
+        var path: String
+        var inside: String
+    }
+
     /// Every regular file of the folders and their subfolders that may be notes: up to
-    /// `maxFileSize`, not of a type that is no text, sorted by path. Hidden files and the insides
-    /// of packages (.app, .rtfd) are left out; so are files of a cloud folder that are not
-    /// downloaded (counted). A folder given twice, or lying inside another of them, is walked
-    /// once — told by the folders' paths, so nothing is worked out per file.
-    static func candidates(in folders: [URL]) -> (files: [URL], notDownloaded: Int, seen: Int) {
-        let fm = FileManager.default
+    /// `maxFileSize`, not of a type that is no text, sorted by path. Hidden files (a name with a
+    /// dot first, or hidden in Finder) and the insides of packages are left out; so are files of
+    /// a cloud folder that are not downloaded (counted). A folder given twice, or lying inside
+    /// another of them, is walked once.
+    ///
+    /// The folders are read as `ls` reads them (readdir), the folders of one depth on all cores,
+    /// and a file is asked for its size only when its type may be text: FileManager's walk,
+    /// which makes an object and asks the properties of every file on one core, took 0.77 s of
+    /// a 0.85 s search for the owner's 11 108 files (1.1-beta4).
+    static func candidates(in folders: [URL]) -> (files: [Candidate], notDownloaded: Int, seen: Int) {
         var roots: [String] = []
         for path in folders.map({ $0.standardizedFileURL.path }).sorted() where !roots.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
             roots.append(path)
         }
-        var out: [URL] = []
+        var out: [Candidate] = []
         var notDownloaded = 0
         var seen = 0
-        for root in roots {
-            guard let walk = fm.enumerator(
-                at: URL(fileURLWithPath: root, isDirectory: true), includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
-                options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
-            for case let url as URL in walk {
-                guard let v = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), v.isRegularFile == true else { continue }
-                seen += 1
-                guard !skippedTypes.contains(url.pathExtension.lowercased()),
-                      let size = v.fileSize, size > 0, size <= maxFileSize else { continue }
-                if isNotDownloaded(url) { notDownloaded += 1 } else { out.append(url) }
+        let lock = NSLock()
+        var level = roots.map { Candidate(path: $0, inside: ($0 as NSString).lastPathComponent) }
+        while !level.isEmpty {
+            let dirs = level
+            var next: [Candidate] = []
+            DispatchQueue.concurrentPerform(iterations: dirs.count) { i in
+                let found = list(dirs[i])
+                lock.lock()
+                out += found.files
+                next += found.folders
+                notDownloaded += found.notDownloaded
+                seen += found.seen
+                lock.unlock()
             }
+            level = next
         }
         return (out.sorted { $0.path < $1.path }, notDownloaded, seen)
     }
 
-    /// A file of a cloud folder (iCloud Drive and the like) whose content is not on this Mac:
-    /// macOS marks it "dataless" and downloads it when it is read.
-    static func isNotDownloaded(_ url: URL) -> Bool {
-        #if canImport(Darwin)
-        var st = stat()
-        guard lstat(url.path, &st) == 0 else { return false }
-        return st.st_flags & 0x4000_0000 != 0  // SF_DATALESS
-        #else
-        return false
-        #endif
+    /// One folder: its files that may be notes and its subfolders to walk.
+    private static func list(_ dir: Candidate) -> (files: [Candidate], folders: [Candidate], notDownloaded: Int, seen: Int) {
+        var files: [Candidate] = []
+        var folders: [Candidate] = []
+        var notDownloaded = 0
+        var seen = 0
+        guard let handle = opendir(dir.path) else { return (files, folders, 0, 0) }
+        defer { closedir(handle) }
+        while let entry = readdir(handle) {
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                String(cString: UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self))
+            }
+            // Hidden, and "." and "..".
+            guard !name.isEmpty, !name.hasPrefix(".") else { continue }
+            let path = dir.path + "/" + name
+            // The entry's kind as readdir tells it (4: a folder, 8: a regular file, 0: not
+            // told — then the file itself is asked). A link is neither: not followed.
+            var kind = Int(entry.pointee.d_type)
+            var st = stat()
+            var asked = false
+            if kind == 0 {
+                guard lstat(path, &st) == 0 else { continue }
+                asked = true
+                let format = Int(st.st_mode) & 0o170000
+                kind = format == 0o040000 ? 4 : (format == 0o100000 ? 8 : 0)
+            }
+            let type = fileType(name)
+            if kind == 4 {
+                if !packageTypes.contains(type) { folders.append(Candidate(path: path, inside: dir.inside + "/" + name)) }
+                continue
+            }
+            guard kind == 8 else { continue }
+            seen += 1
+            guard !skippedTypes.contains(type) else { continue }
+            if !asked { guard lstat(path, &st) == 0 else { continue } }
+            #if canImport(Darwin)
+            // Hidden in Finder.
+            if st.st_flags & 0x8000 != 0 { continue }
+            #endif
+            let size = Int(st.st_size)
+            guard size > 0, size <= maxFileSize else { continue }
+            #if canImport(Darwin)
+            // A file of a cloud folder (iCloud Drive and the like) whose content is not on this
+            // Mac: macOS marks it "dataless" (SF_DATALESS) and downloads it when it is read.
+            if st.st_flags & 0x4000_0000 != 0 { notDownloaded += 1; continue }
+            #endif
+            files.append(Candidate(path: path, inside: dir.inside + "/" + name))
+        }
+        return (files, folders, notDownloaded, seen)
+    }
+
+    /// "txt" of "Notes.TXT"; nothing for a name without a dot inside it.
+    static func fileType(_ name: String) -> String {
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return "" }
+        return name[name.index(after: dot)...].lowercased()
     }
 
     enum Encoding: Equatable { case bytes, utf16LittleEndian, utf16BigEndian }

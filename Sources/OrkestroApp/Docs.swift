@@ -46,7 +46,11 @@ enum Docs {
                 // Several fit: the user chooses in a sheet (DocsSheet).
                 model.docsChoice = DocsChoice(
                     server: node.host.isEmpty ? node.name : "\(node.name) · \(node.host)",
-                    items: found.files.map { DocsChoice.Item(url: $0, place: place($0, folders: folders), date: DocSearch.modified($0)) })
+                    items: found.matches.map { m in
+                        DocsChoice.Item(
+                            url: m.url, place: place(m.url, folders: folders), date: DocSearch.modified(m.url),
+                            why: L.t(m.password ? (m.address ? "docs.why.both" : "docs.why.password") : "docs.why.address"))
+                    })
             }
         }
     }
@@ -80,6 +84,8 @@ struct DocsChoice: Identifiable {
         /// The folder the file lies in, from the chosen folder down.
         let place: String
         let date: Date
+        /// What of the server the file holds: "password and address", "address", "password only".
+        let why: String
         var id: URL { url }
     }
     let id = UUID()
@@ -89,8 +95,8 @@ struct DocsChoice: Identifiable {
     let items: [Item]
 }
 
-/// The files that fit, all in sight (it was a pop-up button showing one): the name, under it the
-/// folder and the day it was changed. A double click or Return opens the chosen one and closes
+/// The files that fit, all in sight (it was a pop-up button showing one): the name and, at the
+/// row's end, what of the server the file holds; under them the folder and the day it was changed. A double click or Return opens the chosen one and closes
 /// the sheet; Escape closes it. A long folder path loses its start, not its end.
 struct DocsSheet: View {
     @Environment(AppModel.self) private var model
@@ -106,7 +112,11 @@ struct DocsSheet: View {
             }
             List(choice.items, selection: $selected) { item in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(item.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 12)
+                        Text(item.why).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    }
                     Text(verbatim: "\(item.place) · \(item.date.formatted(date: .numeric, time: .omitted))")
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 }

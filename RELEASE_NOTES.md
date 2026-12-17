@@ -1,5 +1,23 @@
 # Orkestro X release notes
 
+## 1.1-beta5
+
+- **Open Documentation, the address:**
+  - The server's address counts in a file's path too — the names of the file and of its folders —
+    not only in its text (folders named by their servers' addresses).
+  - The password is in several files and none of them has the address (one password written
+    down for several servers): the files with the address among all the others are found too
+    and come first in the list, the files with the password alone after them. Before, only the
+    files with the password were shown.
+  - Each row of the list says what of the server the file holds: "password and address",
+    "address" or "password only".
+- **Quicker:** the folders are read directly, the folders of one depth on all cores, and a file
+  is asked for its size only when its type may be text. The walk through the folders was nearly
+  all of a search (0.77 s of 0.85 s for 11 108 files). Folders that are packages are told by
+  their type (.app, .rtfd, .bundle and the like) and are not entered.
+
+Not checked on a Mac: the speed of the new walk, the marks in the list.
+
 ## 1.1-beta4
 
 - **Open Documentation, several files fit:** a list with all of them in sight instead of a
