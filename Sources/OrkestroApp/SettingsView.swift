@@ -2,6 +2,7 @@
 import AppKit
 import OrkestroCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Settings window (⌘,): one tab per section, every change saved at once.
 struct SettingsView: View {
@@ -812,6 +813,16 @@ struct SecuritySettings: View {
                 SectionTitle(L.t("backup.title"), hint: L.t("backup.hint"))
             }
             Section(L.t("backup.list")) {
+                // First: a backup from anywhere — another folder, another computer (1.1, as the
+                // Windows app).
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(L.t("backup.fromElsewhere"))
+                        Text(L.t("backup.fromElsewhereHint")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(L.t("backup.restoreFromFile")) { restoreFromFile() }
+                }
                 if backups.isEmpty { Text(L.t("backup.empty")).foregroundStyle(.secondary) }
                 ForEach(backups, id: \.name) { bk in
                     HStack {
@@ -948,10 +959,32 @@ struct SecuritySettings: View {
         a.addButton(withTitle: L.t("backup.restore"))
         a.addButton(withTitle: L.t("common.cancel"))
         guard a.runModal() == .alertFirstButtonReturn else { return }
+        restoring { try model.store.restoreBackup(b.name, password: $0) }
+    }
+
+    /// A .orkestro file from another folder or computer: chosen, confirmed, then restored as a
+    /// backup is (its password may lie beside it; the file is only read).
+    private func restoreFromFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        if let t = UTType(filenameExtension: "orkestro") { panel.allowedContentTypes = [t] }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let a = NSAlert()
+        a.messageText = L.t("backup.restoreFileConfirm", url.lastPathComponent)
+        a.addButton(withTitle: L.t("backup.restore"))
+        a.addButton(withTitle: L.t("common.cancel"))
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        restoring { try model.store.restoreFile(url, password: $0) }
+    }
+
+    /// One restore, asking for the backup's password while the app doesn't know it.
+    private func restoring(_ attempt: (String?) throws -> VaultStatus) {
         var password: String?
         while true {
             do {
-                let status = try model.store.restoreBackup(b.name, password: password)
+                let status = try attempt(password)
                 model.settings = model.store.settings
                 if status == .locked {
                     model.phase = .locked

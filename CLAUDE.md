@@ -39,6 +39,10 @@ longer the reference (the owner, 13.12: "мы давно его опередил
   release's number (a 0.N becomes 1.0, 1.1-betaN becomes 1.1) and marks it "Latest". What the
   owner's Mac builds needs its own, newer macOS; the app offers betas only to those who turned
   "Get beta versions" on, and never a build that needs a newer macOS than the Mac has.
+- Before every release for everyone (the owner's "выпускай релиз"), check that the newest run of
+  "Check on macOS 26" for main's current commit is green (the owner's rule, 14.12): that is the
+  release's own build (GitHub's macOS 26 machine, its Xcode and Swift). Not green or still queued:
+  tell the owner and don't start the release until it is.
 - Update `RELEASE_NOTES.md` before a release (its first section becomes the release text).
 - Minimum macOS: 26 (releases for everyone; a beta needs the macOS of the Mac that built it).
   Apple Silicon only.

@@ -455,6 +455,60 @@ final class MasterPasswordTests: XCTestCase {
         XCTAssertEqual(passwordFiles(p.backupDir), ["Connections-password-Mac-1.txt", "Connections-password-Mac-2.txt"])
     }
 
+    /// "Backup from another place" (1.1): a backup of another computer in a folder copied from
+    /// it opens with the password file beside it; that folder is only read, nothing of it comes
+    /// into the backup folder, and its password is kept nowhere.
+    func testRestoreFromAnotherPlace() throws {
+        let p = paths(tempDir())
+        let store = try storeWithServer(p, password: "mine")
+        let pw = try XCTUnwrap(store.defaultPasswordText)
+
+        let op = paths(tempDir())
+        let other = try storeWithServer(op, password: "foreign", computer: "Mac-2")
+        let otherPw = try XCTUnwrap(other.defaultPasswordText)
+        let elsewhere = tempDir()
+        let chosen = elsewhere.appendingPathComponent("Connections-2026-02-02T00-00-00-000Z-manual.orkestro")
+        try FileManager.default.copyItem(at: try other.backup(label: "manual"), to: chosen)
+        try FileManager.default.copyItem(at: passwordFile(op, "Mac-2"),
+                                         to: elsewhere.appendingPathComponent("Connections-password-Mac-2.txt"))
+        func snapshot(_ dir: URL) throws -> [String: Data] {
+            var out: [String: Data] = [:]
+            for name in try FileManager.default.contentsOfDirectory(atPath: dir.path) {
+                out[name] = try Data(contentsOf: dir.appendingPathComponent(name))
+            }
+            return out
+        }
+        let before = try snapshot(elsewhere)
+
+        XCTAssertEqual(try store.restoreFile(chosen), .unlocked)
+        XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "foreign")
+        XCTAssertTrue(store.isMasterPassword(pw))
+        XCTAssertFalse(store.isMasterPassword(otherPw))
+        XCTAssertEqual(try snapshot(elsewhere), before)
+        XCTAssertEqual(passwordFiles(p.backupDir), ["Connections-password-Mac-1.txt"])
+        let names = try FileManager.default.contentsOfDirectory(atPath: p.backupDir.path)
+        XCTAssertFalse(names.contains(chosen.lastPathComponent))
+        XCTAssertTrue(store.listBackups().contains { $0.kind == .restore })
+
+        // Without the password file beside it the password is asked for, in this run and the next.
+        try FileManager.default.removeItem(at: elsewhere.appendingPathComponent("Connections-password-Mac-2.txt"))
+        XCTAssertThrowsError(try store.restoreFile(chosen)) { XCTAssertEqual($0 as? VaultError, .backupNeedsPassword) }
+        let again = VaultStore(paths: p, computerName: "Mac-1")
+        XCTAssertEqual(try again.open(), .unlocked)
+        XCTAssertThrowsError(try again.restoreFile(chosen)) { XCTAssertEqual($0 as? VaultError, .backupNeedsPassword) }
+        XCTAssertThrowsError(try again.restoreFile(chosen, password: "wrong pass")) { XCTAssertEqual($0 as? VaultError, .wrongPassword) }
+        XCTAssertEqual(try again.restoreFile(chosen, password: otherPw), .unlocked)
+        XCTAssertEqual(try again.decrypt(again.nodes[0].password!), "foreign")
+        XCTAssertTrue(again.isMasterPassword(pw))
+
+        // Not a file of Orkestro: refused, nothing changes.
+        let junk = elsewhere.appendingPathComponent("notes.orkestro")
+        try Data("not a vault".utf8).write(to: junk)
+        let fileBefore = try Data(contentsOf: p.vault)
+        XCTAssertThrowsError(try again.restoreFile(junk)) { XCTAssertEqual($0 as? VaultError, .invalidBackup) }
+        XCTAssertEqual(try Data(contentsOf: p.vault), fileBefore)
+    }
+
     /// A backup with an earlier password of the user's own (copied aside before the password
     /// was changed): that password is asked for.
     func testRestoreOfABackupWithAnEarlierOwnPassword() throws {

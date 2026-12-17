@@ -1046,6 +1046,79 @@ public final class VaultStore {
         return copy
     }
 
+    /// Restore a backup from anywhere (1.1, "Backup from another place"): a .orkestro file in
+    /// another folder or from another computer — a backup or a connections file. As restoreBackup,
+    /// with one more place for the password: the password files lying beside the chosen file
+    /// (a backup folder copied from another computer). The chosen file and everything beside it
+    /// are only read: nothing there changes, nothing of it is copied into the backup folder, and
+    /// the password it opened with is kept nowhere (the next time it is asked for again, if the
+    /// password file is no longer beside it). Only into an open file.
+    @discardableResult
+    public func restoreFile(_ url: URL, password: String? = nil) throws -> VaultStatus {
+        guard let current = file, let now = key else { throw VaultError.notOpen }
+        let data = try Data(contentsOf: url)
+        let parsed: VaultFile
+        do { parsed = try VaultFile.parse(data) } catch { throw VaultError.invalidBackup }
+        let dir = url.deletingLastPathComponent()
+        // A file of this backup folder is not pruned away by the backup made first.
+        let ownName = dir.standardizedFileURL.path == backupDir.standardizedFileURL.path ? url.lastPathComponent : nil
+        return try restoreIntoOpen(parsed, current: current, now: now, password: password, beside: dir, sparing: ownName)
+    }
+
+    /// The password files in `dir` (only read), each password once.
+    private func passwordsBeside(_ dir: URL) -> [String] {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter(DefaultPassword.isFileName).sorted()
+        var out: [String] = []
+        for name in names {
+            if let p = DefaultPassword.read(dir.appendingPathComponent(name)), !out.contains(p) { out.append(p) }
+        }
+        return Array(out.prefix(32))
+    }
+
+    /// The open file gets the contents of `parsed`, read with whatever opens it (the open key,
+    /// a password the app knows, the password files `beside` it, a key file, or `password`), its
+    /// saved passwords re-encrypted with the file's key; the file is backed up first. The file's
+    /// password and what belongs to this Mac stay as they are.
+    private func restoreIntoOpen(_ parsed: VaultFile, current: VaultFile, now: Data, password: String?,
+                                 beside: URL?, sparing: String?) throws -> VaultStatus {
+        let from: Data
+        if let kdf = parsed.kdf {
+            if VaultCrypto.checkKey(parsed.sentinel, key: now) {
+                from = now
+            } else if let k = knownKey(parsed.sentinel, kdf)?.key {
+                from = k
+            } else if let beside, let k = passwordsBeside(beside).lazy
+                        // Not through the cache of derived keys: nothing of another computer's password stays.
+                        .compactMap({ try? VaultCrypto.deriveKey(password: $0, params: kdf) })
+                        .first(where: { VaultCrypto.checkKey(parsed.sentinel, key: $0) }) {
+                from = k
+            } else if let password {
+                let k = try VaultCrypto.deriveKey(password: password, params: kdf)
+                guard VaultCrypto.checkKey(parsed.sentinel, key: k) else { throw VaultError.wrongPassword }
+                from = k
+            } else {
+                throw VaultError.backupNeedsPassword
+            }
+        } else if let k = readKeyFile(), VaultCrypto.checkKey(parsed.sentinel, key: k) {
+            from = k
+        } else if let k = keptKey(for: parsed.sentinel) {
+            from = k
+        } else {
+            throw VaultError.backupOtherKey
+        }
+        try backup(label: "restore", sparing: sparing)
+        var next = try Self.rekeyed(parsed, from: from, to: now, keepDead: true)
+        Rdm.scrubForeign(&next.nodes)
+        next.kdf = current.kdf
+        // What belongs to this Mac and this file's password stays as it is now.
+        next.settings.masterPassword = current.settings.masterPassword
+        next.settings.rememberMaster = current.settings.rememberMaster
+        next.settings.set("backupFolder", current.settings.string("backupFolder"))
+        try writeAtomic(next.serialized(), to: paths.vault)
+        file = next
+        return status
+    }
+
     /// Restore a backup: the current file is backed up first, then gets the backup's contents.
     /// The file's password stays what it is: the backup is read with whatever opens it — the
     /// open password, a password the app knows by itself, a key file, or `password` (asked for
@@ -1063,37 +1136,7 @@ public final class VaultStore {
         let data = try Data(contentsOf: src)
         let parsed = try VaultFile.parse(data)
         if let current = file, let now = key {
-            let from: Data
-            if let kdf = parsed.kdf {
-                if VaultCrypto.checkKey(parsed.sentinel, key: now) {
-                    from = now
-                } else if let k = knownKey(parsed.sentinel, kdf)?.key {
-                    from = k
-                } else if let password {
-                    let k = try VaultCrypto.deriveKey(password: password, params: kdf)
-                    guard VaultCrypto.checkKey(parsed.sentinel, key: k) else { throw VaultError.wrongPassword }
-                    from = k
-                } else {
-                    throw VaultError.backupNeedsPassword
-                }
-            } else if let k = readKeyFile(), VaultCrypto.checkKey(parsed.sentinel, key: k) {
-                from = k
-            } else if let k = keptKey(for: parsed.sentinel) {
-                from = k
-            } else {
-                throw VaultError.backupOtherKey
-            }
-            try backup(label: "restore", sparing: name)
-            var next = try Self.rekeyed(parsed, from: from, to: now, keepDead: true)
-            Rdm.scrubForeign(&next.nodes)
-            next.kdf = current.kdf
-            // What belongs to this Mac and this file's password stays as it is now.
-            next.settings.masterPassword = current.settings.masterPassword
-            next.settings.rememberMaster = current.settings.rememberMaster
-            next.settings.set("backupFolder", current.settings.string("backupFolder"))
-            try writeAtomic(next.serialized(), to: paths.vault)
-            file = next
-            return status
+            return try restoreIntoOpen(parsed, current: current, now: now, password: password, beside: nil, sparing: name)
         }
         // No open file (it is missing, damaged or locked): the backup comes back as it is.
         // The backup folder is where it is now, not where it was when the backup was made.

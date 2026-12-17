@@ -40,12 +40,17 @@ struct TreeView: View {
             .onChange(of: model.selectedId) { _, id in
                 if let id { withAnimation(nil) { proxy.scrollTo(id) } }
             }
-            // Empty space: the create items only (Orkestro).
+            // Empty space: the create items, then the drag lock — the same setting as Settings →
+            // Order (1.1, as the Windows app); a check mark beside it while it is on.
             .contextMenu {
                 Button(L.t("menu.newFolder")) { model.newItem(.folder, parent: .some(nil)) }
                 Button(L.t("menu.newRdp")) { model.newItem(.rdp, parent: .some(nil)) }
                 Button(L.t("menu.newSsh")) { model.newItem(.ssh, parent: .some(nil)) }
                 Button(L.t("menu.newFtp")) { model.newItem(.ftp, parent: .some(nil)) }
+                Divider()
+                Toggle(L.t("tree.dragLock"), isOn: Binding(
+                    get: { model.settings.bool("treeDragLock") },
+                    set: { v in model.updateSettings { $0.set("treeDragLock", v) } }))
             }
         }
     }

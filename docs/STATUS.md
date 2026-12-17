@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.96** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.96**, release **1.0** (14 Dec), beta **1.1-beta1** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **1.1-beta1 (not checked on a Mac):** `VaultStore.restoreFile(_:password:)` (another place: the password files beside the chosen file are tried, only read, the derived key not cached) shares `restoreIntoOpen` with `restoreBackup`; Settings → Backups first row "Restore from File…"; tree empty-space menu "Lock dragging" (`treeDragLock`); workflow `check-macos26.yml` (every push to main built as the release is; the retry covers it).
 - **0.96 (not checked on a Mac):** `MacField` hosts `NativeTextField` (NSTextField / NSSecureTextField, `FocusTextField` reports focus and takes the keyboard once); Return / Esc go to the window through `EnvironmentValues.editorKeys`; connection window 560 pt.
 - **0.95 (not checked on a Mac):** `MacField` text explicitly leading (the grouped Form right-aligns fields); folder window 450 pt, connection window 630 pt, no own gap above the Form.
 - **0.94 (not checked on a Mac):** update download with progress (`ProgressDownload`, `Toast.Bar`, `AppModel.updateToast`, Dock bar through `TransferProgress.appUpdate`); Settings hints in their item's row (`Hinted`), section-wide hints in the header (`SectionTitle`); properties windows' cards are sections of a grouped `Form` (`EditorForm`, `EditorCard` = `Section`); hints `.subheadline` (11 pt) everywhere.

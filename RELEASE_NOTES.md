@@ -1,5 +1,22 @@
 # Orkestro X release notes
 
+## 1.1-beta1
+
+- **Backup from another place:** Settings → Backups, the first row of the list: "Restore from
+  File…" takes an .orkestro file from another folder or from another computer (a backup or a
+  connections file) and restores it as a backup is restored: the current file is backed up
+  first, the passwords inside are re-encrypted with this file's password, this Mac's settings
+  stay. The file opens with the current password, the password files of this backup folder, the
+  password files lying beside the chosen file (a backup folder copied from another computer),
+  or the password asked for. The chosen file and its folder are only read: nothing there
+  changes, nothing of it is copied into the backup folder, and its password is kept nowhere.
+- Right-click on the empty space of the list: "Lock dragging" (with a check mark while it is on),
+  the same setting as Settings → Order.
+- Every push to main is also built on GitHub's macOS 26 machine as a check, the same build as a
+  release for everyone; a release is started only after that check is green.
+
+Not checked on a Mac: the menu item, the restore from a file.
+
 ## 0.96
 
 - Properties windows: the fields are AppKit's own text fields now, so their text is on the left
