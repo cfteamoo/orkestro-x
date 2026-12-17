@@ -95,6 +95,8 @@ struct SectionTitle: View {
 struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
     @State private var checking = false
+    @State private var docsTypes = ""
+    @FocusState private var docsTypesFocused: Bool
 
     var body: some View {
         let b = SettingsBindings(model: model)
@@ -146,10 +148,26 @@ struct GeneralSettings: View {
                         Hint(L.t("settings.docsSubfolders"))
                         Button(L.t("settings.docsAdd")) { addDocsFolders() }
                     }
+                    // Saved when the field is left or Return is pressed, written the usual way
+                    // ("txt, md"); empty: every text file.
+                    Hinted(L.t("settings.docsTypesHint")) {
+                        TextField(L.t("settings.docsTypes"), text: $docsTypes, prompt: Text(L.t("settings.docsTypesAll")))
+                            .focused($docsTypesFocused)
+                            .onSubmit { saveDocsTypes() }
+                            .onChange(of: docsTypesFocused) { _, focused in if !focused { saveDocsTypes() } }
+                            .onAppear { docsTypes = model.settings.string("docsTypes") }
+                            .onDisappear { saveDocsTypes() }
+                    }
                 }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func saveDocsTypes() {
+        let text = DocSearch.types(docsTypes).joined(separator: ", ")
+        if docsTypes != text { docsTypes = text }
+        if model.settings.string("docsTypes") != text { model.updateSettings { $0.set("docsTypes", text) } }
     }
 
     private func removeDocsFolder(_ path: String) {

@@ -1,5 +1,16 @@
 # Orkestro X release notes
 
+## 1.1-beta6
+
+- **Open Documentation, file types:** Settings → General → Documentation has "File types",
+  `txt, md` out of the box: only files of these types are searched. Others are added there,
+  separated by commas; an empty field means every text file, as before. Configuration files,
+  logs and scripts that happen to hold a shared password or an address no longer fill the list.
+- Several files, and none holds both the password and the address: the files with the password
+  come first in the list, then the files with the address (it was the other way round).
+
+Not checked on a Mac: the "File types" field.
+
 ## 1.1-beta5
 
 - **Open Documentation, the address:**

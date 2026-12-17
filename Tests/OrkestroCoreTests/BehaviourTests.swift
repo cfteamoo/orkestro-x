@@ -1633,11 +1633,11 @@ final class DocSearchTests: XCTestCase {
         _ = try write("see also 10.0.0.30", "Notes/other.txt", in: dir)
         let r = try XCTUnwrap(DocSearch.find(password: "Shared#Pw9", address: "10.0.0.30", folders: [dir]))
         XCTAssertEqual(r.by, .password)
-        // With the address first (in the path, in the text; not 10.0.0.3), then the password alone.
-        XCTAssertEqual(Set(r.matches.prefix(2).map { $0.url.deletingLastPathComponent().lastPathComponent }), ["Acme 10.0.0.30", "Notes"])
-        XCTAssertTrue(r.matches.prefix(2).allSatisfy { $0.address && !$0.password })
-        XCTAssertEqual(Set(r.matches.dropFirst(2).map { $0.url.deletingLastPathComponent().lastPathComponent }), ["Acme 10.0.0.20", "Admins"])
-        XCTAssertTrue(r.matches.dropFirst(2).allSatisfy { $0.password && !$0.address })
+        // The password alone first, then the address (in the path, in the text; not 10.0.0.3).
+        XCTAssertEqual(Set(r.matches.prefix(2).map { $0.url.deletingLastPathComponent().lastPathComponent }), ["Acme 10.0.0.20", "Admins"])
+        XCTAssertTrue(r.matches.prefix(2).allSatisfy { $0.password && !$0.address })
+        XCTAssertEqual(Set(r.matches.dropFirst(2).map { $0.url.deletingLastPathComponent().lastPathComponent }), ["Acme 10.0.0.30", "Notes"])
+        XCTAssertTrue(r.matches.dropFirst(2).allSatisfy { $0.address && !$0.password })
         XCTAssertEqual(r.matches.count, 4)
         // The address of one of the files with the password: that file alone.
         let one = try XCTUnwrap(DocSearch.find(password: "Shared#Pw9", address: "10.0.0.20", folders: [dir]))
@@ -1664,6 +1664,24 @@ final class DocSearchTests: XCTestCase {
         let report = DocSearch.search(password: "Pw#0!x", address: "", folders: [dir])
         XCTAssertEqual(report.files, 300)
         XCTAssertEqual(report.found?.files.count, 1)
+    }
+
+    func testOnlyTheChosenTypes() throws {
+        let dir = tempDir()
+        for name in ["a.txt", "b.MD", "c.conf", "d.log", "e", "f.rtf"] { _ = try write("pass Types#Pw1", name, in: dir) }
+        XCTAssertEqual(Set(names(DocSearch.find(password: "Types#Pw1", address: "", folders: [dir], types: ["txt", "md"]))), ["a.txt", "b.MD"])
+        XCTAssertEqual(names(DocSearch.find(password: "Types#Pw1", address: "", folders: [dir], types: ["rtf"])), ["f.rtf"])
+        // None: every text file.
+        XCTAssertEqual(DocSearch.find(password: "Types#Pw1", address: "", folders: [dir])?.files.count, 6)
+        let report = DocSearch.search(password: "Types#Pw1", address: "", folders: [dir], types: ["txt"])
+        XCTAssertEqual(report.files, 1)
+        XCTAssertEqual(report.seen, 6)
+        // The setting as typed.
+        XCTAssertEqual(DocSearch.types("txt, md"), ["txt", "md"])
+        XCTAssertEqual(DocSearch.types(" *.TXT;.md  txt,,rtf "), ["txt", "md", "rtf"])
+        XCTAssertEqual(DocSearch.types(""), [])
+        XCTAssertEqual(DocSearch.types("*"), [])
+        XCTAssertEqual(Settings.merged([:]).docsTypes, ["txt", "md"])
     }
 
     func testSettings() {

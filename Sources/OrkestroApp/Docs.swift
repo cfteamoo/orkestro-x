@@ -17,6 +17,7 @@ enum Docs {
         let folders = paths.map { URL(fileURLWithPath: $0, isDirectory: true) }
         let password = node.password.flatMap { try? model.store.decrypt($0) }
         let address = node.host
+        let types = model.settings.docsTypes
         Task { @MainActor in
             // A search longer than a quarter of a second says so (the owner's figure).
             let slow = Task { @MainActor () -> UUID? in
@@ -24,7 +25,7 @@ enum Docs {
                 return Task.isCancelled ? nil : model.toast(L.t("docs.searching"), sticky: true, bar: .busy)
             }
             let report = await Task.detached(priority: .userInitiated) {
-                DocSearch.search(password: password, address: address, folders: folders)
+                DocSearch.search(password: password, address: address, folders: folders, types: types)
             }.value
             slow.cancel()
             if let notice = await slow.value { model.dismiss(toast: notice) }
@@ -38,7 +39,7 @@ enum Docs {
             let megabytes = String(format: "%.1f", Double(report.bytes) / 1_048_576)
             let seconds = String(format: "%.2f", report.seconds)
             let walk = String(format: "%.2f", report.walkSeconds)
-            Log.shared.info("docs: \(result); \(report.files) text file(s), \(megabytes) MB read in \(seconds) s (the walk through \(report.seen) file(s) \(walk) s), \(report.notDownloaded) not downloaded skipped")
+            Log.shared.info("docs: \(result); \(report.files) text file(s) of \(types.isEmpty ? "any type" : types.joined(separator: ", ")), \(megabytes) MB read in \(seconds) s (the walk through \(report.seen) file(s) \(walk) s), \(report.notDownloaded) not downloaded skipped")
             guard let found = report.found else { model.toast(L.t("docs.notFound")); return }
             if found.files.count == 1 {
                 show(found.files[0])

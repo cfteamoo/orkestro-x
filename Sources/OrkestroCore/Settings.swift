@@ -97,6 +97,8 @@ public struct Settings: Equatable, Sendable {
         // the folders (full paths) its notes file is looked for in.
         "docsEnabled": false,
         "docsFolders": [],
+        // The file types looked in ("txt, md"); empty: every text file.
+        "docsTypes": "txt, md",
         // Orkestro only — Settings → Notifications. Defaults as things worked before, except
         // RDP copy cards for any size (the owner's choice).
         "notifyRdpCards": "any",
@@ -167,6 +169,8 @@ public struct Settings: Equatable, Sendable {
             raw["docsFolders"] = .array(newValue.filter { !$0.isEmpty && seen.insert($0).inserted }.map { .string($0) })
         }
     }
+    /// The file types "Open Documentation" looks in; none: every text file.
+    public var docsTypes: [String] { DocSearch.types(string("docsTypes")) }
     public var masterPassword: Bool {
         get { bool("masterPassword") }
         set { set("masterPassword", newValue) }

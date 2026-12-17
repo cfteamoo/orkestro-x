@@ -43,8 +43,9 @@ public enum DocSearch {
     }
 
     public struct Found: Equatable, Sendable {
-        /// Several: the user chooses. Files with the address come before files with the password
-        /// alone; among equals the one changed last is first.
+        /// Several: the user chooses. Files with the password and the address alone when there
+        /// are such; else the files with the password, then the files with the address. Among
+        /// equals the one changed last is first.
         public var matches: [Match]
         public var by: By
         public var files: [URL] { matches.map(\.url) }
@@ -67,17 +68,29 @@ public enum DocSearch {
     /// The files about a server; nil: none found.
     /// - password: the saved password (nil or empty: there is none).
     /// - address: the connection's address as written (an IP address or a name).
-    public static func find(password: String?, address: String, folders: [URL]) -> Found? {
-        search(password: password, address: address, folders: folders).found
+    /// - types: the file types to look in ("txt", "md"); none: every text file.
+    public static func find(password: String?, address: String, folders: [URL], types: [String] = []) -> Found? {
+        search(password: password, address: address, folders: folders, types: types).found
     }
 
-    public static func search(password: String?, address: String, folders: [URL]) -> Report {
+    /// The types of the setting "txt, md": split at commas, spaces and semicolons, without the
+    /// dot or "*." before them, in lower case, each once. "*" or nothing: every text file.
+    public static func types(_ text: String) -> [String] {
+        var out: [String] = []
+        for part in text.split(whereSeparator: { $0 == "," || $0 == ";" || $0 == " " || $0.isNewline }) {
+            let type = part.drop { $0 == "*" || $0 == "." }.lowercased()
+            if !type.isEmpty, !out.contains(type) { out.append(type) }
+        }
+        return out
+    }
+
+    public static func search(password: String?, address: String, folders: [URL], types: [String] = []) -> Report {
         let start = Date()
         var report = Report()
         let passwordNeedles = needles(password ?? "")
         let addressNeedles = needles(address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
         guard !passwordNeedles.isEmpty || !addressNeedles.isEmpty else { return report }
-        let list = candidates(in: folders)
+        let list = candidates(in: folders, types: Set(types))
         report.notDownloaded = list.notDownloaded
         report.seen = list.seen
         report.walkSeconds = Date().timeIntervalSince(start)
@@ -115,10 +128,10 @@ public enum DocSearch {
             report.found = Found(matches: listed(byPassword), by: .password)
         } else if byPassword.count > 1 {
             // The address narrows the choice. In none of them (the same password written down
-            // for several servers): the files with the address among all the others come first,
-            // then these, each marked with what it holds.
+            // for several servers): these come first, then the files with the address among all
+            // the others (the owner's order), each marked with what it holds.
             let both = byPassword.filter { hasAddress[$0] }
-            report.found = Found(matches: both.isEmpty ? listed(byAddress) + listed(byPassword) : listed(both), by: .password)
+            report.found = Found(matches: both.isEmpty ? listed(byPassword) + listed(byAddress) : listed(both), by: .password)
         } else if !byAddress.isEmpty {
             report.found = Found(matches: listed(byAddress), by: .address)
         }
@@ -148,7 +161,7 @@ public enum DocSearch {
     }
 
     /// Every regular file of the folders and their subfolders that may be notes: up to
-    /// `maxFileSize`, not of a type that is no text, sorted by path. Hidden files (a name with a
+    /// `maxFileSize`, of the given types (none given: not of a type that is no text), sorted by path. Hidden files (a name with a
     /// dot first, or hidden in Finder) and the insides of packages are left out; so are files of
     /// a cloud folder that are not downloaded (counted). A folder given twice, or lying inside
     /// another of them, is walked once.
@@ -157,7 +170,7 @@ public enum DocSearch {
     /// and a file is asked for its size only when its type may be text: FileManager's walk,
     /// which makes an object and asks the properties of every file on one core, took 0.77 s of
     /// a 0.85 s search for the owner's 11 108 files (1.1-beta4).
-    static func candidates(in folders: [URL]) -> (files: [Candidate], notDownloaded: Int, seen: Int) {
+    static func candidates(in folders: [URL], types: Set<String> = []) -> (files: [Candidate], notDownloaded: Int, seen: Int) {
         var roots: [String] = []
         for path in folders.map({ $0.standardizedFileURL.path }).sorted() where !roots.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
             roots.append(path)
@@ -171,7 +184,7 @@ public enum DocSearch {
             let dirs = level
             var next: [Candidate] = []
             DispatchQueue.concurrentPerform(iterations: dirs.count) { i in
-                let found = list(dirs[i])
+                let found = list(dirs[i], types: types)
                 lock.lock()
                 out += found.files
                 next += found.folders
@@ -185,7 +198,7 @@ public enum DocSearch {
     }
 
     /// One folder: its files that may be notes and its subfolders to walk.
-    private static func list(_ dir: Candidate) -> (files: [Candidate], folders: [Candidate], notDownloaded: Int, seen: Int) {
+    private static func list(_ dir: Candidate, types: Set<String>) -> (files: [Candidate], folders: [Candidate], notDownloaded: Int, seen: Int) {
         var files: [Candidate] = []
         var folders: [Candidate] = []
         var notDownloaded = 0
@@ -217,7 +230,8 @@ public enum DocSearch {
             }
             guard kind == 8 else { continue }
             seen += 1
-            guard !skippedTypes.contains(type) else { continue }
+            // The types of the setting alone; none set: everything but what is known to be no text.
+            guard types.isEmpty ? !skippedTypes.contains(type) : types.contains(type) else { continue }
             if !asked { guard lstat(path, &st) == 0 else { continue } }
             #if canImport(Darwin)
             // Hidden in Finder.
