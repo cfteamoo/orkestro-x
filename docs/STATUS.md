@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.96**, release **1.0** (14 Dec), betas **1.1-beta1 – 1.1-beta6** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.96**, release **1.0** (14 Dec), betas **1.1-beta1 – 1.1-beta7** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **1.1-beta7 (not checked on a Mac):** "File types" is a row + "Change…" (NSAlert with a field; a text field in the Settings window took the first responder at every open); `DocSearch.maxFileSize` 1 MB; one rule for any number of files with the password: those with the address too alone, else the password ones then the address ones (a lone password-only file no longer opens at once when files with the address exist).
 - **1.1-beta6 (not checked on a Mac):** setting `docsTypes` ("txt, md"; empty: every text file; `DocSearch.types` parses it, `candidates(in:types:)` filters by it), a field in Settings → General → Documentation saved on Return or when left; no file with both: the password-only files first, then the address ones (the owner's order). Measured by the owner on beta5: 0.11–0.17 s, walk 0.04–0.06 s.
 - **1.1-beta5 (not checked on a Mac):** `DocSearch.candidates` walks with opendir/readdir, a depth at a time on all cores, lstat only for files whose type may be text (`packageTypes` for folders not entered); one pass per file finds the password and the address (text or path: `Candidate.inside`); `Found.matches` (`Match`: url, password, address) — several with the password and none with the address: the files with the address among the others first, then the password-only ones; `DocsSheet` rows show why. Measured by the owner on beta4: walk 0.77 s of 0.85 s, 11 108 files.
 - **1.1-beta4 (not checked on a Mac):** several files → `DocsSheet` (`model.docsChoice`, a SwiftUI List with `contextMenu(forSelectionType:primaryAction:)` for the double click, newest first: `DocSearch.newestFirst`); notice after 0.25 s; 256 KB limit; `candidates` walks each folder once by the folders' paths (no per-file path work), `Report.seen` / `walkSeconds` in the log. Measured by the owner on beta3: 5388 text files, 74.2 MB, 0.98 s.

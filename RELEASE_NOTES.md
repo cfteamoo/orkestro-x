@@ -1,5 +1,19 @@
 # Orkestro X release notes
 
+## 1.1-beta7
+
+- Settings → General → Documentation: "File types" is a row with the value and "Change…" (a
+  small window with the field) — the field in the Settings window took the cursor every time
+  the window opened.
+- Open Documentation reads files up to 1 MB (it was 256 KB): with the search kept to the chosen
+  file types a larger limit costs next to nothing.
+- The password is in one file only, that file does not have the server's address, and other
+  files do: a list — that file first ("password only"), then the files with the address —
+  instead of opening that file at once. It still opens at once when it has the address too, or
+  when no file has the address.
+
+Not checked on a Mac: the "File types" row and its window.
+
 ## 1.1-beta6
 
 - **Open Documentation, file types:** Settings → General → Documentation has "File types",

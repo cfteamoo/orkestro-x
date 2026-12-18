@@ -95,8 +95,6 @@ struct SectionTitle: View {
 struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
     @State private var checking = false
-    @State private var docsTypes = ""
-    @FocusState private var docsTypesFocused: Bool
 
     var body: some View {
         let b = SettingsBindings(model: model)
@@ -148,15 +146,15 @@ struct GeneralSettings: View {
                         Hint(L.t("settings.docsSubfolders"))
                         Button(L.t("settings.docsAdd")) { addDocsFolders() }
                     }
-                    // Saved when the field is left or Return is pressed, written the usual way
-                    // ("txt, md"); empty: every text file.
+                    // A row with the value and "Change…", not a field: the only text field of
+                    // the Settings window took the cursor every time the window opened (1.1-beta6).
                     Hinted(L.t("settings.docsTypesHint")) {
-                        TextField(L.t("settings.docsTypes"), text: $docsTypes, prompt: Text(L.t("settings.docsTypesAll")))
-                            .focused($docsTypesFocused)
-                            .onSubmit { saveDocsTypes() }
-                            .onChange(of: docsTypesFocused) { _, focused in if !focused { saveDocsTypes() } }
-                            .onAppear { docsTypes = model.settings.string("docsTypes") }
-                            .onDisappear { saveDocsTypes() }
+                        LabeledContent(L.t("settings.docsTypes")) {
+                            let types = model.settings.docsTypes
+                            Text(types.isEmpty ? L.t("settings.docsTypesAll") : types.joined(separator: ", "))
+                                .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                            Button(L.t("backup.change")) { changeDocsTypes() }
+                        }
                     }
                 }
             }
@@ -164,9 +162,20 @@ struct GeneralSettings: View {
         .formStyle(.grouped)
     }
 
-    private func saveDocsTypes() {
-        let text = DocSearch.types(docsTypes).joined(separator: ", ")
-        if docsTypes != text { docsTypes = text }
+    /// The types are typed in a small window; saved written the usual way ("txt, md").
+    private func changeDocsTypes() {
+        let a = NSAlert()
+        a.messageText = L.t("settings.docsTypes")
+        a.informativeText = L.t("settings.docsTypesHint")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = model.settings.docsTypes.joined(separator: ", ")
+        field.placeholderString = L.t("settings.docsTypesAll")
+        a.accessoryView = field
+        a.addButton(withTitle: L.t("common.save"))
+        a.addButton(withTitle: L.t("common.cancel"))
+        a.window.initialFirstResponder = field
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        let text = DocSearch.types(field.stringValue).joined(separator: ", ")
         if model.settings.string("docsTypes") != text { model.updateSettings { $0.set("docsTypes", text) } }
     }
 

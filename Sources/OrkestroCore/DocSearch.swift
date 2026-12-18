@@ -13,9 +13,9 @@ import Foundation
 /// all cores, each once and only in its own encoding; the address is looked for only where it is
 /// needed; files that can't be notes (by their type or size) are not read.
 public enum DocSearch {
-    /// Larger files are not read: notes about a server are a few kilobytes, a large file is a
-    /// log or a dump.
-    public static let maxFileSize = 256 * 1024
+    /// Larger files are not read: notes about a server are a few kilobytes; 1 MB leaves room for
+    /// one large file about many servers (it was 256 KB while files of every type were read).
+    public static let maxFileSize = 1024 * 1024
 
     /// Files of these types are not text and are not read (the rest are told by their content).
     static let skippedTypes: Set<String> = [
@@ -124,12 +124,13 @@ public enum DocSearch {
         }
         let byPassword = files.indices.filter { hasPassword[$0] }
         let byAddress = files.indices.filter { isTextFile[$0] && hasAddress[$0] && !hasPassword[$0] }
-        if byPassword.count == 1 {
-            report.found = Found(matches: listed(byPassword), by: .password)
-        } else if byPassword.count > 1 {
-            // The address narrows the choice. In none of them (the same password written down
-            // for several servers): these come first, then the files with the address among all
-            // the others (the owner's order), each marked with what it holds.
+        if !byPassword.isEmpty {
+            // The files with the password and the address alone, when there are such (one: it
+            // opens at once). None — the password is written down for several servers, or its
+            // one file is about another server: the files with the password first, then the
+            // files with the address among all the others (the owner's order), each marked with
+            // what it holds; a file with the password alone and no file with the address opens
+            // at once (nothing to choose from).
             let both = byPassword.filter { hasAddress[$0] }
             report.found = Found(matches: both.isEmpty ? listed(byPassword) + listed(byAddress) : listed(both), by: .password)
         } else if !byAddress.isEmpty {

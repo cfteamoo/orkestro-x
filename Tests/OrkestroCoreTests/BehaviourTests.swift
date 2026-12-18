@@ -1643,6 +1643,17 @@ final class DocSearchTests: XCTestCase {
         let one = try XCTUnwrap(DocSearch.find(password: "Shared#Pw9", address: "10.0.0.20", folders: [dir]))
         XCTAssertEqual(one.matches, [DocSearch.Match(url: one.files[0], password: true, address: true)])
         XCTAssertEqual(one.files[0].deletingLastPathComponent().lastPathComponent, "Acme 10.0.0.20")
+        // One file with the password, about another server, and files with the address: not
+        // opened at once — a list, the password first.
+        _ = try write("pass Lone#Pw3", "Acme 10.0.0.40/Config.txt", in: dir)
+        let lone = try XCTUnwrap(DocSearch.find(password: "Lone#Pw3", address: "10.0.0.30", folders: [dir]))
+        XCTAssertEqual(lone.matches.count, 3)
+        XCTAssertEqual(lone.matches[0].url.deletingLastPathComponent().lastPathComponent, "Acme 10.0.0.40")
+        XCTAssertTrue(lone.matches[0].password && !lone.matches[0].address)
+        XCTAssertTrue(lone.matches.dropFirst().allSatisfy { $0.address && !$0.password })
+        // Its own address, or no file with the address: that file alone.
+        XCTAssertEqual(DocSearch.find(password: "Lone#Pw3", address: "10.0.0.40", folders: [dir])?.matches.count, 1)
+        XCTAssertEqual(DocSearch.find(password: "Lone#Pw3", address: "10.0.0.99", folders: [dir])?.matches.count, 1)
         // No password: by the path alone.
         XCTAssertEqual(DocSearch.find(password: nil, address: "10.0.0.3", folders: [dir])?.files.map { $0.deletingLastPathComponent().lastPathComponent },
                        ["Acme 10.0.0.3"])
