@@ -1,5 +1,11 @@
 # Orkestro X release notes
 
+## 1.1-beta8
+
+- Open Documentation writes a short line to the log: the result and the time
+  (`docs: 1 file(s) by the password, 0.11 s`); files of a cloud folder skipped as not downloaded
+  are added only when there are any. The long line was for the speed measurements.
+
 ## 1.1-beta7
 
 - Settings → General → Documentation: "File types" is a row with the value and "Change…" (a

@@ -29,17 +29,17 @@ enum Docs {
             }.value
             slow.cancel()
             if let notice = await slow.value { model.dismiss(toast: notice) }
-            // Numbers only: no password, no file names.
-            let result: String
+            // The result and the time alone, no password and no file names (the long line with
+            // the files, megabytes and the walk's time was for the speed measurements of 1.1-beta3–5).
+            var line: String
             if let f = report.found {
-                result = "\(f.files.count) file(s) by the \(f.by == .password ? "password" : "address")"
+                line = "docs: \(f.files.count) file(s) by the \(f.by == .password ? "password" : "address")"
             } else {
-                result = "nothing found"
+                line = "docs: nothing found"
             }
-            let megabytes = String(format: "%.1f", Double(report.bytes) / 1_048_576)
-            let seconds = String(format: "%.2f", report.seconds)
-            let walk = String(format: "%.2f", report.walkSeconds)
-            Log.shared.info("docs: \(result); \(report.files) text file(s) of \(types.isEmpty ? "any type" : types.joined(separator: ", ")), \(megabytes) MB read in \(seconds) s (the walk through \(report.seen) file(s) \(walk) s), \(report.notDownloaded) not downloaded skipped")
+            line += ", " + String(format: "%.2f", report.seconds) + " s"
+            if report.notDownloaded > 0 { line += ", \(report.notDownloaded) not downloaded skipped" }
+            Log.shared.info(line)
             guard let found = report.found else { model.toast(L.t("docs.notFound")); return }
             if found.files.count == 1 {
                 show(found.files[0])
