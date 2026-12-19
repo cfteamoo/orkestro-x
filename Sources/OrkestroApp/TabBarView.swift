@@ -593,15 +593,8 @@ enum TabMenuBuilder {
             item.isEnabled = enabled
             menu.addItem(item)
         }
-        if let nid = tab.nodeId {
-            let n = model.node(nid)
-            add(L.t("tabs.copyUsername"), enabled: !(n?.username.isEmpty ?? true)) { model.copyUser(nid) }
-            add(L.t("tabs.copyPassword"), enabled: n?.password != nil) { model.copyPassword(nid) }
-            menu.addItem(.separator())
-            // The connection's properties, as "Edit…" in the tree.
-            add(L.t("tree.properties"), enabled: n != nil) { model.edit(nid) }
-            menu.addItem(.separator())
-        }
+        // Copying the user and the password and "Edit…" are in the tree's menu and on the
+        // toolbar only (the owner, 19.12): a tab's menu is about its session.
         add(L.t("tabs.reconnect")) { Sessions.shared.reconnect(tab.id) }
         if tab.kind == .rdp {
             // To this tab, also when another one is in front; greyed until it is connected.

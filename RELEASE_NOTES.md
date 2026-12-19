@@ -1,5 +1,18 @@
 # Orkestro X release notes
 
+## 1.1-beta9
+
+- **A connection's right-click menu in the tree, in a new order:** Copy Username, Copy Password
+  and the new **Copy Address**; then Connect, Connect As… and the rest of connecting (Connect
+  With for RDP; Another Session and Open SFTP for SSH); Rename and Duplicate; Delete; and last
+  Open Documentation (when turned on) and Edit…. The same for every kind of connection.
+- Copy Address copies the address as written in the connection, without the port.
+- A folder's menu: Edit… is last, after Delete.
+- A tab's right-click menu no longer has Copy Username, Copy Password and Edit… — it keeps what
+  is about the session: Reconnect, Send Ctrl+Alt+Del (RDP), Open SFTP (SSH), Info (RDP), Close.
+
+Not checked on a Mac: the menus.
+
 ## 1.1-beta8
 
 - Open Documentation writes a short line to the log: the result and the time

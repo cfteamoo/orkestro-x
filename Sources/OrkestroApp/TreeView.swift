@@ -345,14 +345,8 @@ struct TreeContextMenu: View {
     let node: Node
 
     var body: some View {
-        // Only while it is turned on in Settings (General → Documentation); first, in one group
-        // with "Edit…" (the owner's order).
-        if !node.isFolder, model.settings.docsEnabled {
-            Button(L.t("tree.openDocs")) { Docs.open(node, model: model) }
-        }
-        Button(L.t("tree.properties")) { model.edit(node.id) }
-            .keyboardShortcut("o", modifiers: .command)
-        Divider()
+        // The owner's order (19.12): what is copied, connecting, the name, deleting, and the
+        // notes and properties last. A folder: the same, without the first two groups.
         if node.isFolder {
             Menu(L.t("tree.add")) { AddMenuItems(parent: node.id) }
             Button(L.t("tree.rename")) { model.renamingId = node.id }
@@ -364,6 +358,14 @@ struct TreeContextMenu: View {
                 Button(L.t("tree.exportFolderShare")) { ImportExport.shared.export(format: .share, folderIds: [node.id]) }
             }
         } else {
+            Button(L.t("tree.copyUsername")) { model.copyUser(node.id) }
+                .disabled(node.username.isEmpty)
+            Button(L.t("tree.copyPassword")) { model.copyPassword(node.id) }
+                .disabled(node.password == nil)
+            // The address as written in the connection, without the port.
+            Button(L.t("tree.copyAddress")) { model.copyAddress(node.id) }
+                .disabled(node.host.isEmpty)
+            Divider()
             Button(L.t("tree.open")) { model.open(node.id) }
             // A tab of its own that asks for the user and the password; nothing saved is used.
             Button(L.t("tree.openAs")) { model.open(node.id, asAnother: true) }
@@ -378,11 +380,6 @@ struct TreeContextMenu: View {
                 Button(L.t("tree.openSftp")) { model.openSftp(for: node.id) }
             }
             Divider()
-            Button(L.t("tree.copyUsername")) { model.copyUser(node.id) }
-                .disabled(node.username.isEmpty)
-            Button(L.t("tree.copyPassword")) { model.copyPassword(node.id) }
-                .disabled(node.password == nil)
-            Divider()
             Button(L.t("tree.rename")) { model.renamingId = node.id }
                 .keyboardShortcut(.return, modifiers: [])
             Button(L.t("tree.duplicate")) { model.duplicate(node.id) }
@@ -391,6 +388,13 @@ struct TreeContextMenu: View {
         Divider()
         Button(L.t("tree.delete"), role: .destructive) { model.delete(node.id) }
             .keyboardShortcut(.delete, modifiers: .command)
+        Divider()
+        // "Open Documentation" only while it is turned on in Settings (General → Documentation).
+        if !node.isFolder, model.settings.docsEnabled {
+            Button(L.t("tree.openDocs")) { Docs.open(node, model: model) }
+        }
+        Button(L.t("tree.properties")) { model.edit(node.id) }
+            .keyboardShortcut("o", modifiers: .command)
     }
 
     private var hasOpenSsh: Bool {
