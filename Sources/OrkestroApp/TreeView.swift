@@ -362,7 +362,7 @@ struct TreeContextMenu: View {
                 .disabled(node.username.isEmpty)
             Button(L.t("tree.copyPassword")) { model.copyPassword(node.id) }
                 .disabled(node.password == nil)
-            // The address as written in the connection, without the port.
+            // The address, with ":port" when the port is not the usual one.
             Button(L.t("tree.copyAddress")) { model.copyAddress(node.id) }
                 .disabled(node.host.isEmpty)
             Divider()

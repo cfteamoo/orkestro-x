@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 1.1-beta10
+
+- Copy Address in the tree's menu copies "address:port" when the port is not the usual one of
+  that kind of connection (RDP 3389, SSH and SFTP 22, FTP 21, FTP with implicit TLS 990), and the
+  address alone when it is. An IPv6 address with a port goes in brackets: `[2001:db8::5]:3390`.
+  The copy button beside the address in a connection's properties still copies the address alone.
+- SSH: "Connect Again (New Session)" in the menu is now "Connect (New Session)".
+
 ## 1.1-beta9
 
 - **A connection's right-click menu in the tree, in a new order:** Copy Username, Copy Password

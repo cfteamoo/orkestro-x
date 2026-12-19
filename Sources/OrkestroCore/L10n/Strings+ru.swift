@@ -768,7 +768,7 @@ extension L {
         "tree.importFolder": "Импорт…",
         "tree.newFolderName": "Новая папка",
         "tree.open": "Подключиться",
-        "tree.openAnother": "Подключиться ещё раз (новая сессия)",
+        "tree.openAnother": "Подключиться (новая сессия)",
         "tree.openAs": "Подключиться как…",
         "tree.openDocs": "Открыть документацию",
         "tree.openIn": "Подключиться через",

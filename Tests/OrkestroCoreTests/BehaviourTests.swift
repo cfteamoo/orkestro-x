@@ -1695,6 +1695,35 @@ final class DocSearchTests: XCTestCase {
         XCTAssertEqual(Settings.merged([:]).docsTypes, ["txt", "md"])
     }
 
+    func testAddressToCopyHasThePortOnlyWhenItIsNotTheUsualOne() {
+        var rdp = Node(kind: .rdp, name: "terminal", parentId: nil, order: 0)
+        rdp.host = "10.0.0.5"
+        XCTAssertEqual(rdp.addressToCopy, "10.0.0.5")
+        rdp.port = 3390
+        XCTAssertEqual(rdp.addressToCopy, "10.0.0.5:3390")
+        var ssh = Node(kind: .ssh, name: "server", parentId: nil, order: 0)
+        ssh.host = " srv1.example.test "
+        XCTAssertEqual(ssh.addressToCopy, "srv1.example.test")
+        ssh.port = 2222
+        XCTAssertEqual(ssh.addressToCopy, "srv1.example.test:2222")
+        ssh.host = "2001:db8::5"
+        XCTAssertEqual(ssh.addressToCopy, "[2001:db8::5]:2222")
+        ssh.port = 22
+        XCTAssertEqual(ssh.addressToCopy, "2001:db8::5")
+        // File connections: the usual port follows the kind of encryption.
+        var ftp = Node(kind: .ftp, name: "files", parentId: nil, order: 0)
+        ftp.host = "files.example.test"
+        for (encryption, usual) in [(FtpEncryption.sftp, 22), (.explicit, 21), (.none, 21), (.implicit, 990)] {
+            ftp.encryption = encryption
+            ftp.port = usual
+            XCTAssertEqual(ftp.addressToCopy, "files.example.test")
+            ftp.port = 2121
+            XCTAssertEqual(ftp.addressToCopy, "files.example.test:2121")
+        }
+        ftp.host = ""
+        XCTAssertEqual(ftp.addressToCopy, "")
+    }
+
     func testSettings() {
         var s = Settings.merged([:])
         XCTAssertFalse(s.docsEnabled)

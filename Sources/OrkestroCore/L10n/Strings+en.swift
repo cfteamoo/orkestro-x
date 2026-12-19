@@ -768,7 +768,7 @@ extension L {
         "tree.importFolder": "Import…",
         "tree.newFolderName": "New Folder",
         "tree.open": "Connect",
-        "tree.openAnother": "Connect Again (New Session)",
+        "tree.openAnother": "Connect (New Session)",
         "tree.openAs": "Connect As…",
         "tree.openDocs": "Open Documentation",
         "tree.openIn": "Connect With",

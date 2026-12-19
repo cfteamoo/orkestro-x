@@ -184,6 +184,16 @@ public struct Node: Identifiable, Equatable, Sendable {
         set { raw["startDir"] = newValue.isEmpty ? Optional<JSONValue>.none : .string(newValue) }
     }
 
+    /// The address to copy ("Copy Address" in the tree's menu): the address alone while the port
+    /// is the usual one of this kind of connection, else "address:port"; an IPv6 address with a
+    /// port goes in brackets ("[2001:db8::5]:3390"), or the port could not be told from it.
+    public var addressToCopy: String {
+        let address = host.trimmingCharacters(in: .whitespaces)
+        guard !address.isEmpty, !isFolder, port != defaultPort else { return address }
+        let bracketed = address.contains(":") && !address.hasPrefix("[")
+        return (bracketed ? "[\(address)]" : address) + ":\(port)"
+    }
+
     public var defaultPort: Int {
         switch kind {
         case .rdp: return 3389

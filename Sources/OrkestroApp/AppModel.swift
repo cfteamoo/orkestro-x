@@ -432,12 +432,13 @@ final class AppModel {
     }
 
     /// Copied as concealed (clipboard managers skip it) and cleared after 60 s if still there.
-    /// The connection's address as written, without the port ("Copy Address" in the tree's menu).
+    /// "Copy Address" in the tree's menu: the address, with ":port" when the port is not the
+    /// usual one (`Node.addressToCopy`).
     func copyAddress(_ id: String) {
         guard let n = node(id), !n.isFolder, !n.host.isEmpty else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.setString(n.host, forType: .string)
+        pb.setString(n.addressToCopy, forType: .string)
         toast(L.t("toast.addressCopied"))
     }
 

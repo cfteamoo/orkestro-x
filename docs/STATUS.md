@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.96**, release **1.0** (14 Dec), betas **1.1-beta1 – 1.1-beta9** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.96**, release **1.0** (14 Dec), betas **1.1-beta1 – 1.1-beta10** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **1.1-beta10:** `Node.addressToCopy` (core, tested): the address, with ":port" when the port is not `defaultPort`, IPv6 in brackets — used by "Copy Address" in the tree; the SSH item is "Connect (New Session)".
 - **1.1-beta9 (not checked on a Mac):** `TreeContextMenu` in the owner's order (copy user / password / address — connect — rename, duplicate — delete — documentation, Edit…; a folder: Edit… last), `AppModel.copyAddress`; `TabMenuBuilder` without the copy items and Edit….
 - **1.1-beta8:** the docs line of the log is short (result, seconds; not-downloaded files only when any).
 - **1.1-beta7 (not checked on a Mac):** "File types" is a row + "Change…" (NSAlert with a field; a text field in the Settings window took the first responder at every open); `DocSearch.maxFileSize` 1 MB; one rule for any number of files with the password: those with the address too alone, else the password ones then the address ones (a lone password-only file no longer opens at once when files with the address exist).
