@@ -612,6 +612,9 @@ final class LiveFilesTests: XCTestCase {
         try await engine.remove([(path: dir, isDir: true)])
         XCTAssertNil(try backend.stat(dir))
         engine.close()
+        // The sessions are freed in the background: the test's process must not end under that
+        // (OpenSSL cleans up at exit, and the freeing crashed in it now and then).
+        if let sftp = backend as? SftpBackend { XCTAssertTrue(sftp.waitFreed(timeout: 10)) }
     }
 
     func testSftp() async throws {
