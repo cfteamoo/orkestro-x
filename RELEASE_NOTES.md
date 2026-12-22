@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 1.2-beta2
+
+- Edit in the tree: the pencil is on the selected row only (under the pointer, as in 1.2-beta1,
+  it made the tree restless), and a click on it opens Edit at once — it waited about half a
+  second, as long as a double click on the row may take.
+
+Not checked on a Mac: the pencil on the selected row, how fast Edit opens.
+
 ## 1.2-beta1
 
 - **RDP, files copied on a server above the size that is downloaded at once:** the card with
