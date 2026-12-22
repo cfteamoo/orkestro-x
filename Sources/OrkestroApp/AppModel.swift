@@ -164,6 +164,15 @@ final class AppModel {
         VaultPaths.privateFolders() + (store.chosenBackupDir.map { [$0.path] } ?? [])
     }
 
+    /// What a start does once — the backup that is due, the look for a new version — for an app
+    /// that stays open for days: called every hour and after a wake (AppMain).
+    func hourly() {
+        guard phase == .ready else { return }
+        // "At every launch" is about launches.
+        if settings.string("backupFrequency") != "launch" { runAutoBackup() }
+        if settings.bool("checkUpdates"), Updates.shared.checkIsDue { Updates.shared.check(silent: true) }
+    }
+
     func runAutoBackup() {
         guard settings.bool("backupEnabled") else { return }
         do {
@@ -562,6 +571,8 @@ final class AppModel {
     }
 
     func close(tab id: String) {
+        // A file tab with something to lose (a transfer, a save not sent) asks first.
+        if let files = Sessions.shared.files[id], !files.confirmClose() { return }
         guard id != "home", let i = tabs.firstIndex(where: { $0.id == id }) else { return }
         if let nid = tabs[i].nodeId {
             closedNodes.append(nid)

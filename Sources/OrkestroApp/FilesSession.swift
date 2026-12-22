@@ -24,6 +24,12 @@ final class FilesSession {
     var selection = Set<String>()
     /// Rows of the transfer list, oldest first.
     private(set) var transfers: [TransferInfo] = []
+    /// Files opened for editing: the tab's, not the connection's, so a reconnect loses no save.
+    @ObservationIgnored private lazy var edited: EditedFiles = EditedFiles(tmpRoot: FilesSession.tmpRoot) { [weak self] notice in
+        Task { @MainActor in self?.tell(notice) }
+    }
+    /// The notice on screen about a file whose save is not on the server.
+    @ObservationIgnored private var editNotices: [URL: UUID] = [:]
     /// Names already in the folder, waiting for Replace / Skip.
     var clash: Clash?
     var prompt: Prompt?
@@ -47,6 +53,10 @@ final class FilesSession {
     init(state: SessionState, sftp: Bool) {
         self.state = state
         isSftp = sftp
+    }
+
+    private static var tmpRoot: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("Orkestro Files", isDirectory: true)
     }
 
     // MARK: connect
@@ -95,8 +105,7 @@ final class FilesSession {
         backend.onLost = { _ in
             Task { @MainActor in Sessions.shared.ended(tid, error: L.t("files.err.lost")) }
         }
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Orkestro Files", isDirectory: true)
-        let e = FilesEngine(backend: backend, tmpRoot: tmp, parallel: { FilesSession.parallelSetting() }) { [weak self] info in
+        let e = FilesEngine(backend: backend, tmpRoot: Self.tmpRoot, parallel: { FilesSession.parallelSetting() }) { [weak self] info in
             Task { @MainActor in self?.update(info) }
         }
         engine = e
@@ -107,6 +116,8 @@ final class FilesSession {
             close()
             throw ConnectError(message: error.filesMessage)
         }
+        // Saves made while there was no connection go now.
+        edited.attach(e)
         // Reconnect keeps the folder on screen.
         await load(path ?? home)
         Log.shared.info("files \(isSftp ? "sftp" : "ftp") \(n.host):\(n.port) session \(tid.prefix(8)) ready")
@@ -152,9 +163,71 @@ final class FilesSession {
     }
 
     func close() {
+        // First: what the closing connection cuts off is sent again after a reconnect.
+        edited.attach(nil)
         engine?.close()
         engine = nil
         for t in transfers where !t.finished { TransferProgress.shared.finish(t.id) }
+    }
+
+    /// The connection dropped; the tab stays and may connect again.
+    func connectionLost() { edited.attach(nil) }
+
+    /// The tab is closed for good: the local copies go too.
+    func finish() {
+        edited.close()
+        for id in editNotices.values { AppModel.shared.dismiss(toast: id) }
+        editNotices.removeAll()
+    }
+
+    /// What closing the tab now would lose: transfers that are running, saves of edited files
+    /// that are not on the server. nil: nothing.
+    var closeWarning: String? {
+        var lines: [String] = []
+        let moving = transfers.filter { !$0.finished && !($0.purpose == .edit && $0.direction == .up) }.count
+        if moving > 0 { lines.append(L.t("fileTab.closeMoving", moving)) }
+        let unsent = edited.unsent
+        if !unsent.isEmpty { lines.append(L.t("fileTab.closeUnsent", unsent.joined(separator: ", "))) }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    /// Asked before the tab is closed, only when something would be lost.
+    func confirmClose() -> Bool {
+        guard let warning = closeWarning else { return true }
+        let a = NSAlert()
+        a.alertStyle = .warning
+        a.messageText = L.t("fileTab.closeQuestion", state.node.name)
+        a.informativeText = warning
+        a.addButton(withTitle: L.t("tabs.close"))
+        a.addButton(withTitle: L.t("common.cancel"))
+        a.buttons[0].hasDestructiveAction = true
+        return a.runModal() == .alertFirstButtonReturn
+    }
+
+    /// A save that did not reach the server stays on screen until it does (or its cross is
+    /// pressed) — and is a notice of macOS while another program is in front: the user is in
+    /// the editor then.
+    private func tell(_ n: EditedFiles.Notice) {
+        // The tab was closed meanwhile.
+        guard Sessions.shared.files[state.id] === self else { return }
+        let model = AppModel.shared
+        if let old = editNotices.removeValue(forKey: n.file) { model.dismiss(toast: old) }
+        let server = state.node.name
+        let text: String
+        switch n.kind {
+        case .sent:
+            model.toast(L.t("fileTab.editSent", n.name, server))
+            return
+        case .waiting:
+            text = L.t("fileTab.editWaiting", n.name, server)
+        case .failed(let why):
+            text = L.t("fileTab.editFailed", n.name, server, why)
+        }
+        editNotices[n.file] = model.toast(text, tone: .error, sticky: true)
+        if !NSApp.isActive {
+            // One per file: a later one takes the place of the earlier.
+            TransferProgress.systemNotice(L.t("fileTab.editNotSent"), text, id: "edit-" + n.file.path)
+        }
     }
 
     // MARK: browsing
@@ -317,9 +390,10 @@ final class FilesSession {
         let remote = full(e)
         Task {
             do {
-                let local = try await engine.fetchForOpening(remote, entry: e, edit: edit)
+                let local = try await engine.fetchForOpening(remote, entry: e, edit: edit, into: edit ? edited.folder : nil)
+                // Before the editor opens: its first save may come at once.
+                if edit { edited.watch(local: local, remote: remote, name: e.name) }
                 try await Self.openLocal(local, edit: edit)
-                if edit { engine.watchEdits(local: local, remote: remote, name: e.name) }
             } catch let err as FilesError where err == .canceled {
                 return
             } catch {
@@ -364,7 +438,9 @@ final class FilesSession {
 
     func runPrompt() {
         guard var p = prompt, let engine, let dir = path else { return }
-        let v = p.value.trimmingCharacters(in: .whitespaces)
+        // Whole characters, as an upload's names (RemoteFiles.nameOnServer): a name pasted from
+        // Finder may have «й» in two parts.
+        let v = p.value.trimmingCharacters(in: .whitespaces).precomposedStringWithCanonicalMapping
         // Checked here, before anything goes to the server.
         var mode: UInt?
         if p.kind == .chmod {

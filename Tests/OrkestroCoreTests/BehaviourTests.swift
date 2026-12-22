@@ -509,6 +509,62 @@ final class MasterPasswordTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: p.vault), fileBefore)
     }
 
+    /// The places on this Mac — documentation folders, download folder, editor — are not
+    /// replaced by another computer's; where nothing is chosen here, the file's own come back.
+    func testRestoreKeepsThisMacsPlaces() throws {
+        let here = tempDir(), there = tempDir().path
+        var file = Settings()
+        file.docsFolders = [here.path, "/Users/other/Docs"]
+        file.set("docsEnabled", true)
+        file.set("filesDownloadDir", "/Users/other/Files")
+        file.set("filesDownloadMode", "custom")
+        file.set("filesEditor", "/Applications/Other.app")
+        file.set("sshFontSize", 15)
+        let known: (String) -> Bool = { $0 == here.path }
+
+        var mine = Settings()
+        mine.docsFolders = [there]
+        mine.set("filesDownloadDir", there)
+        mine.set("filesDownloadMode", "ask")
+        mine.set("filesEditor", "/Applications/Mine.app")
+        var s = file
+        s.keepPlaces(of: mine, exists: known)
+        XCTAssertEqual(s.docsFolders, [there])
+        XCTAssertFalse(s.docsEnabled)
+        XCTAssertEqual(s.string("filesDownloadDir"), there)
+        XCTAssertEqual(s.string("filesDownloadMode"), "ask")
+        XCTAssertEqual(s.string("filesEditor"), "/Applications/Mine.app")
+        XCTAssertEqual(s.int("sshFontSize"), 15)
+
+        // Nothing chosen here: the file's, as far as they are on this Mac.
+        s = file
+        s.keepPlaces(of: Settings(), exists: known)
+        XCTAssertEqual(s.docsFolders, [here.path])
+        XCTAssertTrue(s.docsEnabled)
+        XCTAssertEqual(s.string("filesDownloadDir"), "")
+        XCTAssertEqual(s.string("filesDownloadMode"), "downloads")
+        XCTAssertEqual(s.string("filesEditor"), "")
+        s = file
+        s.keepPlaces(of: Settings()) { _ in true }
+        XCTAssertEqual(s, file)
+
+        // Through a restore of another computer's file.
+        let store = try storeWithServer(paths(tempDir()), password: "mine")
+        var set = store.settings
+        set.docsFolders = [here.path]
+        set.set("filesEditor", "/Applications/Mine.app")
+        try store.save(settings: set)
+        let op = paths(tempDir())
+        let other = try storeWithServer(op, password: "foreign", computer: "Mac-2")
+        try other.save(settings: Settings.merged(file.raw.merging(["masterPassword": other.settings["masterPassword"]!]) { $1 }))
+        let backup = try other.backup(label: "manual")
+        XCTAssertEqual(try store.restoreFile(backup), .unlocked)
+        XCTAssertEqual(try store.decrypt(store.nodes[0].password!), "foreign")
+        XCTAssertEqual(store.settings.docsFolders, [here.path])
+        XCTAssertEqual(store.settings.string("filesEditor"), "/Applications/Mine.app")
+        XCTAssertEqual(store.settings.int("sshFontSize"), 15)
+    }
+
     /// A backup with an earlier password of the user's own (copied aside before the password
     /// was changed): that password is asked for.
     func testRestoreOfABackupWithAnEarlierOwnPassword() throws {

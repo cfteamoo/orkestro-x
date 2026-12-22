@@ -934,8 +934,9 @@ public final class VaultStore {
     }
 
     /// Copy the file into the backup folder. label: auto | manual | restore | before-<version>.
-    /// `keep`: how many backups stay, of every kind together (nil: as Settings say). `sparing`:
-    /// a backup that is not thrown away this time, however old (the one being restored).
+    /// `keep`: how many backups stay, not counting those made before an update (nil: as Settings
+    /// say). `sparing`: a backup that is not thrown away this time, however old (the one being
+    /// restored).
     @discardableResult
     public func backup(label: String, keep: Int? = nil, sparing: String? = nil) throws -> URL {
         let fm = FileManager.default
@@ -1114,6 +1115,7 @@ public final class VaultStore {
         next.settings.masterPassword = current.settings.masterPassword
         next.settings.rememberMaster = current.settings.rememberMaster
         next.settings.set("backupFolder", current.settings.string("backupFolder"))
+        next.settings.keepPlaces(of: current.settings) { FileManager.default.fileExists(atPath: $0) }
         try writeAtomic(next.serialized(), to: paths.vault)
         file = next
         return status
@@ -1177,12 +1179,19 @@ public final class VaultStore {
         return try open()
     }
 
-    /// The newest `keep` backups stay, whatever their kind (the owner's choice, 0.67: "the last
-    /// 7" means seven lines in the list; up to 0.66 those made before a new version and before
-    /// a restore were counted apart, five more).
+    /// How many backups made before an update stay, whatever "Keep" in Settings says.
+    public static let keepBeforeUpdate = 3
+
+    /// The newest `keep` backups stay, and apart from them the newest `keepBeforeUpdate` of those
+    /// made before an update. (0.67 – 1.2-beta2 counted every kind together: seven betas in a day
+    /// left no backup of the days before.)
     private func prune(keep: Int, sparing: String? = nil) {
-        let drop = listBackups().dropFirst(max(keep, 1)).filter { $0.name != sparing }
-        for b in drop { try? FileManager.default.removeItem(at: backupDir.appendingPathComponent(b.name)) }
+        let all = listBackups()
+        let drop = all.filter { $0.kind != .update }.dropFirst(max(keep, 1))
+            + all.filter { $0.kind == .update }.dropFirst(Self.keepBeforeUpdate)
+        for b in drop where b.name != sparing {
+            try? FileManager.default.removeItem(at: backupDir.appendingPathComponent(b.name))
+        }
     }
 }
 

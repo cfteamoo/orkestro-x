@@ -873,7 +873,7 @@ struct SecuritySettings: View {
                     }
                 }
             } header: {
-                SectionTitle(L.t("backup.title"), hint: L.t("backup.hint"))
+                SectionTitle(L.t("backup.title"), hint: L.t("backup.hint", VaultStore.keepBeforeUpdate))
             }
             Section(L.t("backup.list")) {
                 // First: a backup from anywhere — another folder, another computer (1.1, as the

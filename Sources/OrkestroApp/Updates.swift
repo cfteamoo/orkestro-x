@@ -26,6 +26,11 @@ final class Updates {
     @ObservationIgnored private var pendingSwap: URL?
     private(set) var available: Release?
     private(set) var statusText = ""
+    /// The last check that got an answer.
+    @ObservationIgnored private var lastCheck: Date?
+
+    /// A day since the last answer (a check without a network is tried again an hour later).
+    var checkIsDue: Bool { lastCheck.map { Date().timeIntervalSince($0) >= 24 * 60 * 60 } ?? true }
 
     func check(silent: Bool) {
         guard !checking else { return }
@@ -39,6 +44,7 @@ final class Updates {
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 guard code == 200 else { statusText = L.t("updates.githubStatus", code); return }
                 let all = UpdateCheck.releases(try JSONValue.parse(data))
+                lastCheck = Date()
                 guard !all.isEmpty else {
                     statusText = L.t("updates.noReleases")
                     return

@@ -51,7 +51,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             Log.shared.info("the Mac woke up")
+            // Half a minute later the network is there again.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(30))
+                AppModel.shared.hourly()
+            }
         }
+        // The app may stay open for weeks: backups and the update check don't wait for a start.
+        let hourly = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { _ in
+            MainActor.assumeIsolated { AppModel.shared.hourly() }
+        }
+        hourly.tolerance = 10 * 60
         AppModel.shared.start()
         // Ready before the first property sheet opens.
         VpnController.shared.loadServices()
@@ -74,7 +84,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if n > 0 {
             let alert = NSAlert()
             alert.messageText = L.t("main.quitQuestion", n)
-            alert.informativeText = L.t("main.quitDetail")
+            // File tabs with something to lose say what (a running transfer, a save not sent).
+            let warnings = Sessions.shared.files.values.compactMap { s in
+                s.closeWarning.map { L.t("main.quitTab", s.state.node.name) + "\n" + $0 }
+            }
+            alert.informativeText = ([L.t("main.quitDetail")] + warnings).joined(separator: "\n\n")
             alert.addButton(withTitle: L.t("main.quitButton"))
             alert.addButton(withTitle: L.t("common.cancel"))
             if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }

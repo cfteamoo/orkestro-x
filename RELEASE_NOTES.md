@@ -1,5 +1,30 @@
 # Orkestro X release notes
 
+## 1.2-beta3
+
+- **Files edited on a server (SFTP, FTP): no save is lost without a word.**
+  - After a dropped connection and Reconnect, saves in the editor go to the server again. They
+    stopped going, and nothing said so. A save made while there was no connection is sent once
+    the tab is connected.
+  - A save that did not reach the server is told: a notice in the window that stays until the
+    save arrives, and a notice of macOS while another program is in front.
+  - Closing a tab asks first when files are still being transferred or a save is not on the
+    server yet. The question at quitting names them too.
+- **Backups and the update check** no longer wait for a start of the app: both are looked at every
+  hour and after a wake, so an app that stays open for weeks has its daily backups.
+- **Backups made before an update are kept apart** (the last 3): several betas in a day no longer
+  push out the daily ones. "Keep" in Settings counts all the others.
+- **File names with "й", "ё", "é":** sent from a Mac to a server (SFTP, FTP, RDP) with whole
+  characters, as other systems write them. "Replace" on a Linux server could make a second file
+  with a name that looks the same. A file the server already has keeps its name there.
+- **Restoring a backup from another computer** keeps this Mac's documentation folders, download
+  folder and editor. Where none is chosen here, those of the backup are taken if they exist.
+- RDP: with the cards for copied files turned off, the bar after Download stayed at 0 %; and a
+  Download card could stay for good when an earlier card went away under the pointer.
+
+Not checked on a Mac: the notices and questions for edited files, the hourly look and the one
+after a wake, names copied into an RDP session, the bar after Download.
+
 ## 1.2-beta2
 
 - Edit in the tree: the pencil is on the selected row only (under the pointer, as in 1.2-beta1,

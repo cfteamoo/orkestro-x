@@ -4,12 +4,15 @@ set -euo pipefail
 cd "$(dirname "$0")"
 PKGS="freerdp-client3 freerdp3 winpr3"
 mkdir -p build
-${CC:-clang} -O1 -g -Wall -Wno-deprecated-declarations -o build/test_clipfiles test_clipfiles.c clipfiles.c \
+# compose.c: CoreFoundation puts names together (macOS only).
+CF=""
+[ "$(uname)" = "Darwin" ] && CF="-framework CoreFoundation"
+${CC:-clang} -O1 -g -Wall -Wno-deprecated-declarations -o build/test_clipfiles test_clipfiles.c clipfiles.c compose.c $CF \
   $(pkg-config --cflags --libs $PKGS)
 ./build/test_clipfiles
 ${CC:-clang} -O1 -g -Wall -o build/test_inbuf test_inbuf.c inbuf.c
 ./build/test_inbuf
-${CC:-clang} -O1 -g -Wall -Wno-deprecated-declarations -o build/test_clip test_clip.c clipfiles.c inbuf.c box.c \
+${CC:-clang} -O1 -g -Wall -Wno-deprecated-declarations -o build/test_clip test_clip.c clipfiles.c compose.c $CF inbuf.c box.c \
   $(pkg-config --cflags --libs $PKGS)
 ./build/test_clip
 

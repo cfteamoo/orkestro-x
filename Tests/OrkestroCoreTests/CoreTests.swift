@@ -277,10 +277,11 @@ final class VaultStoreTests: XCTestCase {
         XCTAssertEqual(store.listBackups().filter { $0.kind == .manual }.count, 3)
     }
 
-    /// "Keep the last N" counts every backup, whatever its kind; one made without a number
+    /// "Keep the last N" counts every backup but those made before an update: of these the last
+    /// three stay, however many there are of the others; one made without a number
     /// follows the setting in the file; the backup being restored is not thrown away by the
     /// "before the restore" one.
-    func testKeepCountsEveryKind() throws {
+    func testKeepCountsBackupsBeforeAnUpdateApart() throws {
         let dir = tempDir()
         let p = VaultPaths(documents: dir.appendingPathComponent("d"), support: dir.appendingPathComponent("s"))
         let store = VaultStore(paths: p)
@@ -296,14 +297,21 @@ final class VaultStoreTests: XCTestCase {
         try add("2026-01-03T00-00-00-000Z", "restore")
         try add("2026-01-04T00-00-00-000Z", "manual")
         try store.backup(label: "before-0.3")
-        XCTAssertEqual(store.listBackups().map(\.kind), [.update, .manual, .restore])
-        // The oldest of the three is restored: it stays, though a fourth backup is made.
+        XCTAssertEqual(store.listBackups().map(\.kind), [.update, .manual, .restore, .update, .auto])
+        // The oldest is restored: it stays, though a fourth backup beside those before an update is made.
         let oldest = store.listBackups().last!.name
         XCTAssertEqual(try store.restoreBackup(oldest), .unlocked)
-        XCTAssertEqual(store.listBackups().map(\.kind), [.restore, .update, .manual, .restore])
+        XCTAssertEqual(store.listBackups().map(\.kind), [.restore, .update, .manual, .restore, .update, .auto])
         XCTAssertTrue(store.listBackups().contains { $0.name == oldest })
         try store.backup(label: "auto")
-        XCTAssertEqual(store.listBackups().map(\.kind), [.auto, .restore, .update])
+        XCTAssertEqual(store.listBackups().map(\.kind), [.auto, .restore, .update, .manual, .update])
+        // Many updates in a row: three of their backups stay, and none of the others goes.
+        for v in 4...9 {
+            usleep(2000)
+            try store.backup(label: "before-0.\(v)")
+        }
+        XCTAssertEqual(Set(store.listBackups().compactMap(\.version)), ["0.7", "0.8", "0.9"])
+        XCTAssertEqual(store.listBackups().map(\.kind).filter { $0 != .update }, [.auto, .restore, .manual])
     }
 
     func testStamp() {

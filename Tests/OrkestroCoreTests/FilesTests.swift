@@ -133,6 +133,10 @@ final class MemoryBackend: FileBackend, @unchecked Sendable {
     var delay: TimeInterval = 0
     var running = 0
     var maxRunning = 0
+    /// Paths written, as they came (a dictionary takes both ways of writing "й" for one key).
+    var uploaded: [String] = []
+    /// Every upload fails with it.
+    var uploadError: FilesError?
 
     func home() throws -> String { "/" }
 
@@ -215,9 +219,11 @@ final class MemoryBackend: FileBackend, @unchecked Sendable {
 
     func upload(_ local: URL, to remote: String, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
         try slow(cancel)
+        if let e = uploadError { throw e }
         let d = try Data(contentsOf: local)
         lock.lock()
         files[remote] = d
+        uploaded.append(remote)
         lock.unlock()
         onBytes(Int64(d.count))
     }
@@ -335,23 +341,211 @@ final class FilesEngineTests: XCTestCase {
         engine.close()
     }
 
-    func testOpenAndEditUploadsBack() async throws {
+    /// A name with "й" and "ё" in two parts (macOS) goes to the server with whole characters —
+    /// or as the server already has it.
+    func testNamesGoWithWholeCharacters() throws {
+        let parts = "Счёт Йод.txt", whole = "Счёт Йод.txt"
+        func bytes(_ s: String?) -> [UInt8] { Array((s ?? "").utf8) }
+        XCTAssertNotEqual(bytes(parts), bytes(whole))
+        XCTAssertEqual(bytes(RemoteFiles.nameOnServer(parts) { [] }), bytes(whole))
+        XCTAssertEqual(bytes(RemoteFiles.nameOnServer(whole) { [] }), bytes(whole))
+        // The server has the file under the name in parts (an older Orkestro sent it): that one.
+        XCTAssertEqual(bytes(RemoteFiles.nameOnServer(parts) { ["a.txt", parts] }), bytes(parts))
+        XCTAssertEqual(bytes(RemoteFiles.nameOnServer(whole) { ["a.txt", parts] }), bytes(parts))
+        // Both are there: the one with whole characters.
+        XCTAssertEqual(bytes(RemoteFiles.nameOnServer(parts) { [parts, whole] }), bytes(whole))
+        // A name with one way of writing: the folder is not read.
+        XCTAssertEqual(RemoteFiles.nameOnServer("notes.txt") { XCTFail("read the folder"); return [] }, "notes.txt")
+        XCTAssertEqual(RemoteFiles.nameOnServer("Привет.txt") { XCTFail("read the folder"); return [] }, "Привет.txt")
+
         let b = MemoryBackend()
-        b.files["/etc/app.conf"] = Data("a=1".utf8)
-        b.dirs.insert("/etc")
+        b.dirs = ["/", "/up"]
+        let dirParts = "Отчёты", dirWhole = "Отчёты"
+        let src = tempDir("src").appendingPathComponent(dirParts)
+        try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: src.appendingPathComponent(parts))
         let events = Events()
         let engine = FilesEngine(backend: b, tmpRoot: tempDir("tmp"), parallel: { 1 }, onEvent: events.add)
-        let local = try await engine.fetchForOpening("/etc/app.conf", entry: RemoteEntry(name: "app.conf", kind: .file, size: 3), edit: true)
-        XCTAssertEqual(try String(contentsOf: local, encoding: .utf8), "a=1")
-        engine.watchEdits(local: local, remote: "/etc/app.conf", name: "app.conf")
-        try await Task.sleep(nanoseconds: 1_100_000_000)
-        try Data("a=2".utf8).write(to: local)
-        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: local.path)
-        let end = Date().addingTimeInterval(8)
-        while Date() < end && b.files["/etc/app.conf"] != Data("a=2".utf8) { try await Task.sleep(nanoseconds: 100_000_000) }
-        XCTAssertEqual(b.files["/etc/app.conf"], Data("a=2".utf8))
-        XCTAssertTrue(events.list.contains { $0.direction == .up && $0.purpose == .edit && $0.state == .done })
+        let ids = engine.upload([src], to: "/up")
+        events.wait(ids)
+        XCTAssertEqual(events.last(ids[0])?.state, .done, events.last(ids[0])?.error ?? "")
+        XCTAssertEqual(b.uploaded.map(bytes), [bytes("/up/" + dirWhole + "/" + whole)])
         engine.close()
+    }
+}
+
+/// Files opened for editing: every save reaches the server, or the user is told.
+final class EditedFilesTests: XCTestCase {
+    private final class Notices: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [EditedFiles.Notice.Kind] = []
+        func add(_ n: EditedFiles.Notice) { lock.lock(); all.append(n.kind); lock.unlock() }
+        var list: [EditedFiles.Notice.Kind] { lock.lock(); defer { lock.unlock() }; return all }
+    }
+
+    private func until(_ timeout: TimeInterval = 8, _ done: () -> Bool) async throws {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end, !done() { try await Task.sleep(nanoseconds: 20_000_000) }
+    }
+
+    private var clock = Date()
+    /// A save in the editor: a new content and a newer time.
+    private func save(_ text: String, _ url: URL) throws {
+        try Data(text.utf8).write(to: url)
+        clock = clock.addingTimeInterval(5)
+        try FileManager.default.setAttributes([.modificationDate: clock], ofItemAtPath: url.path)
+    }
+
+    private struct Tab {
+        let backend: MemoryBackend
+        let notices: Notices
+        let events: Events
+        let edited: EditedFiles
+        let engine: FilesEngine
+        let local: URL
+        var onServer: String { backend.files["/etc/app.conf"].map { String(decoding: $0, as: UTF8.self) } ?? "" }
+        func connect() -> FilesEngine {
+            let e = FilesEngine(backend: backend, tmpRoot: tempDir("tmp"), parallel: { 1 }, onEvent: events.add)
+            edited.attach(e)
+            return e
+        }
+    }
+
+    private func open() async throws -> Tab {
+        let told = Notices()
+        let backend = MemoryBackend()
+        backend.files["/etc/app.conf"] = Data("a=1".utf8)
+        backend.dirs.insert("/etc")
+        let events = Events()
+        let engine = FilesEngine(backend: backend, tmpRoot: tempDir("tmp"), parallel: { 1 }, onEvent: events.add)
+        let edited = EditedFiles(tmpRoot: tempDir("edited"), interval: 0.05, retryAfter: 0.4, onNotice: told.add)
+        edited.attach(engine)
+        let local = try await engine.fetchForOpening(
+            "/etc/app.conf", entry: RemoteEntry(name: "app.conf", kind: .file, size: 3), edit: true, into: edited.folder)
+        XCTAssertEqual(try String(contentsOf: local, encoding: .utf8), "a=1")
+        edited.watch(local: local, remote: "/etc/app.conf", name: "app.conf")
+        return Tab(backend: backend, notices: told, events: events, edited: edited, engine: engine, local: local)
+    }
+
+    func testSavesGoToTheServer() async throws {
+        let t = try await open()
+        for text in ["a=2", "a=3"] {
+            try save(text, t.local)
+            XCTAssertEqual(t.edited.unsent, ["app.conf"])
+            try await until { t.onServer == text && t.edited.unsent.isEmpty }
+            XCTAssertEqual(t.onServer, text)
+            XCTAssertEqual(t.edited.unsent, [])
+        }
+        XCTAssertTrue(t.events.list.contains { $0.direction == .up && $0.purpose == .edit && $0.state == .done })
+        XCTAssertEqual(t.notices.list, [])
+        t.edited.close()
+        t.engine.close()
+    }
+
+    /// The connection drops, the user goes on editing, then presses Reconnect.
+    func testSavesWithoutAConnectionGoAfterReconnect() async throws {
+        let t = try await open()
+        t.edited.attach(nil)
+        t.engine.close()
+        try save("a=2", t.local)
+        try await until { !t.notices.list.isEmpty }
+        try save("a=3", t.local)
+        // Longer than a closed connection keeps its own temporary folder (2 s).
+        try await Task.sleep(nanoseconds: 2_500_000_000)
+        XCTAssertEqual(t.notices.list, [.waiting])
+        XCTAssertEqual(t.edited.unsent, ["app.conf"])
+        XCTAssertEqual(t.onServer, "a=1")
+        let again = t.connect()
+        try await until { t.notices.list.count == 2 }
+        XCTAssertEqual(t.notices.list, [.waiting, .sent])
+        XCTAssertEqual(t.onServer, "a=3")
+        XCTAssertEqual(t.edited.unsent, [])
+        // And the next save goes as ever.
+        try save("a=4", t.local)
+        try await until { t.onServer == "a=4" }
+        XCTAssertEqual(t.onServer, "a=4")
+        t.edited.close()
+        again.close()
+    }
+
+    /// The connection drops while a save is on its way.
+    func testAnUploadCutOffGoesAgain() async throws {
+        let t = try await open()
+        t.backend.delay = 1
+        try save("a=2", t.local)
+        try await until { t.events.list.contains { $0.direction == .up && $0.state == .running } }
+        t.edited.attach(nil)
+        t.engine.close()
+        try await until { !t.notices.list.isEmpty }
+        XCTAssertEqual(t.notices.list, [.waiting])
+        t.backend.delay = 0
+        let again = t.connect()
+        try await until { t.onServer == "a=2" && t.edited.unsent.isEmpty }
+        XCTAssertEqual(t.onServer, "a=2")
+        XCTAssertEqual(t.edited.unsent, [])
+        t.edited.close()
+        again.close()
+    }
+
+    /// The server refuses a save: said each time, not tried again by itself; the next save goes.
+    func testARefusedSaveIsTold() async throws {
+        let t = try await open()
+        t.backend.uploadError = .denied("/etc/app.conf")
+        try save("a=2", t.local)
+        try await until { !t.notices.list.isEmpty }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertEqual(t.notices.list, [.failed(FilesError.denied("/etc/app.conf").message)])
+        XCTAssertEqual(t.edited.unsent, ["app.conf"])
+        t.backend.uploadError = nil
+        try save("a=3", t.local)
+        try await until { t.notices.list.count == 2 }
+        XCTAssertEqual(t.notices.list.last, .sent)
+        XCTAssertEqual(t.onServer, "a=3")
+        t.edited.close()
+        t.engine.close()
+    }
+
+    /// No answer, and the tab still counts as connected (FTP): tried again by itself.
+    func testNoAnswerIsTriedAgain() async throws {
+        let t = try await open()
+        t.backend.uploadError = .lost
+        try save("a=2", t.local)
+        try await until { !t.notices.list.isEmpty }
+        t.backend.uploadError = nil
+        try await until { t.notices.list.count == 2 }
+        XCTAssertEqual(t.notices.list, [.waiting, .sent])
+        XCTAssertEqual(t.onServer, "a=2")
+        t.edited.close()
+        t.engine.close()
+    }
+
+    /// The cross in the transfer list: that save is let go without a word.
+    func testACancelledSaveIsLetGo() async throws {
+        let t = try await open()
+        t.backend.delay = 1
+        try save("a=2", t.local)
+        try await until { t.events.list.contains { $0.direction == .up && $0.state == .running } }
+        let id = try XCTUnwrap(t.events.list.first { $0.direction == .up }?.id)
+        t.engine.cancel(id)
+        try await until { t.edited.unsent.isEmpty }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(t.edited.unsent, [])
+        XCTAssertEqual(t.notices.list, [])
+        XCTAssertEqual(t.onServer, "a=1")
+        t.edited.close()
+        t.engine.close()
+    }
+
+    /// The tab is closed: nothing is sent or said any more, and the copies are removed.
+    func testClosing() async throws {
+        let t = try await open()
+        try save("a=2", t.local)
+        t.edited.close()
+        t.engine.close()
+        try await until(5) { !FileManager.default.fileExists(atPath: t.edited.folder.path) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: t.edited.folder.path))
+        XCTAssertEqual(t.onServer, "a=1")
+        XCTAssertEqual(t.notices.list, [])
     }
 }
 

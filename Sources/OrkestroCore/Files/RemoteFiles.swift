@@ -193,6 +193,21 @@ public enum RemoteFiles {
         }
     }
 
+    /// The name a local file gets on a server. macOS may hold «й», «ё» or "é" in two parts, the
+    /// letter and its mark; servers and other systems write it as one character. Sent as it is,
+    /// the name looks the same there and is another one: it is not found by typing it, and
+    /// "Replace" made a second file beside the first. So it is sent with whole characters — or
+    /// exactly as the server has it, when `there` (the remote folder's names, asked for only
+    /// when the name can be written in two ways) already holds it.
+    public static func nameOnServer(_ local: String, there: () -> [String]) -> String {
+        let whole = local.precomposedStringWithCanonicalMapping
+        if whole.utf8.elementsEqual(whole.decomposedStringWithCanonicalMapping.utf8) { return whole }
+        // Swift compares by the characters: both ways of writing are equal here.
+        let same = there().filter { $0 == whole }
+        if same.contains(where: { $0.utf8.elementsEqual(whole.utf8) }) { return whole }
+        return same.first ?? whole
+    }
+
     /// Remote names can't contain "/", but keep local names safe anyway.
     public static func safeLocalName(_ name: String) -> String {
         let bad: Set<Character> = ["/", "\\", ":", "*", "?", "\"", "<", ">", "|", "\0"]

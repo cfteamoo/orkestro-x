@@ -13,9 +13,9 @@ LIBS="$(pkg-config --libs $PKGS)"
 
 EXTRA=""
 if [ "$(uname)" = "Darwin" ]; then
-  EXTRA="-Wl,-rpath,$(brew --prefix)/lib -Wl,-headerpad_max_install_names -mmacosx-version-min=13.0"
+  EXTRA="-Wl,-rpath,$(brew --prefix)/lib -Wl,-headerpad_max_install_names -mmacosx-version-min=13.0 -framework CoreFoundation"
 fi
 
 CC="${CC:-clang}"
-$CC -O2 -Wall -Wno-deprecated-declarations $EXTRA -o "$OUT" helper.c clipfiles.c inbuf.c box.c $CFLAGS $LIBS
+$CC -O2 -Wall -Wno-deprecated-declarations $EXTRA -o "$OUT" helper.c clipfiles.c compose.c inbuf.c box.c $CFLAGS $LIBS
 echo "built $OUT"

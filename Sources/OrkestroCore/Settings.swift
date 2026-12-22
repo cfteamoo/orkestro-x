@@ -197,5 +197,29 @@ public struct Settings: Equatable, Sendable {
         raw[key] = .object(m)
     }
 
+    /// After a restore: the places on this Mac — the documentation folders, the download folder,
+    /// the editor — stay as `mine` has them; the file's may be another computer's. Where nothing
+    /// is chosen here (a new Mac, a new file) the file's own are taken, as far as they `exist`.
+    mutating func keepPlaces(of mine: Settings, exists: (String) -> Bool) {
+        if mine.docsFolders.isEmpty {
+            docsFolders = docsFolders.filter(exists)
+        } else {
+            docsFolders = mine.docsFolders
+            set("docsEnabled", mine.docsEnabled)
+        }
+        if !mine.string("filesDownloadDir").isEmpty {
+            set("filesDownloadDir", mine.string("filesDownloadDir"))
+            set("filesDownloadMode", mine.string("filesDownloadMode"))
+        } else if !string("filesDownloadDir").isEmpty, !exists(string("filesDownloadDir")) {
+            set("filesDownloadDir", "")
+            if string("filesDownloadMode") == "custom" { set("filesDownloadMode", "downloads") }
+        }
+        if !mine.string("filesEditor").isEmpty {
+            set("filesEditor", mine.string("filesEditor"))
+        } else if !string("filesEditor").isEmpty, !exists(string("filesEditor")) {
+            set("filesEditor", "")
+        }
+    }
+
     public var json: JSONValue { .object(raw) }
 }

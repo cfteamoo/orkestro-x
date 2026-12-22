@@ -15,6 +15,7 @@
 #include <winpr/string.h>
 
 #include "clipfiles.h"
+#include "compose.h"
 
 // ---- captured parent messages ----
 static char g_files_msg[8192];
@@ -287,6 +288,45 @@ static void test_upload(CliprdrClientContext* clip) {
   assert(!cf_has_local_files());
 }
 
+// Names from a Mac's disk with "й" and "ё" in two parts go to the server with whole characters.
+static void test_names(CliprdrClientContext* clip) {
+  const char* parts = "Счёт Йод.txt"; // "е" + U+0308, "И" + U+0306
+  const char* whole = "Счёт Йод.txt";
+  assert(strcmp(parts, whole));
+  char* c = ork_compose(whole);
+  assert(!c); // nothing to change
+#ifdef __APPLE__
+  c = ork_compose(parts);
+  assert(c && !strcmp(c, whole));
+  free(c);
+  const char* expected = whole;
+#else
+  const char* expected = parts;
+#endif
+  char dir[] = "/tmp/orkestro-cf-names-XXXXXX";
+  assert(mkdtemp(dir));
+  char path[512];
+  snprintf(path, sizeof(path), "%s/%s", dir, parts);
+  write_file(path, 5);
+  char lines[600];
+  snprintf(lines, sizeof(lines), "%s\n", path);
+  assert(cf_set_local_files(lines, strlen(lines)));
+  CLIPRDR_FORMAT_DATA_REQUEST dr;
+  memset(&dr, 0, sizeof(dr));
+  dr.requestedFormatId = CF_LOCAL_FGD_ID;
+  assert(cf_on_data_request(clip, &dr));
+  FILEDESCRIPTORW* fd = NULL;
+  UINT32 n = 0;
+  assert(cliprdr_parse_file_list(g_resp_data, g_resp_len, &fd, &n) == CHANNEL_RC_OK);
+  assert(n == 1);
+  char* name = ConvertWCharNToUtf8Alloc(fd[0].cFileName, 260, NULL);
+  assert(!strcmp(name, expected));
+  free(name);
+  free(fd);
+  cf_clear_local_files();
+  printf("names: ok\n");
+}
+
 int main(void) {
   CliprdrClientContext clip;
   memset(&clip, 0, sizeof(clip));
@@ -297,6 +337,7 @@ int main(void) {
   test_download(&clip);
   test_unsafe_name(&clip);
   test_upload(&clip);
+  test_names(&clip);
   printf("all clipfiles tests passed\n");
   return 0;
 }

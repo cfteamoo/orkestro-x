@@ -50,8 +50,6 @@ public final class FilesEngine: @unchecked Sendable {
     private var queue: [Job] = []
     private var running: [UUID: Job] = [:]
     private var closed = false
-    private var edits: [EditWatch] = []
-    private var editTimer: DispatchSourceTimer?
     private let browseQueue = DispatchQueue(label: "orkestro.files.browse")
 
     /// - parallel: how many transfers may run at the same time (1–4).
@@ -294,21 +292,31 @@ public final class FilesEngine: @unchecked Sendable {
             return transfer(base, plan: { b, _ in
                 var items: [Item] = []
                 let fm = FileManager.default
-                func walk(_ local: URL, _ remote: String) throws {
+                /// What a remote folder holds: read once, and only when a name needs it.
+                func listing(_ dir: String) -> () -> [String] {
+                    var known: [String]?
+                    return {
+                        if known == nil { known = (try? b.list(dir))?.map(\.name) ?? [] }
+                        return known ?? []
+                    }
+                }
+                func walk(_ local: URL, into dir: String, there: () -> [String]) throws {
                     var isDir: ObjCBool = false
                     guard fm.fileExists(atPath: local.path, isDirectory: &isDir) else {
                         throw FilesError.local(local.lastPathComponent)
                     }
+                    let remote = RemotePath.join(dir, RemoteFiles.nameOnServer(local.lastPathComponent, there: there))
                     if isDir.boolValue {
                         if try b.stat(remote) != .dir { try b.mkdir(remote) }
                         let names = (try? fm.contentsOfDirectory(atPath: local.path)) ?? []
-                        for n in names.sorted() { try walk(local.appendingPathComponent(n), RemotePath.join(remote, n)) }
+                        let inside = listing(remote)
+                        for n in names.sorted() { try walk(local.appendingPathComponent(n), into: remote, there: inside) }
                     } else {
                         let size = FilesEngine.localSize(local)
                         items.append(Item(remote: remote, local: local, size: size))
                     }
                 }
-                try walk(lp, RemotePath.join(remoteDir, lp.lastPathComponent))
+                try walk(lp, into: remoteDir, there: listing(remoteDir))
                 return items
             }, copy: { b, it, flag, onBytes in
                 try b.upload(it.local, to: it.remote, cancel: flag, onBytes: onBytes)
@@ -318,10 +326,10 @@ public final class FilesEngine: @unchecked Sendable {
 
     // MARK: open / edit
 
-    /// Download to a temporary folder; the caller opens it. For editing, every save of the local
-    /// file uploads it back (until the tab is closed). Returns the local file.
-    public func fetchForOpening(_ remote: String, entry: RemoteEntry, edit: Bool) async throws -> URL {
-        let dir = tmp.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    /// Download to a temporary folder; the caller opens it. A file to edit goes into `folder`,
+    /// which outlives this connection (`EditedFiles` sends its saves). Returns the local file.
+    public func fetchForOpening(_ remote: String, entry: RemoteEntry, edit: Bool, into folder: URL? = nil) async throws -> URL {
+        let dir = (folder ?? tmp).appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         } catch {
@@ -343,35 +351,13 @@ public final class FilesEngine: @unchecked Sendable {
         return local
     }
 
-    /// Upload every save of an opened file back to the server.
-    public func watchEdits(local: URL, remote: String, name: String) {
-        let w = EditWatch(local: local, remote: remote, name: name, mtime: Self.mtime(local))
-        lock.lock()
-        edits.append(w)
-        if editTimer == nil && !closed {
-            let t = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
-            t.schedule(deadline: .now() + 0.6, repeating: 0.6)
-            t.setEventHandler { [weak self] in self?.checkEdits() }
-            editTimer = t
-            t.resume()
-        }
-        lock.unlock()
-    }
-
-    final class EditWatch: @unchecked Sendable {
-        let local: URL
-        let remote: String
-        let name: String
-        var mtime: Date?
-        /// Changed on the last check: uploaded once it stays the same for one more check
-        /// (editors write in several steps).
-        var pending: Date?
-        init(local: URL, remote: String, name: String, mtime: Date?) {
-            self.local = local
-            self.remote = remote
-            self.name = name
-            self.mtime = mtime
-        }
+    /// Send a save of a file opened for editing to the server. `after` gets nil, or the error.
+    func uploadEdit(local: URL, remote: String, name: String, after: @escaping @Sendable (Error?) -> Void) {
+        let size = Self.localSize(local)
+        let base = TransferInfo(id: UUID(), direction: .up, name: name, target: remote, purpose: .edit)
+        transfer(base, plan: { _, _ in [Item(remote: remote, local: local, size: size)] },
+                 copy: { b, it, flag, onBytes in try b.upload(it.local, to: it.remote, cancel: flag, onBytes: onBytes) },
+                 after: after)
     }
 
     public static func localSize(_ url: URL) -> Int64 {
@@ -382,35 +368,6 @@ public final class FilesEngine: @unchecked Sendable {
         return 0
     }
 
-    static func mtime(_ url: URL) -> Date? {
-        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-    }
-
-    private func checkEdits() {
-        lock.lock()
-        let list = edits
-        lock.unlock()
-        for w in list {
-            // Many editors save by replacing the file: a missing file is just mid-save.
-            guard let m = Self.mtime(w.local) else { continue }
-            if m == w.mtime { continue }
-            if w.pending != m {
-                w.pending = m
-                continue
-            }
-            w.mtime = m
-            w.pending = nil
-            uploadEdit(w)
-        }
-    }
-
-    private func uploadEdit(_ w: EditWatch) {
-        let size = Self.localSize(w.local)
-        let base = TransferInfo(id: UUID(), direction: .up, name: w.name, target: w.remote, purpose: .edit)
-        transfer(base, plan: { _, _ in [Item(remote: w.remote, local: w.local, size: size)] },
-                 copy: { b, it, flag, onBytes in try b.upload(it.local, to: it.remote, cancel: flag, onBytes: onBytes) })
-    }
-
     // MARK: life
 
     public func close() {
@@ -419,9 +376,6 @@ public final class FilesEngine: @unchecked Sendable {
         let active = Array(running.values)
         let waiting = queue
         queue.removeAll()
-        editTimer?.cancel()
-        editTimer = nil
-        edits.removeAll()
         lock.unlock()
         for j in active { j.cancelFlag.cancel() }
         // Waiting rows report "canceled" (and wake whoever waits for them).

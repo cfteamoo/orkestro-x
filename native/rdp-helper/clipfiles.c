@@ -16,6 +16,7 @@
 // FERROR carries an error code ("write-failed"…); the app shows it in the chosen language.
 
 #include "clipfiles.h"
+#include "compose.h"
 #include "proto.h"
 
 #include <dirent.h>
@@ -429,7 +430,9 @@ static BOOL add_entry_locked(const char* abs, const char* rel, BOOL dir, uint64_
   fd->dwFileAttributes = dir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
   fd->nFileSizeHigh = (DWORD)(e->size >> 32);
   fd->nFileSizeLow = (DWORD)(e->size & 0xFFFFFFFFu);
-  ConvertUtf8ToWChar(rel, fd->cFileName, 259);
+  char* whole = ork_compose(rel);
+  ConvertUtf8ToWChar(whole ? whole : rel, fd->cFileName, 259);
+  free(whole);
   g_up_total += e->size;
   g_loc_n++;
   return TRUE;

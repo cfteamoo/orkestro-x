@@ -440,8 +440,11 @@ final class RdpClipboard {
         if upload {
             if done < total { uploading.insert(id) } else { uploading.remove(id) }
         }
-        if Self.quiet(total) { return }
-        if var c = cards.first(where: { $0.id == id }), c.kind == .progress, c.upload == upload {
+        let shown = cards.first { $0.id == id && $0.kind == .progress && $0.upload == upload }
+        // No card for a set of this size (Settings → Notifications) — but one that is on screen
+        // because Download was pressed on it goes on (up to 1.2-beta2 it stayed at 0 %).
+        if shown == nil, Self.quiet(total) { return }
+        if var c = shown {
             c.done = done
             c.total = total
             show(c)
@@ -504,6 +507,9 @@ final class RdpClipboard {
             if cards[i].kind == card.kind { card.started = cards[i].started }
             cards[i] = card
         } else {
+            // A card that went away under the pointer never said that the pointer left it: a new
+            // one starts afresh, or its countdown would wait for good.
+            if hoveredCard == card.id { hoveredCard = nil }
             cards.append(card)
         }
         // A Download card goes by itself, as "Not needed", after `offerSeconds` that the pointer

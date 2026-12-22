@@ -336,6 +336,7 @@ final class Sessions {
     }
 
     func close(_ id: String) {
+        files[id]?.finish()
         disconnect(id)
         ssh[id] = nil
         files[id] = nil
@@ -368,6 +369,7 @@ final class Sessions {
     func ended(_ id: String, error: String?, explain: Bool = false) {
         // Already ended and told why (e.g. its VPN went down): the late report changes nothing.
         guard let st = states[id], st.status != .error, st.status != .closed else { return }
+        files[id]?.connectionLost()
         guard let error else {
             st.status = .closed
             VpnController.shared.sessionEnded(id)

@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.96**, releases **1.0** (14 Dec) and **1.1** (20 Dec), betas **1.1-beta1 – 1.1-beta10**, **1.2-beta1 – 1.2-beta2** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.96**, releases **1.0** (14 Dec) and **1.1** (20 Dec), betas **1.1-beta1 – 1.1-beta10**, **1.2-beta1 – 1.2-beta3** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **1.2-beta3 (not checked on a Mac):** `EditedFiles` (core, tested) belongs to the file tab, not to its `FilesEngine`: it watches the local copies, sends saves through the attached engine (`attach(nil)` when the connection ends), tells `.waiting` / `.failed` / `.sent` (`FilesSession.tell`: a sticky toast, `TransferProgress.systemNotice` when not in front); `FilesSession.confirmClose` in `AppModel.close(tab:)`, `closeWarning` in the quit question. `AppModel.hourly` (a timer in AppMain, 30 s after a wake): the backup that is due, `Updates.checkIsDue`. `VaultStore.keepBeforeUpdate` 3, apart from `backupKeep`. `RemoteFiles.nameOnServer` and the RDP helper's `compose.c` (names in NFC; the server's own spelling when it has the file). `Settings.keepPlaces` in a restore into an open file. `RdpClipboard.progress` updates a card on screen also for quiet sets.
 - **1.2-beta2 (not checked on a Mac):** the tree's pencil on the selected row only, its tap a `highPriorityGesture` (a Button inside the row waited out the row's double-click gesture).
 - **1.2-beta1 (not checked on a Mac):** RdpClipboard: the Download card (`.offer`) counts down `offerSeconds` (10 s; paused under the pointer, `hoveredCard`) and is dismissed; dismissed sooner when the same server copies text or an image (`dropWaitingOffer`) or the Mac clipboard changes by the user (`check`); a cross = Not Needed; `download` turns the card into progress at once. TreeRow: the toolbar's pencil at the row's end under the pointer (connections and folders) → `model.edit`.
 - **1.1-beta10:** `Node.addressToCopy` (core, tested): the address, with ":port" when the port is not `defaultPort`, IPv6 in brackets — used by "Copy Address" in the tree; the SSH item is "Connect (New Session)".
