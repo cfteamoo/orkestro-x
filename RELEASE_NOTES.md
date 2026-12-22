@@ -1,5 +1,20 @@
 # Orkestro X release notes
 
+## 1.2-beta1
+
+- **RDP, files copied on a server above the size that is downloaded at once:** the card with
+  Download and Not Needed no longer stays until a button is pressed.
+  - It goes by itself after 10 seconds, as Not Needed; while the pointer is over it, the
+    seconds don't count.
+  - It goes sooner when it is no longer what was copied last: the same server copied something
+    else, or something was copied on the Mac.
+  - It has a cross in its corner, which is Not Needed too.
+  - Download turns it into the download's card at once.
+- **Edit in the tree:** the pointer over a connection or a folder shows the toolbar's pencil at
+  the row's end; a click opens Edit.
+
+Not checked on a Mac: the card's countdown and its pause under the pointer, the pencil in the tree.
+
 ## 1.1-beta10
 
 - Copy Address in the tree's menu copies "address:port" when the port is not the usual one of

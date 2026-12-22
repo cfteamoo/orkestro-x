@@ -17,7 +17,10 @@ import SwiftUI
 /// the helper gets those paths. The copies go when the clipboard holds something else.
 /// Files from a server: sets up to the size set in Settings → Notifications (10 MB at first) are
 /// downloaded at once into a temporary folder and put on the Mac clipboard; larger ones wait for
-/// Download on a card. Whether copies get a card at all, and from what size, is set there too.
+/// Download on a card. That card goes by itself after `offerSeconds` (not counting while the
+/// pointer is over it), and sooner when it is no longer what was copied last — the same server
+/// copied something else, or something was copied on the Mac (1.2-beta1; it stayed until a
+/// button was pressed). Whether copies get a card at all, and from what size, is set there too.
 /// Copies also move the Dock bar.
 /// A password copied in Orkestro is taken back from a server when its tab is left or the Mac
 /// clipboard is cleared.
@@ -27,6 +30,8 @@ final class RdpClipboard {
     static let shared = RdpClipboard()
 
     static let quietLimit: Int64 = 1024 * 1024
+    /// The Download card's life with no button pressed (the owner's choice, 1.2-beta1).
+    static let offerSeconds = 10.0
     static let maxImageBytes = 30 * 1024 * 1024
 
     struct Card: Identifiable, Equatable {
@@ -42,6 +47,10 @@ final class RdpClipboard {
     }
 
     private(set) var cards: [Card] = []
+    /// The card the pointer is over (ClipCards tells): its countdown waits.
+    @ObservationIgnored var hoveredCard: String?
+    /// Per session: the countdown of its Download card now; another value stops an older one.
+    @ObservationIgnored private var offerCountdowns: [String: UUID] = [:]
 
     @ObservationIgnored private var sessions: [String: WeakSession] = [:]
     @ObservationIgnored private var timer: Timer?
@@ -231,7 +240,20 @@ final class RdpClipboard {
             staged = nil
         }
         if ownCounts.remove(pb.changeCount) != nil { return }
+        // Something was copied on the Mac: a server's set waiting for Download is no longer what
+        // was copied last.
+        for id in waitingOffers() { dismiss(id) }
         offerToActive()
+    }
+
+    /// Sessions whose Download card waits for a button (not those already downloading).
+    private func waitingOffers() -> [String] {
+        cards.filter { $0.kind == .offer && offers[$0.id]?.dir == nil }.map(\.id)
+    }
+
+    /// The server copied something else: its Download card goes.
+    private func dropWaitingOffer(of s: RdpSession) {
+        if waitingOffers().contains(s.state.id) { dismiss(s.state.id) }
     }
 
     private func offerCurrent(to targets: [RdpSession]) {
@@ -285,6 +307,7 @@ final class RdpClipboard {
 
     func serverText(_ text: String, from source: RdpSession) {
         guard source.display.clipboard else { return }
+        dropWaitingOffer(of: source)
         write(from: source) { $0.setString(text, forType: .string) }
         localImage = nil
         // Copied in a background tab (a script running there, say) while another RDP tab is on
@@ -294,6 +317,7 @@ final class RdpClipboard {
 
     func serverImage(_ data: Data, dib: Bool, from source: RdpSession) {
         guard source.display.clipboard else { return }
+        dropWaitingOffer(of: source)
         let png = dib ? Self.pngFromDib(data) : data
         guard let png else {
             show(Card(id: source.state.id, kind: .error, label: "", detail: L.t("files.errors.image-unreadable")), image: true)
@@ -387,12 +411,19 @@ final class RdpClipboard {
         }
         o.dir = dir
         offers[sessionId] = o
+        offerCountdowns[sessionId] = nil
+        // The card turns into the download's at once, so its countdown can't take it.
+        if cards.contains(where: { $0.id == sessionId && $0.kind == .offer }) {
+            show(Card(id: sessionId, kind: .progress, label: o.label, total: o.bytes))
+        }
         s.send(RdpProtocol.filesDownload(into: dir.path))
     }
 
     func dismiss(_ sessionId: String) {
         sessions[sessionId]?.s?.send(RdpProtocol.filesDismiss())
         offers[sessionId] = nil
+        offerCountdowns[sessionId] = nil
+        if hoveredCard == sessionId { hoveredCard = nil }
         clearDock(sessionId)
         cards.removeAll { $0.id == sessionId }
     }
@@ -475,6 +506,23 @@ final class RdpClipboard {
         } else {
             cards.append(card)
         }
+        // A Download card goes by itself, as "Not needed", after `offerSeconds` that the pointer
+        // was not over it. A new card for the same session starts its own countdown.
+        if card.kind == .offer {
+            let token = UUID()
+            offerCountdowns[card.id] = token
+            let id = card.id
+            Task { @MainActor in
+                var left = Self.offerSeconds
+                while left > 0 {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard self.offerCountdowns[id] == token,
+                          self.cards.contains(where: { $0.id == id && $0.kind == .offer }) else { return }
+                    if self.hoveredCard != id { left -= 0.25 }
+                }
+                self.dismiss(id)
+            }
+        }
         // Results go away by themselves.
         if card.kind == .done || card.kind == .error {
             let shown = card
@@ -547,9 +595,12 @@ struct ClipCards: View {
                 HStack(alignment: .top) {
                     Text(clip.title(c)).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
-                    if c.kind != .offer && !(c.kind == .progress && !c.upload) {
-                        Button { clip.close(c) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
-                            .buttonStyle(.borderless)
+                    if !(c.kind == .progress && !c.upload) {
+                        // On a Download card the cross is "Not needed".
+                        Button { c.kind == .offer ? clip.dismiss(c.id) : clip.close(c) } label: {
+                            Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                        }
+                        .buttonStyle(.borderless)
                     }
                 }
                 if c.kind == .progress {
@@ -579,6 +630,9 @@ struct ClipCards: View {
             .background(DialogColors.notice, in: RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9).stroke(c.kind == .error ? Color.red.opacity(0.6) : Color.primary.opacity(0.08)))
             .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+            .onHover { inside in
+                if inside { clip.hoveredCard = c.id } else if clip.hoveredCard == c.id { clip.hoveredCard = nil }
+            }
         }
     }
 }

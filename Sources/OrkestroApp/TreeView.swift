@@ -141,6 +141,8 @@ struct TreeRow: View {
     let depth: Int
     @State private var renameText = ""
     @FocusState private var renameFocused: Bool
+    /// The pointer is over the row: the Edit button shows at its end.
+    @State private var hovering = false
 
     var body: some View {
         let s = model.settings
@@ -191,7 +193,20 @@ struct TreeRow: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 0)
+            // Edit, under the pointer only, for connections and folders (the owner, 22.12): the
+            // toolbar's pencil at the row's end, where nothing moves when it shows.
+            if hovering && !renaming {
+                Button { select(); model.edit(node.id) } label: {
+                    SidebarToolbar.image("properties", size: max(10, iconSize * 0.62))
+                        .foregroundStyle(active ? Color.white : Color.secondary)
+                        .frame(width: iconSize, height: iconSize)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L.t("tree.properties"))
+            }
         }
+        .onHover { hovering = $0 }
         .padding(.leading, CGFloat(depth) * 16 + 4)
         .padding(.trailing, 6)
         .frame(height: rowHeight)
