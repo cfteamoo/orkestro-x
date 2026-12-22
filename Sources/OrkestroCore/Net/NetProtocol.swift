@@ -21,6 +21,8 @@ public enum NetMessage {
     public static let fileData: UInt8 = 7
     /// The file could not be read: id (4 bytes) + the text.
     public static let fileError: UInt8 = 8
+    /// So many more bytes of the shell's output are on the screen (4 bytes).
+    public static let shown: UInt8 = 9
 
     // helper → app
     /// NetHostKey (SSH, SFTP); an empty payload when the key could not be read.

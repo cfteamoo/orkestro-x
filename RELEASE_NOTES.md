@@ -1,5 +1,24 @@
 # Orkestro X release notes
 
+## 1.2-beta4
+
+- **Questions no longer stop the picture.** While "Switch the VPN to…?", "Orkestro … is ready to
+  install" or another question about an update was open, RDP pictures and terminals stood still in
+  every tab until it was answered.
+- **SSH, output without a pause** (`cat` of a large file, a fast log): Ctrl+C and other keys reach
+  the server at once, and the output ends soon after. Keys used to wait for a pause in the output,
+  and the text already received, however much, ran on after Ctrl+C. Orkestro now takes no more
+  from the server than the terminal shows.
+- SSH: output that arrived while a key was being sent could stay unseen until the next output, up
+  to ten seconds; a very long paste into a program that writes it back could stop halfway.
+- **The terminal's colours** follow macOS when it switches between light and dark by itself. They
+  changed only with the next change of a setting.
+- **An update put off with Later** is installed when Orkestro is closed and Orkestro stays closed;
+  it used to open again by itself. After Restart it opens, as before.
+
+Not checked on a Mac: the pictures behind a question, Ctrl+C in a fast output, the terminal's
+colours at the switch, Later.
+
 ## 1.2-beta3
 
 - **Files edited on a server (SFTP, FTP): no save is lost without a word.**

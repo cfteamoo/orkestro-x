@@ -61,7 +61,7 @@ struct SystemVpnOps: VpnOps {
     }
 
     func confirmSwitch(name: String, other: String, sessions: Int) async -> Bool {
-        await MainActor.run {
+        await outsideTask {
             let a = NSAlert()
             a.alertStyle = .warning
             a.messageText = L.t("vpn.switchQuestion", name.vpnShown)

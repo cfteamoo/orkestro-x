@@ -808,6 +808,84 @@ final class LiveBehaviourTests: XCTestCase {
         conn.queue.sync { conn.closeNow() }
     }
 
+    /// The server sends without a pause: Ctrl+C typed meanwhile still gets through (the loop
+    /// used to read until there was nothing left, and only then looked at the keys).
+    func testKeysGetThroughAFlood() throws {
+        guard let port = env["ORKX_SSH_PORT"].flatMap(Int.init) else { throw XCTSkip("no test sshd") }
+        let conn = SshConnection()
+        try conn.connect(host: "127.0.0.1", port: port, timeout: 5, password: password)
+        try conn.authenticate(user: user, password: password)
+        let shell = SshShell(conn: conn)
+        try shell.open(cols: 80, rows: 24)
+        let tail = Locked("")
+        let count = Locked(0)
+        shell.onData = { d in
+            count.mutate { $0 += d.count }
+            tail.mutate { $0 = String(($0 + String(decoding: d, as: UTF8.self)).suffix(4000)) }
+        }
+        let ended = expectation(description: "loop ended")
+        conn.queue.async {
+            shell.run()
+            ended.fulfill()
+        }
+        func wait(_ seconds: Double, _ done: () -> Bool) -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { if done() { return true }; usleep(2000) }
+            return false
+        }
+        shell.write(Data("yes flood\n".utf8))
+        XCTAssertTrue(wait(10) { count.value > 2_000_000 })
+        shell.write(Data([3]))
+        shell.write(Data("echo end-$((40+2))\n".utf8))
+        XCTAssertTrue(wait(5) { tail.value.contains("end-42") }, "Ctrl+C did not stop the flood")
+        shell.stop()
+        self.wait(for: [ended], timeout: 3)
+        conn.queue.sync { conn.closeNow() }
+    }
+
+    /// A long text pasted into a program that writes it back: the echo is read while the rest
+    /// of the text waits for room at the server, and all of it comes back.
+    func testALongPasteComesBackWhole() throws {
+        guard let port = env["ORKX_SSH_PORT"].flatMap(Int.init) else { throw XCTSkip("no test sshd") }
+        let conn = SshConnection()
+        try conn.connect(host: "127.0.0.1", port: port, timeout: 5, password: password)
+        try conn.authenticate(user: user, password: password)
+        let shell = SshShell(conn: conn)
+        try shell.open(cols: 80, rows: 24)
+        let count = Locked(0)
+        let tail = Locked("")
+        shell.onData = { d in
+            count.mutate { $0 += d.count }
+            tail.mutate { $0 = String(($0 + String(decoding: d, as: UTF8.self)).suffix(4000)) }
+        }
+        let ended = expectation(description: "loop ended")
+        conn.queue.async {
+            shell.run()
+            ended.fulfill()
+        }
+        func wait(_ seconds: Double, _ done: () -> Bool) -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { if done() { return true }; usleep(2000) }
+            return false
+        }
+        // The terminal's own echo is off, the program sends every line back.
+        shell.write(Data("stty -echo; echo ready-$((40+2)); cat\n".utf8))
+        XCTAssertTrue(wait(10) { tail.value.contains("ready-42") })
+        let before = count.value
+        // 3 MB: more than the windows of both sides together.
+        let line = String(repeating: "x", count: 99) + "\n"
+        let lines = 30_000
+        shell.write(Data(String(repeating: line, count: lines).utf8))
+        // Each line comes back with "\r\n".
+        XCTAssertTrue(wait(60) { count.value - before >= lines * 101 }, "\(count.value - before) of \(lines * 101) bytes came back")
+        shell.write(Data([3]))
+        shell.write(Data("echo end-$((40+2))\n".utf8))
+        XCTAssertTrue(wait(10) { tail.value.contains("end-42") })
+        shell.stop()
+        self.wait(for: [ended], timeout: 3)
+        conn.queue.sync { conn.closeNow() }
+    }
+
     /// stop() before the loop has started still stops it, and abort() after the socket is
     /// closed touches nothing.
     func testShellStopBeforeRunAndAbortAfterClose() throws {

@@ -203,6 +203,19 @@ public final class SshShell: @unchecked Sendable {
     public var onData: (@Sendable (Data) -> Void)?
     public var onClose: (@Sendable (String?) -> Void)?
 
+    /// How many bytes may be on their way to the screen: with that many given to `onData` and
+    /// not yet reported by shown(), nothing more is taken from the server, and SSH makes the
+    /// server wait. (Without it the output of a `cat` piled up in the app and ran on long after
+    /// Ctrl+C.) nil: whoever gets the bytes keeps up by itself. Set before run().
+    public var maxUnshown: Int?
+    private var unshown = 0
+    /// Bytes read in one round of the loop: then typed keys, a resize and stop() have their turn,
+    /// also while the server sends without a pause.
+    private static let roundSize = 128 * 1024
+    /// How far the server may send ahead of what is read (SSH's own window): these bytes are
+    /// still shown after Ctrl+C.
+    private static let window = 256 * 1024
+
     public init(conn: SshConnection) {
         self.conn = conn
         let made = makeWakePipe()
@@ -219,7 +232,7 @@ public final class SshShell: @unchecked Sendable {
     public func open(cols: Int, rows: Int, term: String = "xterm-256color") throws {
         guard let session = conn.session else { throw SshError.closed }
         channel = libssh2_channel_open_ex(
-            session, "session", 7, UInt32(2 * 1024 * 1024), 32768, nil, 0)
+            session, "session", 7, UInt32(Self.window), 32768, nil, 0)
         guard let channel else { throw SshError.channel(conn.lastError()) }
         _ = libssh2_channel_setenv_ex(channel, "LANG", 4, "en_US.UTF-8", 11)
         if libssh2_channel_request_pty_ex(channel, term, UInt32(term.utf8.count), nil, 0, Int32(cols), Int32(rows), 0, 0) != 0 {
@@ -244,6 +257,39 @@ public final class SshShell: @unchecked Sendable {
         signalWake(wakeWrite)
     }
 
+    /// `count` more bytes of the output are on the screen (see `maxUnshown`).
+    public func shown(_ count: Int) {
+        lock.lock()
+        let was = isFull
+        unshown = max(0, unshown - count)
+        let wake = was && !isFull
+        lock.unlock()
+        if wake { signalWake(wakeWrite) }
+    }
+
+    /// Under `lock`.
+    private var isFull: Bool { maxUnshown.map { unshown >= $0 } ?? false }
+
+    /// `count` bytes go to `onData`: is the limit reached with them?
+    private func handingOver(_ count: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard maxUnshown != nil else { return false }
+        unshown += count
+        return isFull
+    }
+
+    /// libssh2 has a packet that did not go out whole: it waits for the socket to be writable.
+    private func goesOut(_ session: OpaquePointer) -> Bool {
+        libssh2_session_block_directions(session) & LIBSSH2_SESSION_BLOCK_OUTBOUND != 0
+    }
+
+    /// A tenth of a second at most, so that stop() is seen.
+    private func waitWritable() {
+        var fd = pollfd(fd: conn.fd, events: Int16(POLLOUT), revents: 0)
+        _ = poll(&fd, 1, 100)
+    }
+
     /// The read/write loop (non-blocking libssh2 + poll). Runs on conn.queue until closed.
     /// It sleeps until the server sends something, a key is typed, the window is resized or
     /// the shell is stopped — and wakes by itself only for the keepalive, every 10 seconds.
@@ -258,27 +304,85 @@ public final class SshShell: @unchecked Sendable {
         var buf = [CChar](repeating: 0, count: 32768)
         var lastKeepalive = Date()
         var closeReason: String?
+        // There may be output that poll() doesn't tell of: libssh2 has taken it off the socket
+        // (while the shell was started, or in a round that ended before all was read).
+        var more = true
+        // What was typed and the server has not taken yet.
+        var sending: [UInt8] = []
+        var sent = 0
         loop: while isRunning {
+            lock.lock()
+            let full = isFull
+            lock.unlock()
+            // While the limit is reached the socket is not looked at: what lies unread in it
+            // would wake the loop all the time. Typed bytes that wait for room at the server
+            // do look: the word that there is room comes through it.
+            var events = full && sending.isEmpty ? 0 : Int16(POLLIN)
             // libssh2 may have something of its own left to send (a window adjustment, a new
             // key): then the socket becoming writable is a reason to wake too.
-            var events = Int16(POLLIN)
-            if libssh2_session_block_directions(session) & LIBSSH2_SESSION_BLOCK_OUTBOUND != 0 { events |= Int16(POLLOUT) }
-            var fds = [pollfd(fd: conn.fd, events: events, revents: 0), pollfd(fd: wakeRead, events: Int16(POLLIN), revents: 0)]
+            if goesOut(session) { events |= Int16(POLLOUT) }
+            var fds = [pollfd(fd: events == 0 ? -1 : conn.fd, events: events, revents: 0),
+                       pollfd(fd: wakeRead, events: Int16(POLLIN), revents: 0)]
             let untilKeepalive = 10 - Date().timeIntervalSince(lastKeepalive)
             let timeout: Int32 = wakeRead >= 0 ? Int32(max(0, min(10, untilKeepalive)) * 1000) + 1 : 30
-            _ = poll(&fds, 2, timeout)
+            _ = poll(&fds, 2, more && !full ? 0 : timeout)
             drainWake(wakeRead)
             lock.lock()
             turns += 1
+            for d in outbox { sending.append(contentsOf: d) }
+            outbox.removeAll()
+            let size = pendingSize
+            pendingSize = nil
             lock.unlock()
-            // Read everything available.
-            while true {
+
+            // First what the user does, then the output: sending takes in what the server has
+            // sent meanwhile, and the reading after it finds that.
+            if let (c, r) = size {
+                while libssh2_channel_request_pty_size_ex(channel, Int32(c), Int32(r), 0, 0) == LIBSSH2_ERROR_EAGAIN { usleep(1000) }
+            }
+            while sent < sending.count && isRunning {
+                let n = sending.withUnsafeBufferPointer { ptr -> Int in
+                    ptr.baseAddress!.advanced(by: sent).withMemoryRebound(to: CChar.self, capacity: sending.count - sent) {
+                        libssh2_channel_write_ex(channel, 0, $0, sending.count - sent)
+                    }
+                }
+                if n > 0 {
+                    sent += n
+                } else if n == 0 || n == Int(LIBSSH2_ERROR_EAGAIN) {
+                    // The server has no room (a long text pasted, and it waits for its output to
+                    // be read): the output's turn, the rest goes later.
+                    if !goesOut(session) { break }
+                    // A packet went out in part: libssh2 takes nothing else until it is through.
+                    waitWritable()
+                } else {
+                    closeReason = conn.lastError()
+                    break loop
+                }
+            }
+            if sent == sending.count {
+                sending.removeAll()
+                sent = 0
+            }
+            if Date().timeIntervalSince(lastKeepalive) > 10 {
+                var next: Int32 = 0
+                _ = libssh2_keepalive_send(session, &next)
+                lastKeepalive = Date()
+            }
+
+            // The output: a round's piece at most, nothing while the limit is reached.
+            if full { continue }
+            more = false
+            var left = Self.roundSize
+            while left > 0 && isRunning {
                 let n = libssh2_channel_read_ex(channel, 0, &buf, buf.count)
                 if n > 0 {
-                    let d = buf.withUnsafeBytes { Data($0.prefix(n)) }
-                    onData?(d)
+                    // Counted before it is handed over: the word that it is shown may come at once.
+                    left = handingOver(n) ? 0 : left - n
+                    more = left <= 0
+                    onData?(buf.withUnsafeBytes { Data($0.prefix(n)) })
                 } else if n == Int(LIBSSH2_ERROR_EAGAIN) {
-                    break
+                    if !goesOut(session) { break }
+                    waitWritable()
                 } else if n < 0 {
                     closeReason = conn.lastError()
                     break loop
@@ -286,33 +390,8 @@ public final class SshShell: @unchecked Sendable {
                     break
                 }
             }
+            // (Not while there is output left to read: libssh2 says "no" then.)
             if libssh2_channel_eof(channel) != 0 { break }
-            lock.lock()
-            let out = outbox
-            outbox.removeAll()
-            let size = pendingSize
-            pendingSize = nil
-            lock.unlock()
-            if let (c, r) = size {
-                while libssh2_channel_request_pty_size_ex(channel, Int32(c), Int32(r), 0, 0) == LIBSSH2_ERROR_EAGAIN { usleep(1000) }
-            }
-            for d in out {
-                var offset = 0
-                let bytes = [UInt8](d)
-                while offset < bytes.count && isRunning {
-                    let n = bytes.withUnsafeBufferPointer { ptr -> Int in
-                        ptr.baseAddress!.advanced(by: offset).withMemoryRebound(to: CChar.self, capacity: bytes.count - offset) {
-                            libssh2_channel_write_ex(channel, 0, $0, bytes.count - offset)
-                        }
-                    }
-                    if n > 0 { offset += n } else if n == Int(LIBSSH2_ERROR_EAGAIN) { usleep(1000) } else { closeReason = conn.lastError(); break loop }
-                }
-            }
-            if Date().timeIntervalSince(lastKeepalive) > 10 {
-                var next: Int32 = 0
-                _ = libssh2_keepalive_send(session, &next)
-                lastKeepalive = Date()
-            }
         }
         lock.lock()
         let wasRunning = running

@@ -226,7 +226,8 @@ final class NetLink: @unchecked Sendable {
 }
 
 /// An SSH shell that runs in a network helper. The same use as SshShell: write, resize, onData,
-/// onClose.
+/// onClose — and shown() for the output that is on the screen: the helper stops reading from the
+/// server when `maxUnshown` bytes wait for it.
 public final class RemoteShell: @unchecked Sendable {
     private let link = NetLink()
     private let lock = NSLock()
@@ -241,6 +242,14 @@ public final class RemoteShell: @unchecked Sendable {
     private var endDelivered = false
     private var stopped = false
     private var size: (cols: Int, rows: Int)?
+    /// Shown and not yet reported to the helper.
+    private var unreported = 0
+
+    /// The output on its way to the screen, at most.
+    public static let maxUnshown = 256 * 1024
+    /// Reported in portions, not at every key's echo. Less than `maxUnshown`, or the helper
+    /// would wait for good.
+    private static let reportEvery = 64 * 1024
 
     public init() {}
 
@@ -334,6 +343,19 @@ public final class RemoteShell: @unchecked Sendable {
 
     public func write(_ data: Data) {
         link.helper.send(NetMessage.frame(NetMessage.input, data))
+    }
+
+    /// `count` more bytes given to `onData` are on the screen.
+    public func shown(_ count: Int) {
+        lock.lock()
+        unreported += count
+        let report = unreported >= Self.reportEvery ? unreported : 0
+        if report > 0 { unreported = 0 }
+        lock.unlock()
+        guard report > 0 else { return }
+        var p = Data(capacity: 4)
+        NetMessage.appendU32(&p, UInt32(clamping: report))
+        link.helper.send(NetMessage.frame(NetMessage.shown, p))
     }
 
     public func resize(cols: Int, rows: Int) {

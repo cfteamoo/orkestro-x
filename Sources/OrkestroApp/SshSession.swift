@@ -31,6 +31,12 @@ final class SshSession: NSObject, TerminalViewDelegate {
         terminal.font = NSFont.monospacedSystemFont(ofSize: CGFloat(s.int("sshFontSize")), weight: .regular)
         terminal.optionAsMetaKey = s.bool("sshOptionMeta")
         terminal.changeScrollback(s.int("sshScrollback"))
+        applyColors()
+    }
+
+    /// The colours alone: also when macOS switches between light and dark by itself.
+    func applyColors() {
+        let s = AppModel.shared.settings
         let theme = state.node.option("termTheme") ?? s.string("terminalTheme")
         let dark: Bool
         switch theme {
@@ -40,7 +46,9 @@ final class SshSession: NSObject, TerminalViewDelegate {
             let appTheme = s.string("theme")
             dark = appTheme == "dark" || (appTheme == "system" && NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
         }
-        terminal.nativeBackgroundColor = dark ? NSColor(white: 0.11, alpha: 1) : .white
+        let background: NSColor = dark ? NSColor(white: 0.11, alpha: 1) : .white
+        terminal.nativeBackgroundColor = background
+        state.terminalBackground = background
         terminal.nativeForegroundColor = dark ? NSColor(white: 0.9, alpha: 1) : NSColor(white: 0.1, alpha: 1)
         // Caret as in Orkestro: light grey on dark, near-black on light (not the accent color).
         terminal.caretColor = dark ? NSColor(white: 0.9, alpha: 1) : NSColor(white: 0.1, alpha: 1)
@@ -82,9 +90,13 @@ final class SshSession: NSObject, TerminalViewDelegate {
         }
         everReady = true
         let tid = state.id
-        sh.onData = { [weak self] data in
+        sh.onData = { [weak self, weak sh] data in
             let bytes = [UInt8](data)
-            DispatchQueue.main.async { self?.terminal.feed(byteArray: bytes[...]) }
+            DispatchQueue.main.async {
+                self?.terminal.feed(byteArray: bytes[...])
+                // The helper reads on from the server only as fast as the terminal shows.
+                sh?.shown(bytes.count)
+            }
         }
         let me = ObjectIdentifier(sh)
         sh.onClose = { [weak self] reason in
@@ -161,6 +173,7 @@ final class SshSession: NSObject, TerminalViewDelegate {
 /// The terminal tab: the terminal view, or the connecting / ended screen over it.
 struct TerminalTab: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
     let tabId: String
 
     var body: some View {
@@ -181,7 +194,7 @@ struct TerminalTab: View {
                 if let s = Sessions.shared.ssh[tabId] {
                     TerminalHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
                         .padding(6)
-                        .background(Color(nsColor: s.terminal.nativeBackgroundColor), ignoresSafeAreaEdges: [])
+                        .background(Color(nsColor: s.state.terminalBackground), ignoresSafeAreaEdges: [])
                 }
             }
             // The first connection (or a first one that failed): the connecting screen.
@@ -190,6 +203,9 @@ struct TerminalTab: View {
             }
         }
         .onChange(of: model.settings) { Sessions.shared.ssh[tabId]?.applySettings() }
+        // Dark in the evening, light in the morning (macOS, "Auto"): the terminal goes with the
+        // app at once, not with the next change of a setting.
+        .onChange(of: scheme) { Sessions.shared.ssh[tabId]?.applyColors() }
     }
 }
 

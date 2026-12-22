@@ -24,6 +24,8 @@ final class SessionState {
     /// "Connect As…": the saved user name and password are not used; the tab asks for them
     /// (once — "Reconnect" goes with what was typed).
     var asAnother = false
+    /// SSH: the terminal's background, for the margin around it.
+    var terminalBackground: NSColor = .textBackgroundColor
     /// SSH: folder to `cd` into once the shell is up ("Open in Terminal" from a file tab).
     var startDir: String?
 

@@ -102,7 +102,7 @@ struct HomeView: View {
         let vpn = VpnController.shared
         return HStack(spacing: 14) {
             if let latest = updates.available {
-                Button(L.t("home.updateAvailable", latest.version)) { updates.askDownload(latest) }
+                Button(L.t("home.updateAvailable", latest.version)) { Task { await updates.askDownload(latest) } }
                     .buttonStyle(.link)
             } else {
                 Text(L.t("home.version", model.version))

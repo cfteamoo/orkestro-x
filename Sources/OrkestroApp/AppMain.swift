@@ -91,7 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = ([L.t("main.quitDetail")] + warnings).joined(separator: "\n\n")
             alert.addButton(withTitle: L.t("main.quitButton"))
             alert.addButton(withTitle: L.t("common.cancel"))
-            if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
+            if alert.runModal() != .alertFirstButtonReturn {
+                Updates.shared.quitCancelled()
+                return .terminateCancel
+            }
         }
         Sessions.shared.closeAll()
         // A password copied from the tree doesn't outlive the app on the clipboard.

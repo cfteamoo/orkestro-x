@@ -186,7 +186,7 @@ final class ImportExport {
         a.messageText = title
         a.informativeText = lines.joined(separator: "\n")
         a.alertStyle = style
-        if let w = NSApp.keyWindow { a.beginSheetModal(for: w) } else { a.runModal() }
+        if let w = NSApp.keyWindow { a.beginSheetModal(for: w) } else { Task { _ = await a.confirmed() } }
     }
 }
 

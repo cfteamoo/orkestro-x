@@ -24,6 +24,9 @@ final class Updates {
     @ObservationIgnored private var downloadNotice: UUID?
     /// The script that swaps the app when it quits (an update is ready).
     @ObservationIgnored private var pendingSwap: URL?
+    /// Restart was pressed: the new version is opened once it is in place. After Later it is put
+    /// in place when the app quits and stays closed.
+    @ObservationIgnored private var openAfterSwap = false
     private(set) var available: Release?
     private(set) var statusText = ""
     /// The last check that got an answer.
@@ -57,7 +60,10 @@ final class Updates {
                 if let latest, UpdateCheck.compare(latest.version, current) > 0 {
                     available = latest
                     statusText = L.t("app.updateAvailable", latest.version)
-                    if !silent { askDownload(latest) }
+                    if !silent {
+                        checking = false
+                        await askDownload(latest)
+                    }
                 } else {
                     available = nil
                     statusText = L.t("settings.upToDate")
@@ -70,14 +76,14 @@ final class Updates {
         }
     }
 
-    func askDownload(_ r: Release) {
+    func askDownload(_ r: Release) async {
         let canInstall = r.dmg != nil && r.sha256 != nil
         let a = NSAlert()
         a.messageText = L.t("app.updateAvailable", r.version)
         a.informativeText = canInstall ? L.t("updates.installQuestion") : L.t("app.openDownloadPage")
         a.addButton(withTitle: canInstall ? L.t("updates.install") : L.t("common.download"))
         a.addButton(withTitle: L.t("common.later"))
-        guard a.runModal() == .alertFirstButtonReturn else { return }
+        guard await a.confirmed() else { return }
         if canInstall { install(r) } else { openDownload(r) }
     }
 
@@ -134,7 +140,8 @@ final class Updates {
                 // waits for another task (taking the VPNs down, then the swap) that cannot start
                 // until this one ends — 0.90 – 0.91 hung so, "quitting" for good. From the run
                 // loop, as ⌘Q comes, the quit goes as usual (0.92).
-                if a.runModal() == .alertFirstButtonReturn {
+                if await a.confirmed() {
+                    openAfterSwap = true
                     NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
                 }
             } catch {
@@ -173,7 +180,7 @@ final class Updates {
         a.informativeText = why
         a.addButton(withTitle: L.t("updates.openPage"))
         a.addButton(withTitle: L.t("common.cancel"))
-        if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(r.page) }
+        Task { if await a.confirmed() { NSWorkspace.shared.open(r.page) } }
     }
 
     /// Mounts the .dmg, copies the app in it beside `current` under a hidden name and lets the
@@ -222,24 +229,27 @@ final class Updates {
         let text = """
             #!/bin/sh
             trap '' HUP TERM
+            # "open": the app is opened when all is done; anything else: it stays closed.
+            wanted="$1"
+            start() { if [ "$wanted" = open ]; then open "$1"; fi; }
             exec >> \(q(log.path)) 2>&1
             echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') update: waiting for the app to quit"
             while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.3; done
             rm -rf \(q(back))
             if ! mv \(q(current.path)) \(q(back)); then
-              echo "update: the old app could not be moved aside; it is opened again"
-              open \(q(current.path))
+              echo "update: the old app could not be moved aside; it stays"
+              start \(q(current.path))
               exit 1
             fi
             if [ \(q(dest.path)) != \(q(current.path)) ] && [ -e \(q(dest.path)) ]; then rm -rf \(q(dest.path)); fi
             if mv \(q(staged.path)) \(q(dest.path)); then
               rm -rf \(q(back))
               echo "update: done"
-              open \(q(dest.path))
+              start \(q(dest.path))
             else
-              echo "update: the new app could not be put in place; the old one is opened again"
+              echo "update: the new app could not be put in place; the old one is back"
               mv \(q(back)) \(q(current.path))
-              open \(q(current.path))
+              start \(q(current.path))
             fi
             rm -f "$0"
 
@@ -249,6 +259,9 @@ final class Updates {
         pendingSwap = script
     }
 
+    /// The quit after Restart was called off (open connections): the next quit is an ordinary one.
+    func quitCancelled() { openAfterSwap = false }
+
     /// Called as the app quits (applicationShouldTerminate): starts the swap, if an update is
     /// ready. The script runs as a job of its own (`set -m`: its own process group, its parent
     /// shell gone at once), so that nothing ended with the app ends it too.
@@ -257,7 +270,7 @@ final class Updates {
         pendingSwap = nil
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "set -m; /bin/sh \"$0\" </dev/null >/dev/null 2>&1 &", script.path]
+        p.arguments = ["-c", "set -m; /bin/sh \"$0\" \"$1\" </dev/null >/dev/null 2>&1 &", script.path, openAfterSwap ? "open" : "stay"]
         do { try p.run() } catch { Log.shared.warn("update: the swap did not start: \(error)") }
     }
 }

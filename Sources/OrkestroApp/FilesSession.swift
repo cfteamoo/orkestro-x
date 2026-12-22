@@ -298,7 +298,8 @@ final class FilesSession {
             // A link the server couldn't resolve: try it as a folder first.
             let p = full(e)
             Task {
-                if (try? await engine.list(p)) != nil { go(p) } else { activateFile(e) }
+                // A download may ask for its folder.
+                if (try? await engine.list(p)) != nil { go(p) } else { await outsideTask { self.activateFile(e) } }
             }
             return
         }

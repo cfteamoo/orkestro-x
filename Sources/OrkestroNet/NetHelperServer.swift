@@ -92,6 +92,9 @@ public final class NetHelperServer: @unchecked Sendable {
             let b = [UInt8](payload)
             guard b.count >= 4 else { return }
             currentShell()?.resize(cols: Int(b[0]) << 8 | Int(b[1]), rows: Int(b[2]) << 8 | Int(b[3]))
+        case NetMessage.shown:
+            guard let n = NetMessage.u32([UInt8](payload.prefix(4)), 0) else { return }
+            currentShell()?.shown(Int(n))
         case NetMessage.request:
             guard let r = NetMessage.decode(NetRequest.self, payload) else { return }
             // Known before the work starts, so a cancel that follows at once finds it.
@@ -195,6 +198,7 @@ public final class NetHelperServer: @unchecked Sendable {
                 try sh.open(cols: s.cols, rows: s.rows)
             }
             sh.onData = { [weak self] d in self?.send(NetMessage.frame(NetMessage.output, d)) }
+            sh.maxUnshown = RemoteShell.maxUnshown
             sh.onClose = { [weak self] reason in
                 self?.send(NetMessage.frame(NetMessage.closed, Data((reason ?? "").utf8)))
                 endProcess()

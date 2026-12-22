@@ -353,6 +353,53 @@ extension LiveFilesTests {
         shell.stop()
     }
 
+    /// The output goes no faster than it is shown: with nothing shown the helper stops at its
+    /// limit, Ctrl+C still gets through, and little is left to show after it.
+    func testOutputWaitsUntilItIsShown() async throws {
+        guard let port = env["ORKX_SSH_PORT"].flatMap(Int.init) else { throw XCTSkip("no test sshd") }
+        let shell = RemoteShell()
+        try await shell.connect(executable: try helper(), start: start(.ssh, port: port)) { _ in true }
+        let count = Locked(0)
+        let tail = Locked("")
+        let showing = Locked(true)
+        shell.onData = { d in
+            count.mutate { $0 += d.count }
+            tail.mutate { $0 = String(($0 + String(decoding: d, as: UTF8.self)).suffix(4000)) }
+            if showing.value { shell.shown(d.count) }
+        }
+        func until(_ seconds: Double, _ done: () -> Bool) async throws -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { if done() { return true }; try await Task.sleep(nanoseconds: 5_000_000) }
+            return false
+        }
+        // Shown at once, as much as it likes: many times the limit goes through.
+        shell.write(Data("head -c 5000000 /dev/zero | tr '\\0' 'x'; echo; echo all-$((40+2))\n".utf8))
+        let all = try await until(30) { tail.value.contains("all-42") }
+        XCTAssertTrue(all)
+        XCTAssertGreaterThan(count.value, 5_000_000)
+
+        // Nothing is shown any more: the flood stops at the limit.
+        showing.mutate { $0 = false }
+        let before = count.value
+        shell.write(Data("yes flood\n".utf8))
+        let filled = try await until(10) { count.value - before >= RemoteShell.maxUnshown - 64 * 1024 }
+        XCTAssertTrue(filled)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let held = count.value - before
+        XCTAssertLessThanOrEqual(held, RemoteShell.maxUnshown + 64 * 1024)
+
+        // Ctrl+C reaches the server meanwhile; then everything is shown.
+        shell.write(Data([3]))
+        try await Task.sleep(nanoseconds: 300_000_000)
+        showing.mutate { $0 = true }
+        shell.shown(held)
+        shell.write(Data("echo end-$((40+2))\n".utf8))
+        let end = try await until(10) { tail.value.contains("end-42") }
+        XCTAssertTrue(end)
+        XCTAssertLessThan(count.value - before - held, 1_000_000, "still to be shown after Ctrl+C")
+        shell.stop()
+    }
+
     func testTransfersThroughTheHelper() async throws {
         guard let port = env["ORKX_SSH_PORT"].flatMap(Int.init) else { throw XCTSkip("no test sshd") }
         let b = try await RemoteBackend.connect(executable: try helper(), start: start(.sftp, port: port), trustKey: { _ in true })
