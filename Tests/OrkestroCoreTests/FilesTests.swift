@@ -389,11 +389,14 @@ final class EditedFilesTests: XCTestCase {
     }
 
     private var clock = Date()
-    /// A save in the editor: a new content and a newer time.
+    /// A save in the editor: a new content and a newer time, in one step (as editors do it: a
+    /// new file takes the old one's place). In two steps it could be seen as two saves.
     private func save(_ text: String, _ url: URL) throws {
-        try Data(text.utf8).write(to: url)
+        let new = url.deletingLastPathComponent().appendingPathComponent("saving-\(UUID().uuidString)")
+        try Data(text.utf8).write(to: new)
         clock = clock.addingTimeInterval(5)
-        try FileManager.default.setAttributes([.modificationDate: clock], ofItemAtPath: url.path)
+        try FileManager.default.setAttributes([.modificationDate: clock], ofItemAtPath: new.path)
+        XCTAssertEqual(rename(new.path, url.path), 0)
     }
 
     private struct Tab {
@@ -471,7 +474,7 @@ final class EditedFilesTests: XCTestCase {
     /// The connection drops while a save is on its way.
     func testAnUploadCutOffGoesAgain() async throws {
         let t = try await open()
-        t.backend.delay = 1
+        t.backend.delay = 5 // cut off long before
         try save("a=2", t.local)
         try await until { t.events.list.contains { $0.direction == .up && $0.state == .running } }
         t.edited.attach(nil)
@@ -522,7 +525,7 @@ final class EditedFilesTests: XCTestCase {
     /// The cross in the transfer list: that save is let go without a word.
     func testACancelledSaveIsLetGo() async throws {
         let t = try await open()
-        t.backend.delay = 1
+        t.backend.delay = 5 // cut off long before
         try save("a=2", t.local)
         try await until { t.events.list.contains { $0.direction == .up && $0.state == .running } }
         let id = try XCTUnwrap(t.events.list.first { $0.direction == .up }?.id)
