@@ -879,6 +879,8 @@ final class LiveBehaviourTests: XCTestCase {
         // Each line comes back with "\r\n".
         XCTAssertTrue(wait(60) { count.value - before >= lines * 101 }, "\(count.value - before) of \(lines * 101) bytes came back")
         shell.write(Data([3]))
+        // Sent at once, the next line could still be read by the program that is ending.
+        usleep(500_000)
         shell.write(Data("echo end-$((40+2))\n".utf8))
         XCTAssertTrue(wait(10) { tail.value.contains("end-42") })
         shell.stop()
