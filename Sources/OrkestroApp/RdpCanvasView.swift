@@ -21,6 +21,10 @@ final class RdpCanvasView: NSView {
     /// At most one Metal draw per display refresh, and only when something changed.
     private var link: CADisplayLink?
     private var needsFrame = false
+    /// The tab can't be seen: frames are kept, not drawn; the last one is drawn when it can.
+    var paused = false {
+        didSet { if oldValue && !paused { present() } }
+    }
     /// Remote pixels per point (from the geometry), and whether the resolution is fixed.
     var ratio: Double = 1
     var fixed = false
@@ -104,6 +108,7 @@ final class RdpCanvasView: NSView {
 
     /// A whole frame has arrived: show it at once (never half-updated).
     func present() {
+        if paused { return }
         if metal != nil {
             requestFrame()
             return
@@ -157,12 +162,12 @@ final class RdpCanvasView: NSView {
 
     private func requestFrame() {
         needsFrame = true
-        link?.isPaused = false
+        if !paused { link?.isPaused = false }
     }
 
     /// The display's refresh: draw the frame if it changed, then rest until the next change.
     @objc private func tick() {
-        guard needsFrame, let metal, let fb = framebuffer, let base = fb.data else {
+        guard needsFrame, !paused, let metal, let fb = framebuffer, let base = fb.data else {
             link?.isPaused = true
             return
         }
@@ -232,6 +237,7 @@ final class RdpCanvasView: NSView {
             startLink()
         }
         session?.viewChanged()
+        session?.checkVisibility()
         sizeMayBeReal()
     }
 

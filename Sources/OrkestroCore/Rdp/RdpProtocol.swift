@@ -167,6 +167,8 @@ public enum RdpProtocol {
     public static func certAnswer(_ accept: Bool) -> Data { message(14, [accept ? 1 : 0]) }
     /// The first message after the start: the password (may be empty).
     public static func password(_ password: String) -> Data { message(15, Array(password.utf8)) }
+    /// Can the tab be seen? If not, the server stops sending the picture; the session goes on.
+    public static func picture(_ on: Bool) -> Data { message(16, [on ? 1 : 0]) }
 }
 
 /// RDP input constants (MS-RDPBCGR).

@@ -30,6 +30,9 @@ final class RdpSession {
     /// The view size the last resize request was for.
     @ObservationIgnored private var lastRequest: RdpGeometry?
     @ObservationIgnored private var resizeTimer: Timer?
+    /// The server sends no picture: the tab has not been on screen for a while.
+    @ObservationIgnored private var paused = false
+    @ObservationIgnored private var pauseTimer: Timer?
 
     init(state: SessionState) {
         self.state = state
@@ -128,7 +131,11 @@ final class RdpSession {
             canvas.drawTile(x: x, y: y, width: w, height: hgt, rgba: rgba)
         case .frameEnd:
             canvas.present()
-            if !hasPicture { hasPicture = true }
+            if !hasPicture {
+                hasPicture = true
+                // Connected while another tab was in front.
+                checkVisibility()
+            }
         case .info(let text):
             var d: [String: String] = [:]
             for line in text.split(separator: "\n") {
@@ -267,6 +274,10 @@ final class RdpSession {
     func close() {
         resizeTimer?.invalidate()
         resizeTimer = nil
+        pauseTimer?.invalidate()
+        pauseTimer = nil
+        paused = false
+        canvas.paused = false
         if let h = helper {
             helper = nil
             h.stop()
@@ -275,6 +286,48 @@ final class RdpSession {
         ready = false
         canvas.releaseAll()
         resolveWaiter(CancellationError())
+    }
+
+    // MARK: on screen or not
+
+    /// How long a tab stays live after it has left the screen: going to and fro shows no old
+    /// picture.
+    private static let pauseAfter: TimeInterval = 10
+
+    /// The active tab changed, or the window was minimized, hidden (⌘H) or brought back.
+    static func visibilityChanged() {
+        for s in Sessions.shared.rdp.values { s.checkVisibility() }
+    }
+
+    private var onScreen: Bool {
+        guard AppModel.shared.activeTabId == state.id, !NSApp.isHidden, let w = canvas.window else { return false }
+        return !w.isMiniaturized
+    }
+
+    /// A tab nobody can see gets no picture from the server (battery, network); the session,
+    /// its sound and the clipboard go on. Back on screen it shows the last picture at once, and
+    /// the server sends the present one. (Up to 1.2-beta4 every open tab was drawn all the time.)
+    func checkVisibility() {
+        if onScreen {
+            pauseTimer?.invalidate()
+            pauseTimer = nil
+            setPaused(false)
+        } else if hasPicture, !paused, pauseTimer == nil {
+            pauseTimer = Timer.scheduledTimer(withTimeInterval: Self.pauseAfter, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.pauseTimer = nil
+                    if !self.onScreen { self.setPaused(true) }
+                }
+            }
+        }
+    }
+
+    private func setPaused(_ on: Bool) {
+        guard on != paused else { return }
+        paused = on
+        canvas.paused = on
+        send(RdpProtocol.picture(!on))
     }
 
     // MARK: size

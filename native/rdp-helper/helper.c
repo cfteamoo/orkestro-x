@@ -41,6 +41,8 @@
 //    13 IMGDATA: the image for the oldest unanswered IMGREQ, in the requested format (empty = none)
 //    14 CERTOK : u8 1 = connect, 0 = stop (answer to CERT; read while connecting)
 //    15 PASSWORD: utf8 password (may be empty) — always the first message, read before anything else
+//    16 PICTURE: u8 0 = the tab can't be seen: the server stops sending the picture (sound, clipboard
+//                and the session go on), 1 = it can again: the server sends the whole picture
 //   Messages up to INBUF_MAX_MSG (32 MB) are accepted; larger ones are skipped whole (see inbuf.c).
 //
 // Arguments: host port user domain width height
@@ -737,12 +739,34 @@ static void request_resize(UINT32 w, UINT32 h, UINT32 dsf, UINT32 devsf) {
   pthread_mutex_unlock(&g_disp_lock);
 }
 
+// ---- the picture on and off (the tab is on screen or not) ----
+
+static RdpgfxClientContext* g_gfx = NULL;
+static pthread_mutex_t g_gfx_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void set_gfx(RdpgfxClientContext* gfx) {
+  pthread_mutex_lock(&g_gfx_lock);
+  g_gfx = gfx;
+  pthread_mutex_unlock(&g_gfx_lock);
+}
+
+static void show_picture(rdpContext* context, int on) {
+  rdpGdi* gdi = context->gdi;
+  if (!gdi || !gdi_send_suppress_output(gdi, !on) || !on) return;
+  // What the server still sent meanwhile lies undrawn in the graphics pipeline's surfaces: it is
+  // drawn now, not with the server's next change.
+  pthread_mutex_lock(&g_gfx_lock);
+  if (g_gfx && g_gfx->UpdateSurfaces) g_gfx->UpdateSurfaces(g_gfx);
+  pthread_mutex_unlock(&g_gfx_lock);
+}
+
 // ---- channel events ----
 
 static void on_channel_connected(void* ctx, const ChannelConnectedEventArgs* e) {
   rdpContext* context = (rdpContext*)ctx;
   if (strcmp(e->name, RDPGFX_DVC_CHANNEL_NAME) == 0) {
     gdi_graphics_pipeline_init(context->gdi, (RdpgfxClientContext*)e->pInterface);
+    set_gfx((RdpgfxClientContext*)e->pInterface);
     g_gfx_active = 1;
     send_info(context);
   } else if (strcmp(e->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
@@ -761,6 +785,7 @@ static void on_channel_connected(void* ctx, const ChannelConnectedEventArgs* e) 
 static void on_channel_disconnected(void* ctx, const ChannelDisconnectedEventArgs* e) {
   rdpContext* context = (rdpContext*)ctx;
   if (strcmp(e->name, RDPGFX_DVC_CHANNEL_NAME) == 0) {
+    set_gfx(NULL);
     gdi_graphics_pipeline_uninit(context->gdi, (RdpgfxClientContext*)e->pInterface);
     g_gfx_active = 0;
   } else if (strcmp(e->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
@@ -1026,6 +1051,9 @@ static void handle_msg(uint8_t type, const uint8_t* p, uint32_t len, void* ctx) 
         break;
       case 13: // IMGDATA: the image the server asked for (empty: none)
         clip_image_data(p, len);
+        break;
+      case 16: // PICTURE
+        if (len >= 1) show_picture(context, p[0] != 0);
         break;
       default:
         break;

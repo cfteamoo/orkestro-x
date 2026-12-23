@@ -96,7 +96,8 @@ final class VpnController {
     var steps: [String: VpnStep] = [:]
 
     let engine = VpnEngine(ops: SystemVpnOps())
-    private var timer: Timer?
+    @ObservationIgnored private var watch: NetworkWatch?
+    @ObservationIgnored private var settle: Task<Void, Never>?
     private var checks = 0
 
     private init() {
@@ -105,15 +106,33 @@ final class VpnController {
                 Task { @MainActor in VpnController.shared.steps[session] = step }
             }
         }
-        let nc = NotificationCenter.default
-        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
-                     NSApplication.didHideNotification, NSApplication.didUnhideNotification,
-                     NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
-            nc.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { VpnController.shared.schedule() }
+        // macOS tells when the network changes; the timer is there in case it once doesn't.
+        watch = NetworkWatch { MainActor.assumeIsolated { VpnController.shared.networkChanged() } }
+        if watch == nil { Log.shared.warn("no word of network changes from macOS: VPNs are looked at every 15 s") }
+        let every: TimeInterval = watch == nil ? 15 : 60
+        let t = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { _ in
+            MainActor.assumeIsolated { VpnController.shared.refresh() }
+        }
+        t.tolerance = every / 6
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { VpnController.shared.refresh() }
+        }
+        refresh()
+    }
+
+    /// A change comes in several parts, and the VPN's own state may follow it a little later: the
+    /// VPNs are looked at a second after the last part, and once more two seconds later. (Up to
+    /// 1.2-beta4 two commands ran every 3 s, every 15 s behind other programs, and none while the
+    /// window was minimized: a VPN that dropped then was not noticed.)
+    private func networkChanged() {
+        settle?.cancel()
+        settle = Task {
+            for wait in [1, 2] {
+                try? await Task.sleep(for: .seconds(wait))
+                if Task.isCancelled { return }
+                refresh()
             }
         }
-        schedule()
     }
 
     var settings: OrkestroCore.VpnSettings {
@@ -124,20 +143,6 @@ final class VpnController {
         v.switchOthers = s.bool("vpnSwitchOthers")
         v.askSwitch = s.bool("vpnAskSwitch")
         return v
-    }
-
-    /// Every 3 s while the app is active, 15 s while only visible, never while minimized or hidden
-    /// (⌘H), as in Orkestro.
-    func schedule() {
-        timer?.invalidate()
-        if NSApp.isHidden { timer = nil; return }
-        let minimized = NSApp.windows.filter { $0.isVisible || $0.isMiniaturized }.allSatisfy(\.isMiniaturized)
-        if minimized && !NSApp.windows.isEmpty { timer = nil; return }
-        let interval: TimeInterval = NSApp.isActive ? 3 : 15
-        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { _ in
-            MainActor.assumeIsolated { VpnController.shared.refresh() }
-        }
-        if NSApp.isActive { refresh() }
     }
 
     func refresh() {

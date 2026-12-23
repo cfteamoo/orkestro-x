@@ -1,5 +1,21 @@
 # Orkestro X release notes
 
+## 1.2-beta5
+
+- **RDP tabs that can't be seen get no picture** (battery, network). Ten seconds after you leave a
+  tab, minimize the window or hide Orkestro, the server stops sending the picture; the session, its
+  sound and the clipboard go on. Back on the tab, the last picture is there at once and the server
+  sends the present one. Up to now every open tab was received and drawn all the time.
+- **VPNs are looked at when macOS says that the network has changed**, and once a minute to be safe,
+  instead of every 3 seconds (15 behind other programs). A VPN that drops while the window is
+  minimized is now noticed too.
+- **The list of connections: the icon of the selected row opens "Edit…"**, connections and folders
+  alike. Under the pointer it turns into an "i". The pencil at the row's end is gone. A double click
+  on the icon of a row that is not selected connects, as before.
+
+Not checked on a Mac: all three. The stop of the picture was checked against a test server
+(FreeRDP's own), not against Windows.
+
 ## 1.2-beta4
 
 - **Questions no longer stop the picture.** While "Switch the VPN to…?", "Orkestro … is ready to

@@ -57,6 +57,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 AppModel.shared.hourly()
             }
         }
+        // RDP tabs that nobody can see get no picture (RdpSession.checkVisibility).
+        for name in [NSApplication.didHideNotification, NSApplication.didUnhideNotification,
+                     NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { RdpSession.visibilityChanged() }
+            }
+        }
         // The app may stay open for weeks: backups and the update check don't wait for a start.
         let hourly = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { _ in
             MainActor.assumeIsolated { AppModel.shared.hourly() }

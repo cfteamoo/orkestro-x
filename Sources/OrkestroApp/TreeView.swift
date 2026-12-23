@@ -141,6 +141,11 @@ struct TreeRow: View {
     let depth: Int
     @State private var renameText = ""
     @FocusState private var renameFocused: Bool
+    /// The pointer is on the icon.
+    @State private var overIcon = false
+    /// The last click on this row, and whether it was on the icon as a button.
+    @State private var lastClick = (at: Date.distantPast, point: CGPoint.zero)
+    @State private var iconClick = false
 
     var body: some View {
         let s = model.settings
@@ -170,7 +175,13 @@ struct TreeRow: View {
             } else {
                 Spacer().frame(width: 12)
             }
-            icon(live: live, active: active, size: iconSize)
+            // The selected row's icon opens the properties, connections and folders alike; under
+            // the pointer it says so (the owner, 23.12, instead of a pencil at the row's end).
+            // The click itself is the row's (clicked()): no button inside, so nothing waits.
+            icon(live: live, active: active, info: selected && !renaming && overIcon, size: iconSize)
+                .contentShape(Rectangle())
+                .onHover { overIcon = $0 }
+                .help(selected ? L.t("tree.properties") : tip)
             if model.renamingId == node.id {
                 TextField("", text: $renameText)
                     .textFieldStyle(.plain)
@@ -191,21 +202,6 @@ struct TreeRow: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 0)
-            // Edit, on the selected row only, connections and folders (the owner, 22.12; under the
-            // pointer in 1.2-beta1 it made the tree restless): the toolbar's pencil at the row's
-            // end, where nothing moves when it shows. Its tap has priority over the row's: the
-            // row waits to see whether a click is the first of a double click (which connects),
-            // and a Button inside it waited with it, so Edit opened late.
-            if selected && !renaming {
-                SidebarToolbar.image("properties", size: max(10, iconSize * 0.62))
-                    .foregroundStyle(active ? Color.white : Color.secondary)
-                    .frame(width: iconSize, height: iconSize)
-                    .contentShape(Rectangle())
-                    .highPriorityGesture(TapGesture().onEnded { model.edit(node.id) })
-                    .help(L.t("tree.properties"))
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel(L.t("tree.properties"))
-            }
         }
         .padding(.leading, CGFloat(depth) * 16 + 4)
         .padding(.trailing, 6)
@@ -233,16 +229,42 @@ struct TreeRow: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { model.open(node.id) }
-        .simultaneousGesture(TapGesture().onEnded {
-            select()
-            // A click on an open connection switches to its tab instead of reconnecting.
-            if live { model.focusTab(of: node.id) }
-        })
+        .onTapGesture(count: 2) {
+            // The first click was on the icon and has opened the properties.
+            if !iconClick { model.open(node.id) }
+        }
+        .simultaneousGesture(SpatialTapGesture().onEnded { clicked($0.location, live: live, iconSize: iconSize) })
+        .accessibilityAction(named: L.t("tree.properties")) { model.edit(node.id) }
         .modifier(TreeDragSource(node: node, symbol: symbol(for: node.kind), locked: model.settings.treeDragLock))
         .onDrop(of: [.plainText, .utf8PlainText, .text], delegate: TreeRowDrop(node: node, height: rowHeight, model: model))
         .contextMenu { TreeContextMenu(node: node) }
-        .help(node.isFolder ? node.name : "\(node.name) — \(node.host)")
+        .help(tip)
+    }
+
+    private var tip: String { node.isFolder ? node.name : "\(node.name) — \(node.host)" }
+
+    /// A click on the row, at once (a double click comes as two of them, and connects besides).
+    private func clicked(_ point: CGPoint, live: Bool, iconSize: CGFloat) {
+        let now = Date()
+        // The second click of a double click is not a click of its own: on the icon of a row that
+        // the first one has just selected it must connect, not open the properties.
+        let second = now.timeIntervalSince(lastClick.at) < NSEvent.doubleClickInterval
+            && hypot(point.x - lastClick.point.x, point.y - lastClick.point.y) < 5
+        lastClick = (now, point)
+        if second {
+            if iconClick { return }
+        } else {
+            // The row's own edge, the arrow's place and the gap after it (see body).
+            let left = CGFloat(depth) * 16 + 4 + 12 + 4
+            iconClick = model.selectedId == node.id && model.renamingId != node.id && (left...(left + iconSize)).contains(point.x)
+            if iconClick {
+                model.edit(node.id)
+                return
+            }
+        }
+        select()
+        // A click on an open connection switches to its tab instead of reconnecting.
+        if live { model.focusTab(of: node.id) }
     }
 
     private func select() {
@@ -251,11 +273,18 @@ struct TreeRow: View {
     }
 
     /// The kind's icon; an open (or opening) connection: green outline over a light green tint.
+    /// `info`: the sign that a click on it opens the properties.
     @ViewBuilder
-    private func icon(live: Bool, active: Bool, size: CGFloat) -> some View {
+    private func icon(live: Bool, active: Bool, info: Bool, size: CGFloat) -> some View {
         let font = Font.system(size: size * 0.8, weight: iconWeight)
-        // Outline only, in one colour (macOS would tint the screen of the monitor icon).
-        if live && !node.isFolder {
+        if info {
+            let color: Color = live && !node.isFolder ? LiveIcon.stroke : iconColor
+            Image(systemName: "info.circle")
+                .font(font)
+                .foregroundStyle(active ? Color.white : color)
+                .frame(width: size, height: size)
+        } else if live && !node.isFolder {
+            // Outline only, in one colour (macOS would tint the screen of the monitor icon).
             LiveIcon(kind: node.kind, color: active ? .white : LiveIcon.stroke, size: size)
         } else {
             Image(systemName: symbol(for: node.kind))
