@@ -1,5 +1,19 @@
 # Orkestro X release notes
 
+## 1.2-beta8
+
+- **RDP tabs in the background keep their picture, as before 1.2-beta5.** Orkestro no longer asks the
+  server to stop sending it: Windows then stopped drawing the session, and on the way back to the
+  tab its screen was put together anew, flickering, for a second or two. A tab that can't be seen is
+  still not drawn on the Mac; its picture is kept up to date and is there at once.
+- **An RDP connection that goes silent is noticed in about 30 seconds** (the server lost its power,
+  the way to it broke behind the router, while the network and the VPN look connected). It took
+  minutes, and the tab stood still. The tab then brings the session back, as after any other drop.
+  A shorter pause of the network is survived, as before.
+
+Checked against a test server (FreeRDP's own, on Linux): a cut line is noticed after 30 seconds, a
+pause of 20 seconds is survived. Not checked on a Mac: both.
+
 ## 1.2-beta7
 
 - **A double click on an icon in the list opens "Edit…" on every row.** In 1.2-beta6 it only

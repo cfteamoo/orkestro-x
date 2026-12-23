@@ -295,6 +295,46 @@ static void test_cursor_gone(void) {
   printf("ok: cursors no longer needed\n");
 }
 
+static int tcp_option(int fd, int name) {
+  int v = -1;
+  socklen_t len = sizeof(v);
+  assert(getsockopt(fd, IPPROTO_TCP, name, &v, &len) == 0);
+  return v;
+}
+
+// A line that goes silent is noticed in about half a minute: the connection FreeRDP makes has
+// the options for it, macOS's own ones included.
+static void test_line_watch(void) {
+  int l = socket(AF_INET, SOCK_STREAM, 0);
+  struct sockaddr_in a;
+  memset(&a, 0, sizeof(a));
+  a.sin_family = AF_INET;
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  socklen_t len = sizeof(a);
+  assert(l >= 0 && bind(l, (struct sockaddr*)&a, len) == 0 && listen(l, 1) == 0);
+  assert(getsockname(l, (struct sockaddr*)&a, &len) == 0);
+
+  rdpContext* c = make_context(CONNECTION_TYPE_LAN);
+  assert(c);
+  const rdpTransportIo* io = freerdp_get_io_callbacks(c);
+  assert(io && io->TCPConnect == ork_tcp_connect);
+  int fd = io->TCPConnect(c, c->settings, "127.0.0.1", ntohs(a.sin_port), 5000);
+  assert(fd >= 0);
+  int on = 0;
+  len = sizeof(on);
+  assert(getsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, &len) == 0 && on);
+  assert(tcp_option(fd, TCP_KEEPINTVL) == LINE_EVERY && tcp_option(fd, TCP_KEEPCNT) == LINE_PROBES);
+#ifdef __APPLE__
+  assert(tcp_option(fd, TCP_KEEPALIVE) == LINE_IDLE && tcp_option(fd, TCP_RXT_CONNDROPTIME) == LINE_DROP);
+#else
+  assert(tcp_option(fd, TCP_KEEPIDLE) == LINE_IDLE && tcp_option(fd, TCP_USER_TIMEOUT) == LINE_DROP * 1000);
+#endif
+  close(fd);
+  close(l);
+  freerdp_client_context_free(c);
+  printf("ok: a silent line is noticed\n");
+}
+
 int main(void) {
   g_out = tmpfile();
   assert(g_out);
@@ -315,6 +355,7 @@ int main(void) {
   test_certificate();
   test_no_answer_retry();
   test_cursor_gone();
+  test_line_watch();
   printf("all clip tests passed\n");
   return 0;
 }

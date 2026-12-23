@@ -32,8 +32,6 @@ final class RdpSession {
     /// The view size the last resize request was for.
     @ObservationIgnored private var lastRequest: RdpGeometry?
     @ObservationIgnored private var resizeTimer: Timer?
-    /// The server sends no picture: the tab has not been on screen for a while.
-    @ObservationIgnored private var paused = false
     @ObservationIgnored private var pauseTimer: Timer?
 
     init(state: SessionState) {
@@ -283,7 +281,6 @@ final class RdpSession {
         resizeTimer = nil
         pauseTimer?.invalidate()
         pauseTimer = nil
-        paused = false
         canvas.paused = false
         if let h = helper {
             helper = nil
@@ -297,8 +294,8 @@ final class RdpSession {
 
     // MARK: on screen or not
 
-    /// How long a tab stays live after it has left the screen: going to and fro shows no old
-    /// picture.
+    /// How long a tab is still drawn after it has left the screen: nothing to catch up on when
+    /// going to and fro.
     private static let pauseAfter: TimeInterval = 10
 
     /// The active tab changed, or the window was minimized, hidden (⌘H) or brought back.
@@ -311,30 +308,24 @@ final class RdpSession {
         return !w.isMiniaturized
     }
 
-    /// A tab nobody can see gets no picture from the server (battery, network); the session,
-    /// its sound and the clipboard go on. Back on screen it shows the last picture at once, and
-    /// the server sends the present one. (Up to 1.2-beta4 every open tab was drawn all the time.)
+    /// A tab nobody can see is not drawn (battery); its picture still comes and is kept, so that
+    /// back on screen the present one is there at once. 1.2-beta5 – beta7 also asked the server not
+    /// to send it: Windows then stops drawing the session, and on the way back it put its screen
+    /// together anew before the user's eyes, for seconds (the owner: "everything flickers").
     func checkVisibility() {
         if onScreen {
             pauseTimer?.invalidate()
             pauseTimer = nil
-            setPaused(false)
-        } else if hasPicture, !paused, pauseTimer == nil {
+            canvas.paused = false
+        } else if hasPicture, !canvas.paused, pauseTimer == nil {
             pauseTimer = Timer.scheduledTimer(withTimeInterval: Self.pauseAfter, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.pauseTimer = nil
-                    if !self.onScreen { self.setPaused(true) }
+                    if !self.onScreen { self.canvas.paused = true }
                 }
             }
         }
-    }
-
-    private func setPaused(_ on: Bool) {
-        guard on != paused else { return }
-        paused = on
-        canvas.paused = on
-        send(RdpProtocol.picture(!on))
     }
 
     // MARK: size

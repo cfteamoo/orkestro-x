@@ -23,7 +23,12 @@ final class RdpCanvasView: NSView {
     private var needsFrame = false
     /// The tab can't be seen: frames are kept, not drawn; the last one is drawn when it can.
     var paused = false {
-        didSet { if oldValue && !paused { present() } }
+        didSet {
+            guard oldValue && !paused else { return }
+            present()
+            // Now, not with the display's next refresh: the old picture is not to be seen.
+            if metal != nil { tick() }
+        }
     }
     /// Remote pixels per point (from the geometry), and whether the resolution is fixed.
     var ratio: Double = 1

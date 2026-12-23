@@ -211,8 +211,6 @@ final class RdpProtocolTests: XCTestCase {
                        [3, 0, 0, 0, 8, 0x0A, 0x00, 0x05, 0xA0, 0, 200, 0, 180])
         XCTAssertEqual([UInt8](RdpProtocol.syncLocks(capsLock: true)), [10, 0, 0, 0, 4, 0, 0, 0, 6])
         XCTAssertEqual([UInt8](RdpProtocol.certAnswer(false)), [14, 0, 0, 0, 1, 0])
-        XCTAssertEqual([UInt8](RdpProtocol.picture(false)), [16, 0, 0, 0, 1, 0])
-        XCTAssertEqual([UInt8](RdpProtocol.picture(true)), [16, 0, 0, 0, 1, 1])
         XCTAssertEqual(RdpInput.ctrlAltDel().count, 6)
         XCTAssertNil(RdpProtocol.clipboard(String(repeating: "x", count: RdpProtocol.maxClipboardBytes + 1)))
     }
