@@ -49,5 +49,5 @@ Approved by the owner on 2 Dec 2026 (Russian original in the claude.ai project
 12. **VPN:** per folder or connection; brought up before connecting, waits for the route; a VPN
     connected by hand is taken over; another company's VPN disconnected (on), with a question (on),
     personal VPNs left alone; disconnect after the last session / on quit; tab bar indicator with
-    "Disconnect"; status checks 3 s active / 15 s visible / none minimized.
+    "Disconnect"; status checks when macOS reports a network change, and every 60 s.
 13. **Notifications:** one stack at the bottom right: toasts and file transfer cards.
