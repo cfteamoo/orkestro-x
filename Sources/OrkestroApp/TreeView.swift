@@ -143,12 +143,8 @@ struct TreeRow: View {
     @FocusState private var renameFocused: Bool
     /// The pointer is on the icon.
     @State private var overIcon = false
-    /// The last click on this row, and what it did if it was on the icon.
+    /// The last click on this row.
     @State private var lastClick = (at: Date.distantPast, point: CGPoint.zero)
-    @State private var iconClick = IconClick.none
-
-    /// `picked`: the row was selected by it; a second click right after opens the properties.
-    private enum IconClick { case none, picked, opened }
 
     var body: some View {
         let s = model.settings
@@ -233,10 +229,12 @@ struct TreeRow: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            // On the icon it opens the properties (clicked()), it doesn't connect.
-            if iconClick == .none { model.open(node.id) }
-        }
+        // Where it hit decides: the properties on the icon, the connection anywhere else. By the double
+        // click's own place, not by what clicked() saw: macOS may give the second click to this one
+        // alone, and then nothing happened on the icon (1.2-beta6).
+        .gesture(SpatialTapGesture(count: 2).onEnded { click in
+            if onIcon(click.location, size: iconSize) { openProperties() } else { model.open(node.id) }
+        })
         .simultaneousGesture(SpatialTapGesture().onEnded { clicked($0.location, live: live, iconSize: iconSize) })
         .accessibilityAction(named: L.t("tree.properties")) { model.edit(node.id) }
         .modifier(TreeDragSource(node: node, symbol: symbol(for: node.kind), locked: model.settings.treeDragLock))
@@ -255,33 +253,28 @@ struct TreeRow: View {
         let second = now.timeIntervalSince(lastClick.at) < NSEvent.doubleClickInterval
             && hypot(point.x - lastClick.point.x, point.y - lastClick.point.y) < 5
         lastClick = (now, point)
-        if second {
-            if iconClick == .picked {
-                iconClick = .opened
-                model.edit(node.id)
-            }
-            if iconClick != .none { return }
-        } else {
-            // The row's own edge, the arrow's place and the gap after it (see body).
-            let left = CGFloat(depth) * 16 + 4 + 12 + 4
-            let onIcon = model.renamingId != node.id && (left...(left + iconSize)).contains(point.x)
-            iconClick = !onIcon ? .none : model.selectedId == node.id ? .opened : .picked
-            switch iconClick {
-            case .opened:
-                model.edit(node.id)
-                return
-            case .picked:
-                // Only selected: going to its tab, as a click on the name does, would leave the
-                // tab on screen on the way to the properties.
-                select()
-                return
-            case .none:
-                break
-            }
+        if onIcon(point, size: iconSize) {
+            // The icon of any other row only selects it: going to its tab, as a click on the name
+            // does, would leave the tab on screen on the way to the properties.
+            if second || model.selectedId == node.id { openProperties() } else { select() }
+            return
         }
         select()
         // A click on an open connection switches to its tab instead of reconnecting.
         if live { model.focusTab(of: node.id) }
+    }
+
+    private func onIcon(_ point: CGPoint, size: CGFloat) -> Bool {
+        // The row's own edge, the arrow's place and the gap after it (see body).
+        let left = CGFloat(depth) * 16 + 4 + 12 + 4
+        return model.renamingId != node.id && (left...(left + size)).contains(point.x)
+    }
+
+    /// From the icon. Both clicks of a double click may ask for it: once is enough.
+    private func openProperties() {
+        guard model.editing == nil else { return }
+        model.selectedId = node.id
+        model.edit(node.id, keyboardBack: true)
     }
 
     private func select() {

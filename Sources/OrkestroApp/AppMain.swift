@@ -43,6 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A connection that has gone away must be an error, not a signal that ends the app.
         ProcessSignals.ignoreBrokenPipe()
+        // Which version wrote what follows in the log.
+        Log.shared.info("Orkestro \(AppModel.shared.version) started, macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
         // Sleep and wake go into the log: what happens to open connections afterwards can then
         // be told apart by time.
         let workspace = NSWorkspace.shared.notificationCenter
@@ -63,6 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { RdpSession.visibilityChanged() }
             }
+        }
+        // The properties opened from a row's icon give the keyboard back to the tab.
+        NotificationCenter.default.addObserver(forName: NSWindow.didEndSheetNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { AppModel.shared.sheetClosed() }
         }
         // The app may stay open for weeks: backups and the update check don't wait for a start.
         let hourly = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { _ in

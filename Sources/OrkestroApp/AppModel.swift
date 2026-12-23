@@ -384,8 +384,13 @@ final class AppModel {
         editingPasswordChanged = false
     }
 
-    func edit(_ id: String) {
+    /// `keyboardBack`: opened with the mouse on the row's icon. That click took the keyboard into
+    /// the tree; once the properties are closed it goes back to the tab on screen, where the user was
+    /// working (1.2-beta7: up to now the tab had to be clicked, and keys typed before that went to the
+    /// tree). Opened with ⌘O in the tree, it stays there.
+    func edit(_ id: String, keyboardBack: Bool = false) {
         guard let n = node(id) else { return }
+        self.keyboardBack = keyboardBack
         editing = n
         editingIsNew = false
         editingPassword = (n.password.flatMap { try? store.decrypt($0) }) ?? ""
@@ -426,6 +431,16 @@ final class AppModel {
     func cancelEditing() {
         editing = nil
         editingPassword = ""
+    }
+
+    @ObservationIgnored private var keyboardBack = false
+
+    /// A sheet has closed. Told twice, by SwiftUI and by AppKit: only once the sheet has left the
+    /// window can a view in it take the keyboard.
+    func sheetClosed() {
+        guard keyboardBack, editing == nil, MainWindow.shared.window?.attachedSheet == nil else { return }
+        keyboardBack = false
+        if activeTabId != "home" { focusRequest += 1 }
     }
 
     // MARK: Clipboard

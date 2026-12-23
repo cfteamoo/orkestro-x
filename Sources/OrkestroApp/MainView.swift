@@ -84,7 +84,8 @@ struct ReadyView: View {
         .onChange(of: homeHiddenActive, initial: true) { _, hidden in
             if hidden, let last = model.tabs.last(where: { $0.kind != .home }) { model.select(tab: last.id) }
         }
-        .sheet(isPresented: Binding(get: { model.editing != nil }, set: { if !$0 { model.cancelEditing() } })) {
+        .sheet(isPresented: Binding(get: { model.editing != nil }, set: { if !$0 { model.cancelEditing() } }),
+               onDismiss: { model.sheetClosed() }) {
             if let n = model.editing {
                 if n.isFolder { FolderEditor(node: n) } else { ConnectionEditor(node: n) }
             }

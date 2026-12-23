@@ -13,8 +13,8 @@ Approved by the owner on 2 Dec 2026 (Russian original in the claude.ai project
    Edit (+ Find ⌘F, Rename, Delete), View (sidebar, Home, terminal text size ⌘= ⌘− ⌘0, full
    screen), Tools (Send Ctrl+Alt+Del), Window, Help (GitHub, log). Help is macOS's own menu, with its search field: the owner's
    choice (3.12), because moving our own Help menu after Window made the menu bar flicker.
-3. **Tree:** folders + RDP/SSH/FTP; A–Z or manual order (drag and drop); selection, double click,
-   Enter, arrows; collapse all, remembered state; selection follows the active tab; live
+3. **Tree:** folders + RDP/SSH/FTP; A–Z or manual order (drag and drop); selection, double click
+   (on the name: connect; on the icon: the properties), Enter, arrows; collapse all, remembered state; selection follows the active tab; live
    connections green; context menu (connect, again, SFTP, add, edit, duplicate, copy user/password,
    rename, export, delete); inline rename; toolbar with chosen buttons/order/size/labels/"More";
    search.

@@ -1,5 +1,16 @@
 # Orkestro X release notes
 
+## 1.2-beta7
+
+- **A double click on an icon in the list opens "Edit…" on every row.** In 1.2-beta6 it only
+  selected a row that was not selected before.
+- **After "Edit…" is closed the keyboard goes back to the tab** you were working in (RDP, SSH,
+  files), when it was opened from the row's icon. The tab had to be clicked first; what was typed
+  before that went to the list. Opened with ⌘O in the list, the keyboard stays there.
+- The log says which version of Orkestro was started, and on which macOS.
+
+Not checked on a Mac: all three.
+
 ## 1.2-beta6
 
 - **A dropped RDP session is brought back by its tab** ("Restoring the connection…"), as in the
