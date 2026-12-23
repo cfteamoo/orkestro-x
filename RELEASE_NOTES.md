@@ -1,5 +1,14 @@
 # Orkestro X release notes
 
+## 1.2-beta9
+
+- **After "Edit…" opened from an icon in the list is closed, the list selects the connection of the
+  tab on screen again**, together with the keyboard going back to the tab. The row just looked at used
+  to stay selected, in grey. Folders above the connection open and the list scrolls to it, as when
+  the tab is chosen. On Home the row stays selected.
+
+Not checked on a Mac.
+
 ## 1.2-beta8
 
 - **RDP tabs in the background keep their picture, as before 1.2-beta5.** Orkestro no longer asks the

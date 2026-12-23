@@ -440,7 +440,9 @@ final class AppModel {
     func sheetClosed() {
         guard keyboardBack, editing == nil, MainWindow.shared.window?.attachedSheet == nil else { return }
         keyboardBack = false
-        if activeTabId != "home" { focusRequest += 1 }
+        // As when the tab is chosen: the keyboard goes to it and the list selects its connection
+        // again (1.2-beta9; the row whose properties were open used to stay selected, in grey).
+        if activeTabId != "home" { select(tab: activeTabId) }
     }
 
     // MARK: Clipboard
