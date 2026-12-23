@@ -15,6 +15,8 @@ public enum RdpEvent: Sendable, Equatable {
     case clipboard(String)
     case cursorNew(id: UInt32, width: Int, height: Int, hotX: Int, hotY: Int, rgba: Data)
     case cursorSet(id: UInt32)
+    /// The server put another cursor in this one's place: it won't be set any more.
+    case cursorGone(id: UInt32)
     case cursorHide
     case cursorDefault
     /// "connected", "retrying", "error: …", "closed" …
@@ -105,6 +107,7 @@ public enum RdpProtocol {
             let port = lines.count > 1 ? Int(lines[1]) ?? 0 : 0
             let pem = lines.count > 3 ? lines[3...].joined(separator: "\n") : ""
             return .certificate(host: host, port: port, pem: pem)
+        case 18 where b.count >= 4: return .cursorGone(id: u32(0))
         default: return .unknown(type: type)
         }
     }

@@ -268,6 +268,10 @@ final class RdpCanvasView: NSView {
     }
 
     func setCursor(_ id: UInt32) { use(cursors[id] ?? .arrow) }
+    /// The server won't name it again (another one has its place). If it is the one shown now, it
+    /// stays shown until the next.
+    func removeCursor(_ id: UInt32) { cursors[id] = nil }
+    func dropCursors() { cursors = [:] }
     func hideCursor() { use(Self.invisible) }
     func defaultCursor() { use(.arrow) }
 

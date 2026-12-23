@@ -45,6 +45,96 @@ final class RdpEndReasonTests: XCTestCase {
     }
 }
 
+final class RdpReturnTests: XCTestCase {
+    /// The line dropped, the VPN and the network are there: 5 attempts, 5 seconds apart.
+    func testFiveAttempts() {
+        var plan = RdpReturn()
+        plan.dropped(now: 1000)
+        XCTAssertEqual(plan.next(need: nil, now: 1000), .attempt(1))
+        // Failed at once: the next one waits for its time.
+        XCTAssertEqual(plan.next(need: nil, now: 1001), .pause(4))
+        XCTAssertEqual(plan.next(need: nil, now: 1005), .attempt(2))
+        // An attempt that took longer than that: the next one follows at once.
+        XCTAssertEqual(plan.next(need: nil, now: 1020), .attempt(3))
+        XCTAssertEqual(plan.next(need: nil, now: 1025), .attempt(4))
+        XCTAssertEqual(plan.next(need: nil, now: 1030), .attempt(5))
+        XCTAssertEqual(plan.next(need: nil, now: 1031), .pause(4))
+        XCTAssertEqual(plan.next(need: nil, now: 1035), .giveUp(nil))
+    }
+
+    /// Without its VPN a tab makes no attempts; it connects as soon as the VPN is there.
+    func testWaitsForTheVpn() {
+        var plan = RdpReturn()
+        plan.dropped(now: 0)
+        XCTAssertEqual(plan.next(need: .vpn("Acme"), now: 0), .wait(.vpn("Acme")))
+        XCTAssertEqual(plan.next(need: .vpn("Acme"), now: 599), .wait(.vpn("Acme")))
+        XCTAssertEqual(plan.next(need: nil, now: 599.5), .attempt(1))
+    }
+
+    func testStopsWaitingAfterTenMinutes() {
+        var plan = RdpReturn()
+        plan.dropped(now: 50)
+        // First no network, then the network but no VPN: one wait.
+        XCTAssertEqual(plan.next(need: .network, now: 50), .wait(.network))
+        XCTAssertEqual(plan.next(need: .vpn("Acme"), now: 400), .wait(.vpn("Acme")))
+        XCTAssertEqual(plan.next(need: .vpn("Acme"), now: 650), .giveUp(.vpn("Acme")))
+    }
+
+    /// A VPN that is dead but still shown as connected takes some attempts with it. Once macOS
+    /// has noticed and the VPN is back, there are five again.
+    func testAttemptsStartAnewAfterAWait() {
+        var plan = RdpReturn()
+        plan.dropped(now: 0)
+        for n in 1...4 { XCTAssertEqual(plan.next(need: nil, now: Double(n) * 15), .attempt(n)) }
+        XCTAssertEqual(plan.next(need: .vpn("Acme"), now: 75), .wait(.vpn("Acme")))
+        for n in 1...5 { XCTAssertEqual(plan.next(need: nil, now: 76 + Double(n) * 15), .attempt(n)) }
+        XCTAssertEqual(plan.next(need: nil, now: 200), .giveUp(nil))
+    }
+
+    /// A server that throws the user out right after every logon is not tried without end; a
+    /// session that held is a new story.
+    func testASessionThatDoesNotHold() {
+        var plan = RdpReturn()
+        var now = 0.0
+        plan.dropped(now: now)
+        for n in 1...5 {
+            XCTAssertEqual(plan.next(need: nil, now: now), .attempt(n))
+            plan.connected(now: now + 1)
+            now += 10
+            plan.dropped(now: now)
+        }
+        XCTAssertEqual(plan.next(need: nil, now: now), .giveUp(nil))
+
+        plan = RdpReturn()
+        plan.dropped(now: 0)
+        XCTAssertEqual(plan.next(need: nil, now: 0), .attempt(1))
+        plan.connected(now: 1)
+        plan.dropped(now: 100)
+        XCTAssertEqual(plan.next(need: nil, now: 100), .attempt(1))
+    }
+
+    /// The tab comes back only from a line that broke.
+    func testWhatIsADrop() {
+        XCTAssertTrue(RdpReturn.isDrop("The connection transport layer failed. (ERRCONNECT_CONNECT_TRANSPORT_FAILED, 0x0002000d)"))
+        XCTAssertTrue(RdpReturn.isDrop("Something new (ERRCONNECT_SOMETHING, 0x00020099)"))
+        XCTAssertFalse(RdpReturn.isDrop(nil))
+        XCTAssertFalse(RdpReturn.isDrop(""))
+        XCTAssertFalse(RdpReturn.isDrop("Disconnected by another connection. (ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION, 0x00010005)"))
+        XCTAssertFalse(RdpReturn.isDrop("Logon failed (ERRCONNECT_LOGON_FAILURE, 0x00020014)"))
+    }
+
+    /// A login the server refuses is not sent again and again.
+    func testWhatIsARefusal() {
+        for name in ["LOGON_FAILURE", "WRONG_PASSWORD", "ACCOUNT_LOCKED_OUT", "PASSWORD_EXPIRED", "PASSWORD_MUST_CHANGE",
+                     "ACCOUNT_DISABLED", "ACCOUNT_RESTRICTION", "LOGON_TYPE_NOT_GRANTED"] {
+            XCTAssertTrue(RdpReturn.isRefusal("x (ERRCONNECT_\(name), 0x00020001)"), name)
+        }
+        for name in ["CONNECT_FAILED", "CONNECT_TRANSPORT_FAILED", "DNS_NAME_NOT_FOUND", "TLS_CONNECT_FAILED"] {
+            XCTAssertFalse(RdpReturn.isRefusal("x (ERRCONNECT_\(name), 0x00020001)"), name)
+        }
+    }
+}
+
 final class RdpFileTests: XCTestCase {
     func testAddressAndPortOnly() {
         XCTAssertEqual(RdpFile.text(host: "server.example.test", port: 3389), "full address:s:server.example.test:3389\r\n")
@@ -93,6 +183,7 @@ final class RdpProtocolTests: XCTestCase {
         XCTAssertEqual(ev(9, Array("connected".utf8)), .log("connected"))
         XCTAssertEqual(ev(4, Array("текст".utf8)), .clipboard("текст"))
         XCTAssertEqual(ev(6, RdpProtocol.be32(7)), .cursorSet(id: 7))
+        XCTAssertEqual(ev(18, RdpProtocol.be32(7)), .cursorGone(id: 7))
         XCTAssertEqual(ev(7, []), .cursorHide)
         var cursor: [UInt8] = RdpProtocol.be32(9)
         cursor += RdpProtocol.be16(1)

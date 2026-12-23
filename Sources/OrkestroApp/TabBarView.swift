@@ -271,7 +271,7 @@ struct TabBackgrounds: View {
         for t in model.tabs {
             if let c = model.tabCompany(t) {
                 let st = Sessions.shared.status(t.id)
-                labels[t.id] = (c.text, c.width, st == .closed || st == .error)
+                labels[t.id] = (c.text, c.width, !st.live)
             }
         }
         return GeometryReader { proxy in
@@ -397,8 +397,9 @@ struct TabChip: View {
     var body: some View {
         let active = model.activeTabId == tab.id
         let status = Sessions.shared.status(tab.id)
-        // Ended, with an error or without: grey icon, dimmed tab (the owner's choice).
-        let closed = (status == .closed || status == .error) && tab.kind != .home
+        // Ended, with an error or without, or dropped and not back yet: grey icon, dimmed tab (the
+        // owner's choice).
+        let closed = !status.live && tab.kind != .home
         let company = model.tabCompany(tab)
         // Compact size: smaller type and the company after the name.
         let compact = model.compactTabs

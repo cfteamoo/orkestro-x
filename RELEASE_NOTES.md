@@ -1,5 +1,31 @@
 # Orkestro X release notes
 
+## 1.2-beta6
+
+- **A dropped RDP session is brought back by its tab** ("Restoring the connection…"), as in the
+  Windows version: up to 5 attempts, one every 5 seconds, with the same login. The server puts you
+  back into the session you left open.
+- **The VPN is off, or there is no network: the tabs wait**, for up to 10 minutes, and connect as
+  soon as it is back. Orkestro does not dial the VPN by itself: press Reconnect on one tab, or
+  connect the VPN in any other way, and the other tabs follow. The time the Mac sleeps does not
+  count.
+- Cancel on the tab ends the waiting, Reconnect connects at once and brings the VPN up. There are no
+  attempts after a logoff, an administrator's disconnect, a logon from another computer or the idle
+  limit, and none after the server has refused the login: the account would be locked. After a wrong
+  password the tab offers "Enter Password…".
+- Meanwhile the tab is grey and the server is not shown as connected in the list.
+- **The list of connections: a double click on an icon opens "Edit…"**, on any row, connections and
+  folders alike; it used to connect. The tab on screen stays: one click on the icon of a connected
+  server now only selects it. The name works as before (one click goes to the tab, two connect).
+- **Large pictures on the clipboard** no longer stop the window for a moment: they are converted in
+  the background, and one copied on the Mac only when it is pasted on a server.
+- RDP: cursors the server no longer needs are removed from memory.
+
+SSH and file tabs keep their Reconnect button.
+
+Not checked on a Mac: all of it. What the RDP helper reports when a connection breaks was checked
+against a test server (FreeRDP's own), not against Windows.
+
 ## 1.2-beta5
 
 - **RDP tabs that can't be seen get no picture** (battery, network). Ten seconds after you leave a

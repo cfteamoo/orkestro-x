@@ -158,9 +158,25 @@ final class VpnController {
     private func apply(_ names: [String]) {
         guard names != connected else { return }
         let gone = connected.filter { !names.contains($0) }
+        let came = names.filter { !connected.contains($0) }
         connected = names
         for name in gone { Sessions.shared.vpnDropped(name) }
+        for name in came { Sessions.shared.vpnCameUp(name) }
     }
+
+    /// Does this Mac have a network at all? One whose way to the internet is down counts as one.
+    var online: Bool { watch?.online ?? true }
+
+    /// A tab brings its session back: is its VPN up? Then the tab holds it again. Nothing is dialled.
+    func join(_ name: String, session: String) async -> Bool {
+        let up = await engine.join(name, session: session)
+        // It is on the list of connected ones and is not connected: the list is old.
+        if !up { refresh() }
+        return up
+    }
+
+    /// The tab waits for its VPN and holds none.
+    func leave(_ session: String) async { await engine.leave(session) }
 
     /// Is this VPN connected right now (asked fresh, not the last poll)?
     func isUp(_ name: String) async -> Bool {

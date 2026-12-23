@@ -273,6 +273,28 @@ static void test_no_answer_retry(void) {
   printf("ok: no-answer retry\n");
 }
 
+// A cursor whose place another one took: the app is told to forget it. Not at the end of the
+// session, when FreeRDP frees them all.
+static void test_cursor_gone(void) {
+  orkPointer a, b;
+  memset(&a, 0, sizeof(a));
+  memset(&b, 0, sizeof(b));
+  a.id = 7;
+  b.id = 8;
+  ork_pointer_free(NULL, &a.pointer);
+  Msg m = next_msg();
+  assert(m.type == 18 && m.len == 4 && m.data[3] == 7);
+  free(m.data);
+  g_ending = 1;
+  ork_pointer_free(NULL, &a.pointer);
+  g_ending = 0;
+  ork_pointer_set(NULL, &b.pointer);
+  m = next_msg();
+  assert(m.type == 6 && m.data[3] == 8); // nothing was said in between
+  free(m.data);
+  printf("ok: cursors no longer needed\n");
+}
+
 int main(void) {
   g_out = tmpfile();
   assert(g_out);
@@ -292,6 +314,7 @@ int main(void) {
   test_mac_image(&clip);
   test_certificate();
   test_no_answer_retry();
+  test_cursor_gone();
   printf("all clip tests passed\n");
   return 0;
 }

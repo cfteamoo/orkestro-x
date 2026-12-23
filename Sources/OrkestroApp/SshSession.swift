@@ -235,6 +235,9 @@ struct TerminalHost: NSViewRepresentable {
 struct EndedCenter: View {
     let state: SessionState
 
+    /// Return: only for the tab on screen (the others are there too, unseen).
+    private var returnKey: KeyboardShortcut? { AppModel.shared.activeTabId == state.id ? .defaultAction : nil }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // Shown after the tab has worked: always "ended"; the cause is under it.
@@ -251,10 +254,58 @@ struct EndedCenter: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
+                // A wrong password (it was changed while the session was away): "Reconnect" would
+                // only send it again, as on the connecting screen.
+                if Sessions.shared.wrongPassword(state.id) {
+                    Button(L.t("session.enterPassword")) { Sessions.shared.enterPassword(state.id) }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(returnKey)
+                    Button(L.t("session.reconnect")) { Sessions.shared.reconnect(state.id) }
+                } else {
+                    Button(L.t("session.reconnect")) { Sessions.shared.reconnect(state.id) }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(returnKey)
+                }
+                Button(L.t("session.close")) { AppModel.shared.close(tab: state.id) }
+            }
+            .controlSize(.large)
+        }
+        .frame(maxWidth: 440, alignment: .leading)
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DialogColors.page(AppModel.shared.tabColors), ignoresSafeAreaEdges: [])
+    }
+}
+
+/// An RDP tab whose session dropped, while it brings it back: what it waits for or which attempt
+/// this is. "Reconnect" connects as ever, its VPN brought up; "Cancel" ends the waiting.
+struct ReturningCenter: View {
+    let state: SessionState
+
+    private var returnKey: KeyboardShortcut? { AppModel.shared.activeTabId == state.id ? .defaultAction : nil }
+
+    private var text: String? {
+        switch state.coming {
+        case .wait(.vpn(let name)): return L.t("return.vpn", name.vpnShown)
+        case .wait(.network): return L.t("return.network")
+        case .attempt(let n): return L.t("return.attempt", n, RdpReturn.attempts)
+        default: return nil
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text(L.t("return.title")).font(.system(size: 17, weight: .semibold))
+            }
+            Text(text ?? " ").font(.system(size: 13)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
                 Button(L.t("session.reconnect")) { Sessions.shared.reconnect(state.id) }
                     .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                Button(L.t("session.close")) { AppModel.shared.close(tab: state.id) }
+                    .keyboardShortcut(returnKey)
+                Button(L.t("common.cancel")) { Sessions.shared.cancelReturn(state.id) }
             }
             .controlSize(.large)
         }

@@ -59,8 +59,14 @@ final class RdpClipboard {
     @ObservationIgnored private var ownCounts = Set<Int>()
     /// The session a copied password was given to (only that one).
     @ObservationIgnored private var secretSession: String?
-    /// PNG of the image on the Mac clipboard, for the servers' requests.
-    @ObservationIgnored private var localImage: Data?
+    /// PNG of the image on the Mac clipboard, once a server has asked for it, and the clipboard's
+    /// change count it belongs to.
+    @ObservationIgnored private var localImage: (count: Int, png: Data)?
+    /// Pictures are decoded and encoded here, one after another: a large one takes a good part of
+    /// a second, and the window stood still for it (up to 1.2-beta5).
+    private let imageWork = DispatchQueue(label: "com.cfteamoo.orkestro.clipboard-images", qos: .userInitiated)
+    /// Counts what the servers copied (text and images): the last one wins.
+    @ObservationIgnored private var arrivals = 0
     /// Server file sets waiting: session → (label, bytes, quiet).
     @ObservationIgnored private var offers: [String: (label: String, roots: [String], bytes: Int64, quiet: Bool, dir: URL?)] = [:]
     /// The list each server last announced, while it is being fetched.
@@ -259,7 +265,7 @@ final class RdpClipboard {
     private func offerCurrent(to targets: [RdpSession]) {
         guard !targets.isEmpty else { return }
         let pb = NSPasteboard.general
-        localImage = nil
+        if localImage?.count != pb.changeCount { localImage = nil }
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             localLabel = urls.count == 1 ? urls[0].lastPathComponent : L.filesCount(urls.count)
             offerFiles(urls, to: targets, count: pb.changeCount)
@@ -279,8 +285,8 @@ final class RdpClipboard {
             if let m = RdpProtocol.clipboard(text) { for s in targets { s.send(m) } }
             return
         }
-        if let img = NSImage(pasteboard: pb), let png = Self.png(img) {
-            localImage = png
+        // The server is only told that there is a picture; it is made ready when somebody pastes it.
+        if NSImage.canInit(with: pb) {
             for s in targets { s.send(RdpProtocol.imageOffer()) }
             return
         }
@@ -308,6 +314,7 @@ final class RdpClipboard {
     func serverText(_ text: String, from source: RdpSession) {
         guard source.display.clipboard else { return }
         dropWaitingOffer(of: source)
+        arrivals += 1
         write(from: source) { $0.setString(text, forType: .string) }
         localImage = nil
         // Copied in a background tab (a script running there, say) while another RDP tab is on
@@ -318,26 +325,59 @@ final class RdpClipboard {
     func serverImage(_ data: Data, dib: Bool, from source: RdpSession) {
         guard source.display.clipboard else { return }
         dropWaitingOffer(of: source)
-        let png = dib ? Self.pngFromDib(data) : data
+        arrivals += 1
+        let mine = arrivals
+        let before = NSPasteboard.general.changeCount
+        imageWork.async {
+            let png = dib ? Self.pngFromDib(data) : data
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let me = RdpClipboard.shared
+                    // Copied since then, on a server or on the Mac: this one is not the last.
+                    guard me.arrivals == mine, NSPasteboard.general.changeCount == before else { return }
+                    me.putImage(png, from: source)
+                }
+            }
+        }
+    }
+
+    private func putImage(_ png: Data?, from source: RdpSession) {
         guard let png else {
             show(Card(id: source.state.id, kind: .error, label: "", detail: L.t("files.errors.image-unreadable")), image: true)
             return
         }
         write(from: source) { $0.setData(png, forType: .png) }
-        localImage = png
+        localImage = (NSPasteboard.general.changeCount, png)
         offerToActive()
     }
 
+    /// The server pastes the picture. The answers go in the order of the requests (one queue).
     func imageRequested(dib: Bool, by s: RdpSession) {
-        var out: Data?
-        if let png = localImage ?? NSImage(pasteboard: NSPasteboard.general).flatMap(Self.png) {
-            out = dib ? Self.dib(fromPng: png) : png
-            if let o = out, o.count > Self.maxImageBytes {
-                out = nil
-                show(Card(id: s.state.id, kind: .error, label: "", detail: L.t("files.errors.image-too-large")), image: true)
+        // The picture this server was told about — not one copied since, which is not for a server
+        // in a background tab.
+        let told = offered[s.state.id]
+        let count = NSPasteboard.general.changeCount
+        let ready = localImage?.count == told ? localImage?.png : nil
+        let raw = ready == nil && told == count ? Self.rawImage(.general) : nil
+        let limit = Self.maxImageBytes
+        imageWork.async {
+            let png = ready ?? raw.flatMap { Self.png($0) }
+            let out = dib ? png.flatMap { Self.dib(fromPng: $0) } : png
+            let tooLarge = (out?.count ?? 0) > limit
+            let answer = RdpProtocol.imageData(tooLarge ? nil : out)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if ready == nil, let png, NSPasteboard.general.changeCount == count {
+                        RdpClipboard.shared.localImage = (count, png)
+                    }
+                    if tooLarge {
+                        RdpClipboard.shared.show(Card(id: s.state.id, kind: .error, label: "", detail: L.t("files.errors.image-too-large")),
+                                                 image: true)
+                    }
+                    s.send(answer)
+                }
             }
         }
-        s.send(RdpProtocol.imageData(out))
     }
 
     // MARK: files
@@ -552,13 +592,27 @@ final class RdpClipboard {
 
     // MARK: images
 
-    static func png(_ img: NSImage) -> Data? {
-        guard let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return nil }
-        return rep.representation(using: .png, properties: [:])
+    /// A picture as it is on the clipboard: PNG, or something that has to be made one.
+    struct RawImage: Sendable {
+        var data: Data
+        var isPng: Bool
+    }
+
+    /// Taken from the clipboard as it is; nothing is decoded here (but for the rare kinds that are
+    /// neither PNG nor TIFF, a PDF say: macOS draws those).
+    private static func rawImage(_ pb: NSPasteboard) -> RawImage? {
+        if let d = pb.data(forType: .png) { return RawImage(data: d, isPng: true) }
+        if let d = pb.data(forType: .tiff) { return RawImage(data: d, isPng: false) }
+        return NSImage(pasteboard: pb)?.tiffRepresentation.map { RawImage(data: $0, isPng: false) }
+    }
+
+    nonisolated static func png(_ raw: RawImage) -> Data? {
+        if raw.isPng { return raw.data }
+        return NSBitmapImageRep(data: raw.data)?.representation(using: .png, properties: [:])
     }
 
     /// A Windows DIB (BITMAPINFOHEADER + pixels) → PNG: a BMP file is a DIB with a 14-byte header.
-    static func pngFromDib(_ dib: Data) -> Data? {
+    nonisolated static func pngFromDib(_ dib: Data) -> Data? {
         // The header is the server's: sizes are checked before they are used (a header size or a
         // colour count made up to overflow the 32-bit fields below would stop the app).
         guard dib.count >= 40, dib.count <= 512 * 1024 * 1024 else { return nil }
@@ -585,7 +639,7 @@ final class RdpClipboard {
     }
 
     /// PNG → DIB for a server that asked for one (the BMP file without its 14-byte header).
-    static func dib(fromPng png: Data) -> Data? {
+    nonisolated static func dib(fromPng png: Data) -> Data? {
         guard let rep = NSBitmapImageRep(data: png), let bmp = rep.representation(using: .bmp, properties: [:]),
               bmp.count > 14 else { return nil }
         return bmp.subdata(in: (bmp.startIndex + 14)..<bmp.endIndex)

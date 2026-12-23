@@ -4,7 +4,15 @@ import Observation
 import OrkestroCore
 import SwiftUI
 
-enum SessionStatus: Equatable { case connecting, ready, closed, error }
+enum SessionStatus: Equatable {
+    case connecting, ready, closed, error
+    /// An RDP session that dropped, while its tab brings it back (RdpReturn).
+    case returning
+
+    /// Working, or on the way there for the first time. A tab that has lost its session looks like
+    /// an ended one until it has it again (grey, as in Orkestro W).
+    var live: Bool { self == .connecting || self == .ready }
+}
 
 /// What a connecting tab shows: the steps (VPN → server → login) and, on failure, the error.
 @MainActor
@@ -26,6 +34,11 @@ final class SessionState {
     var asAnother = false
     /// SSH: the terminal's background, for the margin around it.
     var terminalBackground: NSColor = .textBackgroundColor
+    /// RDP: what the tab is doing to bring its dropped session back.
+    var coming: RdpReturn.Next?
+    @ObservationIgnored var plan = RdpReturn()
+    /// Every attempt failed, and when (see Sessions.vpnCameUp).
+    @ObservationIgnored var gaveUp: TimeInterval?
     /// SSH: folder to `cd` into once the shell is up ("Open in Terminal" from a file tab).
     var startDir: String?
 
@@ -121,6 +134,9 @@ final class Sessions {
         st.details = nil
         st.serverStep = false
         st.retrying = false
+        st.coming = nil
+        st.gaveUp = nil
+        st.plan = RdpReturn()
         connect(st, sftp: files[id]?.isSftp ?? (st.node.kind == .ssh && AppModel.shared.tabs.first { $0.id == id }?.kind == .files), firstTry: true)
     }
 
@@ -173,6 +189,8 @@ final class Sessions {
             st.serverStep = true
             do {
                 try await open(st, creds: creds, sftp: sftp, quickFail: fresh)
+                // Gone again in the same moment: `ended` has seen to it.
+                guard !Task.isCancelled, st.status == .connecting else { return }
                 st.status = .ready
                 AppModel.shared.focusRequest += 1
             } catch let e as ConnectError where fresh && e.noAnswer {
@@ -180,6 +198,7 @@ final class Sessions {
                 VpnController.shared.retrying(st.id)
                 do {
                     try await open(st, creds: creds, sftp: sftp, quickFail: false)
+                    guard !Task.isCancelled, st.status == .connecting else { return }
                     st.status = .ready
                 } catch {
                     if !Task.isCancelled { fail(st, describe(error), details: (error as? ConnectError)?.details) }
@@ -350,17 +369,160 @@ final class Sessions {
 
     /// A VPN went down (or was disconnected): the open sessions that go through it can't work any
     /// more, so they end now and say why — over a gone VPN, a connection can take minutes to notice
-    /// by itself (RDP waits for TCP to time out).
+    /// by itself (RDP waits for TCP to time out). An RDP tab then waits for the VPN.
     func vpnDropped(_ name: String) {
         let nodes = AppModel.shared.nodes
-        for st in states.values where st.status == .ready && Tree.vpn(for: st.node, in: nodes) == name {
+        for st in Array(states.values) where st.status == .ready && Tree.vpn(for: st.node, in: nodes) == name {
             disconnect(st.id)
-            st.status = .error
-            st.error = L.t("session.vpnDropped", name.vpnShown)
-            st.details = nil
             Log.shared.warn("session \(st.id.prefix(8)) \(st.node.host): VPN \(name) went down")
+            let why = L.t("session.vpnDropped", name.vpnShown)
+            if st.node.kind == .rdp {
+                comeBack(st, why: why, details: nil)
+                continue
+            }
+            st.status = .error
+            st.error = why
+            st.details = nil
             VpnController.shared.sessionEnded(st.id)
         }
+    }
+
+    /// A VPN came up, whoever connected it. The tabs that wait for it see that themselves. But a
+    /// VPN whose way is broken stays "connected" for macOS for minutes, and all attempts of a tab
+    /// can fail meanwhile: when such a VPN comes up anew soon after, they start again.
+    func vpnCameUp(_ name: String) {
+        let nodes = AppModel.shared.nodes
+        for st in Array(states.values) where st.status == .error && Tree.vpn(for: st.node, in: nodes) == name {
+            guard let at = st.gaveUp, Self.uptime - at < RdpReturn.patience else { continue }
+            comeBack(st, why: st.error, details: st.details)
+        }
+    }
+
+    // MARK: a dropped RDP session comes back (RdpReturn)
+
+    /// Stands still while the Mac sleeps.
+    private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// `why`: what the tab says should it not come back.
+    private func comeBack(_ st: SessionState, why: String?, details: String?) {
+        tasks[st.id]?.cancel()
+        // Brought back and gone in the same moment, before the attempt could say so.
+        if st.status == .returning { st.plan.connected(now: Self.uptime) }
+        st.status = .returning
+        st.error = why
+        st.details = details
+        st.coming = nil
+        st.gaveUp = nil
+        st.retrying = false
+        st.plan.dropped(now: Self.uptime)
+        tasks[st.id] = Task { @MainActor in await bringBack(st) }
+    }
+
+    private func bringBack(_ st: SessionState) async {
+        let name = "session \(st.id.prefix(8)) \(st.node.host)"
+        var waited = false
+        var lastError: String?
+        while !Task.isCancelled {
+            if let fresh = AppModel.shared.node(st.node.id) { st.node = fresh }
+            let need = await missing(st)
+            if Task.isCancelled { return }
+            switch st.plan.next(need: need, now: Self.uptime) {
+            case .wait(let need):
+                if st.coming != .wait(need) {
+                    st.coming = .wait(need)
+                    if case .vpn(let vpn) = need {
+                        st.error = L.t("session.vpnDropped", vpn.vpnShown)
+                        st.details = nil
+                        Log.shared.info("\(name): waits for VPN \(vpn)")
+                    } else {
+                        Log.shared.info("\(name): waits for a network")
+                    }
+                    await VpnController.shared.leave(st.id)
+                }
+                waited = true
+                try? await Task.sleep(for: .seconds(1))
+            case .pause(let seconds):
+                try? await Task.sleep(for: .seconds(seconds))
+            case .attempt(let n):
+                st.coming = .attempt(n)
+                Log.shared.info("\(name): attempt \(n) of \(RdpReturn.attempts) to bring the session back")
+                guard let failed = await attempt(st, afterWait: waited) else { return }
+                Log.shared.info("\(name): attempt \(n) failed: \(failed)")
+                lastError = failed
+                waited = false
+            case .giveUp(let need):
+                Log.shared.warn("\(name): not brought back (\(need == nil ? "every attempt failed" : "waited long enough"))")
+                if need == nil {
+                    stopReturning(st, error: L.t("return.failed"), details: lastError)
+                    st.gaveUp = Self.uptime
+                } else {
+                    stopReturning(st, error: st.error, details: st.details)
+                }
+                return
+            }
+        }
+    }
+
+    /// What the tab needs and has not got. Its VPN, when it is up, is the tab's again from here on.
+    private func missing(_ st: SessionState) async -> RdpReturn.Need? {
+        let vpns = VpnController.shared
+        guard vpns.online else { return .network }
+        guard let vpn = Tree.vpn(for: st.node, in: AppModel.shared.nodes) else { return nil }
+        guard vpns.connected.contains(vpn), await vpns.join(vpn, session: st.id) else { return .vpn(vpn) }
+        return nil
+    }
+
+    /// One attempt. Returns why it failed; nil when nothing more is to be done — it succeeded, it
+    /// must not be repeated, or the tab was closed.
+    private func attempt(_ st: SessionState, afterWait: Bool) async -> String? {
+        // Nothing saved any more and nothing typed in this tab: a window that asks doesn't open by
+        // itself, "Reconnect" opens it.
+        guard !needsCredentials(st), let creds = await credentials(st) else {
+            if !Task.isCancelled { stopReturning(st, error: st.error, details: st.details) }
+            return nil
+        }
+        if Task.isCancelled { return nil }
+        do {
+            try await open(st, creds: creds, sftp: false, quickFail: afterWait)
+            guard !Task.isCancelled, st.status == .returning else { return nil }
+            st.plan.connected(now: Self.uptime)
+            st.error = nil
+            st.details = nil
+            st.retrying = false
+            st.status = .ready
+            Log.shared.info("session \(st.id.prefix(8)) \(st.node.host): brought back")
+            // The keyboard: only to the tab on screen, and not out of a field being typed in.
+            if AppModel.shared.activeTabId == st.id, !(NSApp.keyWindow?.firstResponder is NSText) {
+                AppModel.shared.focusRequest += 1
+            }
+            return nil
+        } catch {
+            if Task.isCancelled { return nil }
+            let e = error as? ConnectError
+            if e?.declined == true || RdpReturn.isRefusal(e?.details ?? e?.message) {
+                stopReturning(st, error: describe(error), details: e?.details)
+                Log.shared.warn("session \(st.id.prefix(8)) \(st.node.host): refused, no more attempts: \(e?.details ?? describe(error))")
+                return nil
+            }
+            return describe(error)
+        }
+    }
+
+    /// The tab is an ended one now, with Reconnect.
+    private func stopReturning(_ st: SessionState, error: String?, details: String?) {
+        st.status = .error
+        st.error = error
+        st.details = details
+        st.coming = nil
+        VpnController.shared.sessionEnded(st.id)
+    }
+
+    /// "Cancel" on the tab: no more attempts, no more waiting. It says why the session dropped.
+    func cancelReturn(_ id: String) {
+        guard let st = states[id], st.status == .returning else { return }
+        disconnect(id)
+        Log.shared.info("session \(id.prefix(8)) \(st.node.host): bringing back cancelled")
+        stopReturning(st, error: st.error, details: st.details)
     }
 
     /// The session ended by itself (server closed it, network dropped). A drop is told in plain
@@ -375,6 +537,10 @@ final class Sessions {
         guard let error else {
             st.status = .closed
             VpnController.shared.sessionEnded(id)
+            return
+        }
+        if st.node.kind == .rdp, explain, RdpReturn.isDrop(error) {
+            comeBack(st, why: ErrorExplain.text(error) ?? L.t("session.dropped"), details: error)
             return
         }
         st.status = .error
@@ -465,5 +631,7 @@ struct ConnectError: Error {
     var noAnswer = false
     /// The library's own text, when `message` says it in plain words.
     var details: String?
+    /// The user did not accept the server's certificate.
+    var declined = false
 }
 #endif

@@ -153,6 +153,8 @@ public actor VpnEngine {
     /// A VPN that did not come up: when, and the error. Requests for it that were already
     /// waiting in the line then get that answer instead of dialling again one after another.
     var failed: [String: (at: Date, error: String)] = [:]
+    /// Tabs that ask right now whether their VPN is up (join).
+    var joining = Set<String>()
 
     public var connectTimeout: TimeInterval = 30
     public var statusPoll: TimeInterval = 0.5
@@ -213,6 +215,28 @@ public actor VpnEngine {
             return VpnReady(error: L.t("vpn.canceled"), fresh: false)
         }
         return r
+    }
+
+    /// A tab that comes back by itself after a drop: is its VPN up? Then the tab goes through it
+    /// and holds it, as after `ensure`. Nothing is dialled, and no other VPN is taken down for it.
+    public func join(_ name: String, session: String) async -> Bool {
+        joining.insert(session)
+        let up = (try? await ops.list())?.first { $0.name == name && $0.state == .connected }
+        // Taken out meanwhile: the tab was closed (release), it must not hold anything now.
+        guard joining.remove(session) != nil, let up else { return false }
+        if owned[name]?.sessions.contains(session) != true {
+            ops.log("vpn \"\(name)\" is up: session \(session.prefix(8)) goes through it again")
+        }
+        own(up, session)
+        return true
+    }
+
+    /// The tab's VPN is gone and the tab waits for it: it holds it no longer. Nothing is stopped
+    /// (as `release` would): the VPN is down, or macOS is bringing it back.
+    public func leave(_ session: String) {
+        joining.remove(session)
+        onStep?(session, nil)
+        for name in Array(owned.keys) { owned[name]?.sessions.remove(session) }
     }
 
     private func own(_ s: VpnService, _ session: String) {
@@ -367,6 +391,7 @@ public actor VpnEngine {
     @discardableResult
     public func release(_ session: String, settings: VpnSettings) async -> [String] {
         onStep?(session, nil)
+        joining.remove(session)
         if pending.contains(session) { cancelled.insert(session); return [] }
         var stopped: [String] = []
         for (name, o) in owned where o.sessions.contains(session) {

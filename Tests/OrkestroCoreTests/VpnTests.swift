@@ -150,6 +150,49 @@ final class VpnEngineTests: XCTestCase {
         XCTAssertEqual(stopped, ["A"])
     }
 
+    /// A tab that comes back by itself goes through its VPN when that is up, and never dials it
+    /// or takes another company's down.
+    func testJoinsOnlyAVpnThatIsUp() async {
+        let ops = FakeOps(["A": .disconnected, "B": .connected])
+        let e = await engine(ops)
+        var up = await e.join("A", session: "s1")
+        XCTAssertFalse(up)
+        up = await e.join("Gone", session: "s1")
+        XCTAssertFalse(up)
+        XCTAssertEqual(ops.started, [])
+        XCTAssertEqual(ops.stopped, [])
+        XCTAssertEqual(ops.asked, [])
+
+        // "Reconnect" on one tab brings it up; the other joins and holds it as well.
+        var s = VpnSettings()
+        s.switchOthers = false
+        _ = await e.ensure("A", session: "s2", host: "h", settings: s, company: ["A", "B"])
+        up = await e.join("A", session: "s1")
+        XCTAssertTrue(up)
+        XCTAssertEqual(ops.started, ["A"])
+        let first = await e.release("s2", settings: s)
+        XCTAssertEqual(first, [])
+        let last = await e.release("s1", settings: s)
+        XCTAssertEqual(last, ["A"])
+    }
+
+    /// A tab that waits for its VPN holds nothing: the engine doesn't stop the VPN for it, and
+    /// doesn't ask about it when another company's VPN is needed.
+    func testATabThatWaitsHoldsNothing() async {
+        let ops = FakeOps(["A": .disconnected, "B": .disconnected])
+        let e = await engine(ops)
+        _ = await e.ensure("A", session: "s1", host: "h", settings: VpnSettings(), company: ["A", "B"])
+        ops.states["A"] = .disconnected
+        await e.leave("s1")
+        XCTAssertEqual(ops.stopped, [])
+        let r = await e.ensure("B", session: "s2", host: "h", settings: VpnSettings(), company: ["A", "B"])
+        XCTAssertNil(r.error)
+        XCTAssertEqual(ops.asked, [])
+        XCTAssertEqual(ops.stopped, [])
+        let owned = await e.ownedNames
+        XCTAssertEqual(owned, ["B"])
+    }
+
     func testTakesOverManualVpnAndStopsOnQuit() async {
         let ops = FakeOps(["A": .connected])
         let e = await engine(ops)

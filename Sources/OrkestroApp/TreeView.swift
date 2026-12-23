@@ -143,9 +143,12 @@ struct TreeRow: View {
     @FocusState private var renameFocused: Bool
     /// The pointer is on the icon.
     @State private var overIcon = false
-    /// The last click on this row, and whether it was on the icon as a button.
+    /// The last click on this row, and what it did if it was on the icon.
     @State private var lastClick = (at: Date.distantPast, point: CGPoint.zero)
-    @State private var iconClick = false
+    @State private var iconClick = IconClick.none
+
+    /// `picked`: the row was selected by it; a second click right after opens the properties.
+    private enum IconClick { case none, picked, opened }
 
     var body: some View {
         let s = model.settings
@@ -176,7 +179,8 @@ struct TreeRow: View {
                 Spacer().frame(width: 12)
             }
             // The selected row's icon opens the properties, connections and folders alike; under
-            // the pointer it says so (the owner, 23.12, instead of a pencil at the row's end).
+            // the pointer it says so (the owner, 23.12, instead of a pencil at the row's end). On
+            // any other row a double click on the icon does.
             // The click itself is the row's (clicked()): no button inside, so nothing waits.
             icon(live: live, active: active, info: selected && !renaming && overIcon, size: iconSize)
                 .contentShape(Rectangle())
@@ -230,8 +234,8 @@ struct TreeRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
-            // The first click was on the icon and has opened the properties.
-            if !iconClick { model.open(node.id) }
+            // On the icon it opens the properties (clicked()), it doesn't connect.
+            if iconClick == .none { model.open(node.id) }
         }
         .simultaneousGesture(SpatialTapGesture().onEnded { clicked($0.location, live: live, iconSize: iconSize) })
         .accessibilityAction(named: L.t("tree.properties")) { model.edit(node.id) }
@@ -243,23 +247,36 @@ struct TreeRow: View {
 
     private var tip: String { node.isFolder ? node.name : "\(node.name) — \(node.host)" }
 
-    /// A click on the row, at once (a double click comes as two of them, and connects besides).
+    /// A click on the row, at once (a double click comes as two of them; on the name it connects
+    /// besides, on the icon it opens the properties — the owner, 23.12).
     private func clicked(_ point: CGPoint, live: Bool, iconSize: CGFloat) {
         let now = Date()
-        // The second click of a double click is not a click of its own: on the icon of a row that
-        // the first one has just selected it must connect, not open the properties.
+        // The second click of a double click is not a click of its own.
         let second = now.timeIntervalSince(lastClick.at) < NSEvent.doubleClickInterval
             && hypot(point.x - lastClick.point.x, point.y - lastClick.point.y) < 5
         lastClick = (now, point)
         if second {
-            if iconClick { return }
+            if iconClick == .picked {
+                iconClick = .opened
+                model.edit(node.id)
+            }
+            if iconClick != .none { return }
         } else {
             // The row's own edge, the arrow's place and the gap after it (see body).
             let left = CGFloat(depth) * 16 + 4 + 12 + 4
-            iconClick = model.selectedId == node.id && model.renamingId != node.id && (left...(left + iconSize)).contains(point.x)
-            if iconClick {
+            let onIcon = model.renamingId != node.id && (left...(left + iconSize)).contains(point.x)
+            iconClick = !onIcon ? .none : model.selectedId == node.id ? .opened : .picked
+            switch iconClick {
+            case .opened:
                 model.edit(node.id)
                 return
+            case .picked:
+                // Only selected: going to its tab, as a click on the name does, would leave the
+                // tab on screen on the way to the properties.
+                select()
+                return
+            case .none:
+                break
             }
         }
         select()

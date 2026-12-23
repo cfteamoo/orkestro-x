@@ -27,6 +27,12 @@ final class NetworkWatch: @unchecked Sendable {
         store = s
     }
 
+    /// Has this Mac a network right now: an address and a way out, by IPv4 or IPv6?
+    var online: Bool {
+        guard let store else { return true }
+        return ["IPv4", "IPv6"].contains { SCDynamicStoreCopyValue(store, "State:/Network/Global/\($0)" as CFString) != nil }
+    }
+
     deinit {
         if let store { SCDynamicStoreSetDispatchQueue(store, nil) }
     }

@@ -33,7 +33,9 @@ Approved by the owner on 2 Dec 2026 (Russian original in the claude.ai project
 8. **Tabs:** a tab per session, several per connection; drag to reorder incl. to the end; tab
    context menu without switching; the chosen tab takes the keyboard; connecting screen
    (VPN → server → login, "trying again"); ended/error screen with Reconnect/Close; 15 s timeout,
-   one more try right after a fresh VPN.
+   one more try right after a fresh VPN. A dropped RDP session is brought back by its tab: up to 5
+   attempts 5 s apart; without the VPN or a network it waits up to 10 minutes and never dials the
+   VPN itself; no attempts after an ordinary end or a refused login.
 9. **RDP (own helper on FreeRDP 3):** picture in the window, keyboard (⌘ → Ctrl by default, overrides,
    keys or characters), mouse/trackpad (scroll speed), clipboard (text, files both ways, images),
    sound, NLA, High DPI, picture scale, resolution, color depth, graphics modes and performance

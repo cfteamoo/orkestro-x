@@ -25,6 +25,7 @@
 //    15 IMAGE  : u8 format (0 PNG, 1 DIB), then the image copied on the server (up to 30 MB)
 //    16 IMGREQ : u8 format (0 PNG, 1 DIB) — the server pastes the Mac image; answered by IMGDATA
 //    17 CERT   : "host\nport\nflags\n" + the server's certificate chain (PEM) — answered by CERTOK
+//    18 CURGONE: u32 id — this cursor won't be set any more (another one took its place)
 //   parent → helper (stdin): [u8 type][u32 len][payload]
 //     1 MOUSE  : u16 flags (PTR_FLAGS_*), u16 x, u16 y
 //     2 KEY    : u16 flags (KBD_FLAGS_*), u16 scancode
@@ -355,9 +356,18 @@ static BOOL ork_pointer_new(rdpContext* context, rdpPointer* pointer) {
   return TRUE;
 }
 
+// The session is over: FreeRDP throws its cursors away one by one, which nobody needs to hear.
+static int g_ending = 0;
+
+// FreeRDP keeps as many cursors as the server may name again and frees the one whose place a new
+// one takes; the app drops its copy too (a server that makes cursors all the time, an animated
+// one, say, would fill its memory over the days).
 static void ork_pointer_free(rdpContext* context, rdpPointer* pointer) {
   (void)context;
-  (void)pointer;
+  if (g_ending) return;
+  uint8_t b[4];
+  put_be32(b, ((orkPointer*)pointer)->id);
+  send_msg(18, b, 4);
 }
 
 static BOOL ork_pointer_set(rdpContext* context, rdpPointer* pointer) {
@@ -1326,6 +1336,7 @@ int main(int argc, char** argv) {
     }
   }
 
+  g_ending = 1;
   freerdp_disconnect(context->instance);
   gdi_free(context->instance);
   g_context = NULL;

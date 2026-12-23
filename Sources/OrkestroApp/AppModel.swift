@@ -613,10 +613,7 @@ final class AppModel {
             // A tab of this connection with a live session: switch to it. Only ended ones: the
             // first of them connects again, as its Reconnect button (the owner's wish, 0.88).
             let mine = tabs.filter { $0.nodeId == id }
-            if let live = mine.first(where: { t in
-                let st = Sessions.shared.status(t.id)
-                return st != .closed && st != .error
-            }) {
+            if let live = mine.first(where: { Sessions.shared.status($0.id).live }) {
                 select(tab: live.id)
                 return
             }
@@ -685,8 +682,7 @@ final class AppModel {
     var openNodeIds: Set<String> {
         Set(tabs.compactMap { t in
             guard let id = t.nodeId else { return nil }
-            let st = Sessions.shared.status(t.id)
-            return st == .closed || st == .error ? nil : id
+            return Sessions.shared.status(t.id).live ? id : nil
         })
     }
 

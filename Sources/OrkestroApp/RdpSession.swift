@@ -24,6 +24,8 @@ final class RdpSession {
     @ObservationIgnored private var helperError: String?
     /// `helperError` is FreeRDP's own text (not one of our messages): say it in plain words.
     @ObservationIgnored private var helperErrorRaw = false
+    /// The user did not accept the server's certificate.
+    @ObservationIgnored private var declined = false
     /// Why the server closed the session, as the helper passed it on (RdpEndReason).
     @ObservationIgnored private var serverEnded: String?
     let canvas: RdpCanvasView
@@ -75,7 +77,10 @@ final class RdpSession {
         hasPicture = false
         helperError = nil
         helperErrorRaw = false
+        declined = false
         serverEnded = nil
+        // The cursors of the session before go with it: the new helper numbers its own from 1.
+        canvas.dropCursors()
         info = [:]
         let tid = state.id
         h.onEvent = { [weak self, weak h] e in
@@ -161,6 +166,7 @@ final class RdpSession {
         case .cursorNew(let id, let w, let hgt, let hx, let hy, let rgba):
             canvas.addCursor(id: id, width: w, height: hgt, hotX: hx, hotY: hy, rgba: rgba)
         case .cursorSet(let id): canvas.setCursor(id)
+        case .cursorGone(let id): canvas.removeCursor(id)
         case .cursorHide: canvas.hideCursor()
         case .cursorDefault: canvas.defaultCursor()
         case .clipboard(let text): RdpClipboard.shared.serverText(text, from: self)
@@ -205,6 +211,7 @@ final class RdpSession {
             if !ok {
                 helperError = L.t("trust.declined")
                 helperErrorRaw = false
+                declined = true
             }
             h.send(RdpProtocol.certAnswer(ok))
         }
@@ -249,7 +256,7 @@ final class RdpSession {
             if helperErrorRaw, let plain = ErrorExplain.text(helperError) {
                 resolveWaiter(ConnectError(message: plain, noAnswer: noAnswer, details: text))
             } else {
-                resolveWaiter(ConnectError(message: text, noAnswer: noAnswer))
+                resolveWaiter(ConnectError(message: text, noAnswer: noAnswer, declined: declined))
             }
             return
         }
@@ -406,7 +413,10 @@ struct RdpTab: View {
                 RdpHost(session: s, focusRequest: model.activeTabId == tabId ? model.focusRequest : -1)
             }
             if let st {
-                if st.status == .connecting || (st.status == .ready && s?.hasPicture == false)
+                // Until the picture is there, as for a first connection.
+                if st.status == .returning || (st.status == .ready && st.coming != nil && s?.hasPicture == false) {
+                    ReturningCenter(state: st)
+                } else if st.status == .connecting || (st.status == .ready && s?.hasPicture == false)
                     || (st.status == .error && s?.remoteSize == .zero) {
                     ConnectingOverlay(state: st)
                 } else if st.status == .closed || st.status == .error {
