@@ -1,5 +1,15 @@
 # Orkestro X release notes
 
+## 1.2-beta12
+
+- **Copying something on the Mac no longer stops files coming from an RDP server.** In 1.2-beta11 it
+  still did while that server's tab was the one on screen, whatever app the text was copied in: Windows
+  gives the files up as soon as it hears of a new copy on the Mac. The server now hears of it when the
+  files are here. Until then what was copied can be pasted on the Mac and on other servers, on this one
+  only after the download.
+
+Not checked on a Mac.
+
 ## 1.2-beta11
 
 - **Files copied on an RDP server come much faster over a long way.** Orkestro asked for a file in

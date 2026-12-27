@@ -78,10 +78,9 @@ static void make_parents(const char* path) {
 //
 // Two sets at a time: the one the server announced last (g_rem), and the one being downloaded
 // (g_dl), which is its own from cf_download() on. A server that can lock its clipboard
-// (CB_CAN_LOCK_CLIPDATA) keeps a locked set until we let it go, whatever is copied after it, on
-// the server or on the Mac: the download goes on. Without a lock the set is gone with the next
-// copy: one on the server ends the download, one on the Mac is told to the server after it
-// (cf_hold_local_copy).
+// (CB_CAN_LOCK_CLIPDATA) keeps a locked set when something else is copied on it: the download goes
+// on; without a lock it ends. A copy on the Mac is always told to the server after the download
+// (cf_hold_local_copy): Windows gives even a locked set up when the Mac takes the clipboard over.
 //
 // Pieces are asked for ahead. One at a time, each cost a round trip in which nothing came: at a
 // ping of 350 ms a file crawled. How much is on the way follows the speed: about a second's worth,
@@ -125,7 +124,6 @@ typedef struct {
 static RemoteSet g_rem = {0};
 static BOOL g_fgd_pending = FALSE;
 static BOOL g_can_lock = FALSE;      // the server locks its clipboard
-static BOOL g_lock_failed = FALSE;   // …but gave a locked set up after a copy on the Mac
 static UINT32 g_lock_id = 0;
 static UINT32 g_stream = 0;
 
@@ -227,7 +225,7 @@ void cf_reset(void) {
   (void)end_download_locked();
   free_set(&g_rem);
   g_fgd_pending = FALSE;
-  g_can_lock = g_lock_failed = g_held = FALSE;
+  g_can_lock = g_held = FALSE;
   forget_server_locks_locked();
   pthread_mutex_unlock(&g_lock);
 }
@@ -240,9 +238,8 @@ void cf_server_can_lock(BOOL can) {
 
 BOOL cf_hold_local_copy(void) {
   pthread_mutex_lock(&g_lock);
-  BOOL hold = g_downloading && (!g_dl.lock || g_lock_failed);
-  if (g_downloading) g_dl_mac_copied = TRUE;
-  if (hold) g_held = TRUE;
+  BOOL hold = g_downloading;
+  if (hold) g_held = g_dl_mac_copied = TRUE;
   pthread_mutex_unlock(&g_lock);
   return hold;
 }
@@ -574,9 +571,6 @@ UINT cf_on_file_contents_response(CliprdrClientContext* clip, const CLIPRDR_FILE
     return CHANNEL_RC_OK;
   }
   if (resp->common.msgFlags != CB_RESPONSE_OK) {
-    // Locked, and still gone after a copy on the Mac: this server is told of such copies only
-    // after a download from now on.
-    if (g_dl.lock && g_dl_mac_copied) g_lock_failed = TRUE;
     UINT32 id = end_download_locked();
     pthread_mutex_unlock(&g_lock);
     download_over(clip, id, "server-refused");

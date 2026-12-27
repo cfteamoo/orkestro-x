@@ -219,7 +219,8 @@ static void test_copies_meanwhile(CliprdrClientContext* clip) {
   cf_download(clip, dir);
   assert(g_fc[0].haveClipDataId && g_fc[0].clipDataId == id);
   serve(clip, 0, 0, 99, 0);
-  assert(!cf_hold_local_copy());                 // a copy on the Mac is told at once
+  assert(cf_hold_local_copy());                  // a copy on the Mac is told after it
+  assert(!g_held_sent);
   server_copies_file(clip, "two.bin", size);     // the server copies other files
   assert(g_locked != id && g_unlocked != id);
   assert(!g_error_msg[0] && !g_done_msg[0]);
@@ -237,19 +238,15 @@ static void test_copies_meanwhile(CliprdrClientContext* clip) {
   assert(!strcmp(g_done_msg, dir));
   check_file(dir, "two.bin", size);
 
-  // It gives the files up all the same after a copy on the Mac: said, and held back next time.
+  // A copy on the Mac waits for the end of a download that fails, too.
   clear_messages();
   server_copies_file(clip, "one.bin", size);
   cf_download(clip, dir);
-  assert(!cf_hold_local_copy());
+  assert(cf_hold_local_copy());
   refuse(clip);
   assert(!strcmp(g_error_msg, "server-refused") && strstr(g_log, "copied on the Mac meanwhile"));
-  g_fc_n = 0;
-  server_copies_file(clip, "one.bin", size);
-  cf_download(clip, dir);
-  assert(cf_hold_local_copy());
-  while (g_fc_n) serve(clip, 0, 0, 99, 0);
   assert(g_held_sent == 1);
+  g_fc_n = 0;
 
   // No lock: a copy on the Mac waits for the end; one on the server ends the download.
   cf_reset();
