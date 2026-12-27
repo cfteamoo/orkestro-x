@@ -333,7 +333,11 @@ public final class SftpBackend: StreamBackend, @unchecked Sendable {
 
     /// Files from this size may go by several connections: on a long way (a VPN to another
     /// continent) the speed of each is limited by the round trip and by lost packets.
-    static let shareFrom: Int64 = 8 * 1024 * 1024
+    static let shareFrom: Int64 = 1024 * 1024
+    /// Not worth one more connection when less than this is left for it.
+    static let worthOneMore: Int64 = 256 * 1024
+    /// The end of an upload, moved after all the rest.
+    static let uploadTail: Int64 = 32 * 1024
     /// Connections for one file, and for all transfers of the tab together.
     static let perFile = 4
     static let atMost = 8
@@ -512,7 +516,7 @@ public final class SftpBackend: StreamBackend, @unchecked Sendable {
         freed.enter()
         q.asyncAfter(deadline: .now() + opts.shareAfter) { [self] in
             defer { freed.leave() }
-            let n = min(Self.perFile - 1, Int(clamping: plan.left / (2 * SplitPlan.least)))
+            let n = min(Self.perFile - 1, Int(clamping: plan.left / Self.worthOneMore))
             for _ in 0..<max(0, n) {
                 freed.enter()
                 q.async { [self] in
@@ -591,7 +595,7 @@ public final class SftpBackend: StreamBackend, @unchecked Sendable {
             }
             return
         }
-        let plan = SplitPlan(size: size, tail: Int64(chunk))
+        let plan = SplitPlan(size: size, tail: Self.uploadTail)
         do {
             try transfer(cancel) { link in
                 if let e = file.begin() { throw FilesError.local(e) }

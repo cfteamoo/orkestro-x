@@ -132,4 +132,17 @@ final class SplitPlanTests: XCTestCase {
             XCTAssertEqual(moved.value.last?.0, size - 64 * 1024)
         }
     }
+
+    func testStepsGetShorterTowardsTheEnd() throws {
+        let plan = SplitPlan(size: 4 * mb)
+        XCTAssertTrue(plan.join())
+        let a = try XCTUnwrap(plan.next())
+        XCTAssertEqual(try plan.claim(a, 256 * 1024), 256 * 1024)
+        plan.moved(a, 256 * 1024)
+        while plan.left > mb { plan.moved(a, try plan.claim(a, 256 * 1024)) }
+        XCTAssertEqual(try plan.claim(a, 256 * 1024), 64 * 1024)
+        // Another one still finds work in the last megabyte.
+        XCTAssertTrue(plan.join())
+        XCTAssertGreaterThan(try XCTUnwrap(plan.next()).pos, a.pos)
+    }
 }

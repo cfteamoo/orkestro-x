@@ -697,6 +697,14 @@ final class LiveFilesTests: XCTestCase {
         XCTAssertLessThan(left.count, size)
         XCTAssertTrue(left == data.prefix(left.count))
 
+        // A small one, on a slow connection.
+        let small = data.prefix(1_500_001)
+        try small.write(to: src)
+        let crawl: @Sendable (Int64) -> Void = { _ in usleep(5000) }
+        try b.upload(src, to: remote, cancel: CancelFlag(), onBytes: crawl)
+        try b.download(remote, to: back, cancel: CancelFlag(), onBytes: crawl)
+        XCTAssertTrue(try Data(contentsOf: back) == small)
+
         try b.remove(remote, isDir: false)
         b.close()
         XCTAssertTrue(b.waitFreed(timeout: 10))

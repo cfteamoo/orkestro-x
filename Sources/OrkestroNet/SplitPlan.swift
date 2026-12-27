@@ -1,7 +1,7 @@
 import Foundation
 import OrkestroCore
 
-/// How one large file is shared out among several connections. The first one starts with all of
+/// How one file is shared out among several connections. The first one starts with all of
 /// it; each that joins takes the second half of the largest part still ahead, and so does one that
 /// has finished its own. The parts are long, so that every connection reads or writes on without a
 /// stop, and a slow connection never holds up the end.
@@ -26,7 +26,7 @@ final class SplitPlan: @unchecked Sendable {
     }
 
     /// Less than twice this is not shared any more.
-    static let least: Int64 = 1024 * 1024
+    static let least: Int64 = 64 * 1024
 
     private let cond = NSCondition()
     private var parts: [Part] = []
@@ -89,12 +89,14 @@ final class SplitPlan: @unchecked Sendable {
         }
     }
 
-    /// How many bytes to move now from `part.pos`: up to `n`, 0 at the part's end.
+    /// How many bytes to move now from `part.pos`: up to `n`, 0 at the part's end. Less towards the
+    /// end of the file: the others don't wait long there for what a slow connection has taken on.
     func claim(_ part: Part, _ n: Int) throws -> Int {
         cond.lock()
         defer { cond.unlock() }
         if let stopped { throw stopped }
-        part.claimed = max(part.claimed, min(part.end, part.pos + Int64(n)))
+        let step = min(Int64(n), max(Self.least, leftNow / 16))
+        part.claimed = max(part.claimed, min(part.end, part.pos + step))
         return Int(part.claimed - part.pos)
     }
 
@@ -159,8 +161,10 @@ final class SplitPlan: @unchecked Sendable {
     var left: Int64 {
         cond.lock()
         defer { cond.unlock() }
-        return parts.reduce(0) { $0 + $1.end - $1.pos } + (tail.map { $0.end - $0.pos } ?? 0)
+        return leftNow
     }
+
+    private var leftNow: Int64 { parts.reduce(0) { $0 + $1.end - $1.pos } + (tail.map { $0.end - $0.pos } ?? 0) }
 
     /// The file is complete from its beginning up to here.
     var whole: Int64 {

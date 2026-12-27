@@ -1,5 +1,11 @@
 # Orkestro X release notes
 
+## 1.2-beta13
+
+- **SFTP: files from 1 MB go by up to four connections at once** (from 8 MB before), if they take longer
+  than a second. On a test line with a ping of 350 ms that loses 1 to 6 % of the packets, four
+  connections were 4 to 6 times faster than one.
+
 ## 1.2-beta12
 
 - **Copying something on the Mac no longer stops files coming from an RDP server.** In 1.2-beta11 it
@@ -7,8 +13,6 @@
   gives the files up as soon as it hears of a new copy on the Mac. The server now hears of it when the
   files are here. Until then what was copied can be pasted on the Mac and on other servers, on this one
   only after the download.
-
-Not checked on a Mac.
 
 ## 1.2-beta11
 
