@@ -561,21 +561,23 @@ final class TabMenuMonitor {
         self.anchor = anchor
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { event in
-            MainActor.assumeIsolated { TabMenuMonitor.shared.handle(event) }
+            let taken = MainActor.assumeIsolated { TabMenuMonitor.shared.handle(event) }
+            return taken ? nil : event
         }
     }
 
-    private func handle(_ event: NSEvent) -> NSEvent? {
+    /// True: the click showed a tab's menu and goes no further.
+    private func handle(_ event: NSEvent) -> Bool {
         let right = event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
-        guard right, let v = anchor?.view, let w = v.window, event.window === w else { return event }
+        guard right, let v = anchor?.view, let w = v.window, event.window === w else { return false }
         let p = v.convert(event.locationInWindow, from: nil)
-        guard v.bounds.contains(p) else { return event }
+        guard v.bounds.contains(p) else { return false }
         // The frames are top-down (SwiftUI); the anchor view may count from the bottom.
         let point = CGPoint(x: p.x, y: v.isFlipped ? p.y : v.bounds.height - p.y)
         guard let id = frames.first(where: { $0.value.contains(point) })?.key,
-              let tab = AppModel.shared.tabs.first(where: { $0.id == id }), tab.kind != .home else { return event }
+              let tab = AppModel.shared.tabs.first(where: { $0.id == id }), tab.kind != .home else { return false }
         NSMenu.popUpContextMenu(TabMenuBuilder.menu(for: tab), with: event, for: v)
-        return nil
+        return true
     }
 }
 

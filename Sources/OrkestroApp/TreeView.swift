@@ -51,7 +51,7 @@ struct TreeView: View {
                 Toggle(L.t("tree.dragLock"), isOn: Binding(
                     get: { model.treeLocked },
                     set: { v in
-                        // Lifted for ten minutes and ticked again: locked at once.
+                        // Lifted for a time and ticked again: locked at once.
                         if v { model.lockDraggingNow() }
                         model.updateSettings { $0.set("treeDragLock", v) }
                     }))
@@ -474,20 +474,28 @@ struct TreeContextMenu: View {
 /// A row of the tree can be picked up with the mouse — unless Settings → Order → "Lock dragging
 /// in the tree" is on: then it is not a drag source at all, so a slip of the mouse while
 /// clicking moves nothing.
-/// Beside the row the user has tried to drag twice while dragging is locked. A click anywhere else
-/// closes it, and the lock stays.
+/// Beside the row the user has tried to drag twice while dragging is locked. The cross, or a click
+/// anywhere else, closes it, and the lock stays.
 struct DragLockNotice: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(L.t("dragLock.title")).font(.headline)
+            HStack(alignment: .top) {
+                Text(L.t("dragLock.title")).font(.headline)
+                Spacer(minLength: 8)
+                Button { model.dragNotice = nil } label: {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(L.t("common.close"))
+            }
             Text(L.t("dragLock.text")).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button(L.t("dragLock.allow")) { model.allowDragging(minutes: 10) }
                     .buttonStyle(.borderedProminent)
-                Button(L.t("dragLock.switchOff")) { model.switchDragLockOff() }
+                Button(L.t("dragLock.allowHour")) { model.allowDragging(minutes: 60) }
             }
             .padding(.top, 6)
         }

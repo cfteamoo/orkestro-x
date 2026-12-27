@@ -631,6 +631,77 @@ final class LiveFilesTests: XCTestCase {
         try await roundTrip(b, label: "sftp")
     }
 
+    /// A large file goes by several connections, both ways, from a file and from bytes handed over
+    /// (as in the helper); stopped halfway, an upload leaves the beginning of the file.
+    func testSftpLargeFileByMoreConnections() async throws {
+        guard let port = env["ORKX_SSH_PORT"].flatMap(Int.init) else { throw XCTSkip("no test sshd") }
+        var opts = SftpBackend.Options(host: "127.0.0.1", port: port, user: user, password: password)
+        opts.shareAfter = 0
+        let b = try await SftpBackend.connect(opts) { _ in true }
+        let remote = RemotePath.join(try b.home(), "orkx-large-\(UUID().uuidString.prefix(6)).bin")
+        let dir = tempDir("large")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let size = 24 * 1024 * 1024 + 4321
+        var data = Data(count: size)
+        data.withUnsafeMutableBytes { p in
+            let w = p.bindMemory(to: UInt32.self)
+            for i in 0..<w.count { w[i] = UInt32(truncatingIfNeeded: i &* 2_654_435_761) }
+        }
+        let src = dir.appendingPathComponent("src.bin")
+        try data.write(to: src)
+        // Slowed down, so that the other connections are there before the file is.
+        let seen = Locked<[Int64]>([])
+        let slow: @Sendable (Int64) -> Void = { n in
+            usleep(1000)
+            seen.mutate { $0.append(n) }
+        }
+
+        try b.upload(src, to: remote, cancel: CancelFlag(), onBytes: slow)
+        XCTAssertGreaterThan(b.mostShared, 1)
+        XCTAssertEqual(seen.value.last, Int64(size))
+        XCTAssertEqual(seen.value, seen.value.sorted())
+
+        let back = dir.appendingPathComponent("back.bin")
+        seen.mutate { $0 = [] }
+        try b.download(remote, to: back, cancel: CancelFlag(), onBytes: slow)
+        XCTAssertEqual(seen.value.last, Int64(size))
+        XCTAssertTrue(try Data(contentsOf: back) == data)
+
+        // Bytes handed over in pieces.
+        let taken = Locked(Data(count: size))
+        let into = LocalFile.handedOver(.init(
+            write: { at, bytes in
+                taken.mutate { $0.replaceSubrange(Int(at)..<Int(at) + bytes.count, with: bytes) }
+                return nil
+            },
+            read: { _, _ in (Data(), nil) }))
+        try b.download(remote, into: into, cancel: CancelFlag(), onBytes: slow)
+        XCTAssertEqual(into.position, Int64(size))
+        XCTAssertTrue(taken.value == data)
+        let whole = data
+        let from = LocalFile.handedOver(.init(write: { _, _ in nil }, read: { at, n in
+            (whole.subdata(in: Int(at)..<min(size, Int(at) + n)), nil)
+        }))
+        try b.upload(from, size: Int64(size), to: remote, cancel: CancelFlag(), onBytes: slow)
+        try b.download(remote, to: back, cancel: CancelFlag(), onBytes: { _ in })
+        XCTAssertTrue(try Data(contentsOf: back) == data)
+
+        // Stopped halfway.
+        let flag = CancelFlag()
+        XCTAssertThrowsError(try b.upload(src, to: remote, cancel: flag, onBytes: { n in
+            usleep(1000)
+            if n > Int64(size / 2) { flag.cancel() }
+        })) { XCTAssertEqual($0 as? FilesError, .canceled) }
+        try b.download(remote, to: back, cancel: CancelFlag(), onBytes: { _ in })
+        let left = try Data(contentsOf: back)
+        XCTAssertLessThan(left.count, size)
+        XCTAssertTrue(left == data.prefix(left.count))
+
+        try b.remove(remote, isDir: false)
+        b.close()
+        XCTAssertTrue(b.waitFreed(timeout: 10))
+    }
+
     func testSftpRejectedKeyAndWrongPassword() async throws {
         guard let port = env["ORKX_SSH_PORT"].flatMap(Int.init) else { throw XCTSkip("no test sshd") }
         do {

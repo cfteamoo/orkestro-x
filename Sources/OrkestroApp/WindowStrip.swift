@@ -224,21 +224,22 @@ enum SidebarEdgeReset {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak w] e in
             guard e.clickCount == 2, let w, e.window === w else { return e }
-            return MainActor.assumeIsolated { () -> NSEvent? in
+            let taken = MainActor.assumeIsolated { () -> Bool in
                 guard let sv = StripView.mainSplit, let first = sv.arrangedSubviews.first ?? sv.subviews.first,
-                      !sv.isSubviewCollapsed(first) else { return e }
+                      !sv.isSubviewCollapsed(first) else { return false }
                 let edge = first.convert(NSPoint(x: first.bounds.maxX, y: 0), to: nil).x
                 let p = e.locationInWindow
                 // On the divider, below the title bar row.
-                guard abs(p.x - edge) <= 4, p.y < w.contentLayoutRect.maxY else { return e }
+                guard abs(p.x - edge) <= 4, p.y < w.contentLayoutRect.maxY else { return false }
                 sv.setPosition(280, ofDividerAt: 0)
                 AppModel.shared.updateSettings { $0.set("sidebarWidth", 280) }
                 // The divider has gone from under the pointer: the cursor is worked out again now,
                 // not at the next mouse move (it stayed the resize arrows).
                 w.invalidateCursorRects(for: sv)
                 NSCursor.arrow.set()
-                return nil
+                return true
             }
+            return taken ? nil : e
         }
     }
 }

@@ -16,7 +16,7 @@
 //     6 CURSET : u32 id
 //     7 CURHIDE: (empty)
 //     8 CURDEF : (empty)
-//     9 LOG    : utf8 text ("connected", "retrying", "error: ...", "closed", ...)
+//     9 LOG    : utf8 text ("connected", "retrying", "error: ...", "copy: ..." (for the log), ...)
 //    10 FILES  : files copied on the server, lines "isDir\tsize\trelative/path"
 //    11 FPROGRESS: u8 direction (0 down, 1 up), u32 index, u32 count, u64 done, u64 total
 //    12 FDONE  : utf8 folder the files were downloaded to
@@ -35,7 +35,7 @@
 //     6 CLIP   : utf8 text copied on the Mac (empty = the Mac clipboard was cleared)
 //     7 FDOWNLOAD: utf8 folder to download the announced server files into
 //     8 FLOCAL : newline-separated absolute paths copied in Finder
-//     9 FDISMISS: forget the announced server files
+//     9 FDISMISS: stop the download of the server files; without one, forget the announced files
 //    10 SYNC   : u32 lock-key flags (KBD_SYNC_*: Caps Lock, Num Lock …)
 //    11 XMOUSE : u16 flags (PTR_XFLAGS_*: back / forward buttons), u16 x, u16 y
 //    12 IMAGE  : (empty) the Mac clipboard holds an image — offered to the server as PNG and DIB
@@ -503,7 +503,7 @@ static UINT clip_monitor_ready(CliprdrClientContext* clip, const CLIPRDR_MONITOR
   general.version = CB_CAPS_VERSION_2;
   // File streams on; no local file paths are sent to the server.
   general.generalFlags = CB_USE_LONG_FORMAT_NAMES | CB_STREAM_FILECLIP_ENABLED | CB_FILECLIP_NO_FILE_PATHS |
-                         CB_HUGE_FILE_SUPPORT_ENABLED;
+                         CB_HUGE_FILE_SUPPORT_ENABLED | CB_CAN_LOCK_CLIPDATA;
   CLIPRDR_CAPABILITIES caps;
   memset(&caps, 0, sizeof(caps));
   caps.common.msgType = CB_CLIP_CAPS;
@@ -517,7 +517,9 @@ static UINT clip_monitor_ready(CliprdrClientContext* clip, const CLIPRDR_MONITOR
 
 static UINT clip_server_caps(CliprdrClientContext* clip, const CLIPRDR_CAPABILITIES* caps) {
   (void)clip;
-  (void)caps;
+  const CLIPRDR_GENERAL_CAPABILITY_SET* g = (const CLIPRDR_GENERAL_CAPABILITY_SET*)caps->capabilitySets;
+  cf_server_can_lock(caps->cCapabilitiesSets && g && g->capabilitySetType == CB_CAPSTYPE_GENERAL &&
+                     (g->generalFlags & CB_CAN_LOCK_CLIPDATA));
   return CHANNEL_RC_OK;
 }
 
@@ -525,6 +527,7 @@ static UINT clip_server_caps(CliprdrClientContext* clip, const CLIPRDR_CAPABILIT
 // Office and browsers do, else the DIB Windows always has). Text wins over an image: a table
 // copied in Excel comes with a picture of the cells, but the text is what is wanted.
 static UINT clip_server_format_list(CliprdrClientContext* clip, const CLIPRDR_FORMAT_LIST* list) {
+  cf_new_server_copy(clip, list);
   CLIPRDR_FORMAT_LIST_RESPONSE resp;
   memset(&resp, 0, sizeof(resp));
   resp.common.msgType = CB_FORMAT_LIST_RESPONSE;
@@ -654,6 +657,7 @@ static void clip_init(CliprdrClientContext* clip) {
   g_req_head = g_req_n = 0;
   g_image_waiting = 0;
   pthread_mutex_unlock(&g_clip_lock);
+  cf_reset();
   g_clip = clip;
   clip->MonitorReady = clip_monitor_ready;
   clip->ServerCapabilities = clip_server_caps;
@@ -663,7 +667,16 @@ static void clip_init(CliprdrClientContext* clip) {
   clip->ServerFormatDataResponse = clip_server_data_response;
   clip->ServerFileContentsRequest = cf_on_file_contents_request;
   clip->ServerFileContentsResponse = cf_on_file_contents_response;
+  clip->ServerLockClipboardData = cf_on_server_lock;
+  clip->ServerUnlockClipboardData = cf_on_server_unlock;
 }
+
+/** Something was copied on the Mac: tell the server, now or after the download it would break. */
+static void offer_mac_copy(void) {
+  if (g_clip && g_clip_ready && !cf_hold_local_copy()) clip_send_format_list(g_clip);
+}
+
+void cf_send_held_copy(CliprdrClientContext* clip) { (void)clip_send_format_list(clip); }
 
 // Empty text = the Mac clipboard was cleared (e.g. a copied password expired): offer nothing.
 static void clip_set_local_text(const char* text, size_t len) {
@@ -677,7 +690,7 @@ static void clip_set_local_text(const char* text, size_t len) {
   }
   g_local_image = 0;
   pthread_mutex_unlock(&g_clip_lock);
-  if (g_clip && g_clip_ready) clip_send_format_list(g_clip);
+  offer_mac_copy();
 }
 
 /** The Mac clipboard holds an image now (it replaces text and files). */
@@ -688,7 +701,7 @@ static void clip_set_local_image(void) {
   g_local_text = NULL;
   g_local_image = 1;
   pthread_mutex_unlock(&g_clip_lock);
-  if (g_clip && g_clip_ready) clip_send_format_list(g_clip);
+  offer_mac_copy();
 }
 
 // ---- dynamic resize (Display Control channel) ----
@@ -1020,11 +1033,11 @@ static void handle_msg(uint8_t type, const uint8_t* p, uint32_t len, void* ctx) 
           g_local_text = NULL;
           g_local_image = 0;
           pthread_mutex_unlock(&g_clip_lock);
-          if (g_clip && g_clip_ready) clip_send_format_list(g_clip);
+          offer_mac_copy();
         }
         break;
       case 9: // FDISMISS
-        cf_dismiss();
+        cf_dismiss(g_clip);
         break;
       case 10: // SYNC: lock keys as on the Mac (Caps Lock; Num Lock on — a Mac keypad always types digits)
         if (len >= 4) {

@@ -59,12 +59,16 @@ jobs:
         run: |
           brew update
           for f in libssh2 freerdp openssl@3 pkg-config; do brew list --versions "$f" >/dev/null || brew install "$f"; done
-          for f in libssh2 freerdp openssl@3; do
+          # The OpenSSL that FreeRDP and libssh2 are linked with goes into the app.
+          SSL="$(brew deps --direct freerdp | grep '^openssl' | head -1)"
+          SSL="${SSL:-openssl@3}"
+          for f in libssh2 freerdp openssl@3 "$SSL"; do
             if brew outdated --quiet "$f" | grep -q .; then brew upgrade "$f"; fi
           done
           mkdir -p dist
-          v() { brew list --versions "$1" | awk '{print $NF}'; }
-          echo "FreeRDP $(v freerdp), libssh2 $(v libssh2), OpenSSL $(v openssl@3)" > dist/libraries.txt
+          # The version in use: `brew list --versions` names older ones that are still installed too.
+          v() { basename "$(cd "$(brew --prefix "$1")" && pwd -P)"; }
+          echo "FreeRDP $(v freerdp), libssh2 $(v libssh2), OpenSSL $(v "$SSL")" > dist/libraries.txt
           cat dist/libraries.txt
 
       # The RDP helper is Orkestro's (native/rdp-helper), built against Homebrew's FreeRDP 3.
@@ -72,7 +76,7 @@ jobs:
       - name: RDP helper
         run: |
           EXPECTED="$(tr -d '[:space:]' < native/rdp-helper/FREERDP_VERSION)"
-          ACTUAL="$(brew list --versions freerdp | awk '{print $NF}')"
+          ACTUAL="$(basename "$(cd "$(brew --prefix freerdp)" && pwd -P)")"
           echo "FreeRDP: expected $EXPECTED, Homebrew has $ACTUAL"
           [ "$ACTUAL" = "$EXPECTED" ] || echo "::warning::FreeRDP in Homebrew is $ACTUAL, not $EXPECTED: check its release notes and update native/rdp-helper/FREERDP_VERSION."
           export PKG_CONFIG_PATH="$(brew --prefix freerdp)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"

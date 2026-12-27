@@ -4,8 +4,8 @@
 //   1. The server's format list contains "FileGroupDescriptorW" → request it.
 //   2. The answer is a FILEDESCRIPTORW array → announce the files to the parent (FILES).
 //   3. The parent decides when to download (small sets automatically, large ones on request)
-//      and sends a target folder (FDOWNLOAD). Files are fetched one by one in 256 KB
-//      chunks with FileContents requests and written there, with progress (FPROGRESS).
+//      and sends a target folder (FDOWNLOAD). Files are fetched in 64 KB pieces, several asked
+//      for ahead, with FileContents requests and written there, with progress (FPROGRESS).
 //   4. FDONE tells the parent to put the files on the Mac clipboard.
 // Mac → server:
 //   1. The parent sends the paths copied in Finder (FLOCAL); folders are expanded.
@@ -21,6 +21,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -28,6 +29,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <freerdp/channels/cliprdr.h>
@@ -36,7 +38,6 @@
 #include <winpr/shell.h>
 #include <winpr/string.h>
 
-#define CHUNK (256 * 1024)
 #define MAX_LOCAL 4096
 #define PROGRESS_STEP (1024 * 1024)
 
@@ -74,38 +75,176 @@ static void make_parents(const char* path) {
 // =====================================================================================
 // Server → Mac
 // =====================================================================================
+//
+// Two sets at a time: the one the server announced last (g_rem), and the one being downloaded
+// (g_dl), which is its own from cf_download() on. A server that can lock its clipboard
+// (CB_CAN_LOCK_CLIPDATA) keeps a locked set until we let it go, whatever is copied after it, on
+// the server or on the Mac: the download goes on. Without a lock the set is gone with the next
+// copy: one on the server ends the download, one on the Mac is told to the server after it
+// (cf_hold_local_copy).
+//
+// Pieces are asked for ahead. One at a time, each cost a round trip in which nothing came: at a
+// ping of 350 ms a file crawled. How much is on the way follows the speed: about a second's worth,
+// so that the picture of the session doesn't wait long behind a file.
 
 typedef struct {
-  char* rel; // relative path with '/' separators (NULL if unsafe: skipped)
+  char* rel;     // safe relative path, NULL = unsafe name (skipped)
   uint64_t size;
   BOOL haveSize;
   BOOL dir;
 } RemoteEntry;
 
-static RemoteEntry* g_rem = NULL;
-static UINT32 g_rem_n = 0;
+typedef struct {
+  RemoteEntry* e;
+  UINT32 n;
+  UINT32 lock; // clipDataId, 0 = not locked
+} RemoteSet;
+
+/** A file with pieces on the way. */
+typedef struct {
+  BOOL used;
+  UINT32 index;
+  int fd;
+  UINT32 waiting; // pieces on the way
+  BOOL asked;     // all of it has been asked for
+} OpenFile;
+
+typedef struct {
+  BOOL used;
+  BOOL sizeOnly;
+  UINT32 stream, index, cb;
+  uint64_t pos, at; // at: when it was asked for (ms)
+} Piece;
+
+#define PIECE (64 * 1024)
+#define MIN_AHEAD (256 * 1024)
+#define MAX_AHEAD (4 * 1024 * 1024)
+#define MAX_PIECES (MAX_AHEAD / PIECE)
+#define RATE_SLOTS 16
+
+static RemoteSet g_rem = {0};
 static BOOL g_fgd_pending = FALSE;
+static BOOL g_can_lock = FALSE;      // the server locks its clipboard
+static BOOL g_lock_failed = FALSE;   // …but gave a locked set up after a copy on the Mac
+static UINT32 g_lock_id = 0;
+static UINT32 g_stream = 0;
 
 static BOOL g_downloading = FALSE;
+static RemoteSet g_dl = {0};
 static char g_dl_dir[PATH_MAX];
-static UINT32 g_dl_i = 0;
-static FILE* g_dl_fp = NULL;
-static uint64_t g_dl_pos = 0;
-static BOOL g_dl_size_req = FALSE;
-static UINT32 g_stream = 0;
-static uint64_t g_dl_done = 0, g_dl_total = 0;
+static UINT32 g_dl_i = 0;            // the file being asked for
+static uint64_t g_dl_pos = 0;        // asked for up to here in it
+static BOOL g_dl_wait_size = FALSE;  // its size is on the way: nothing to ask for before that
+static uint64_t g_dl_total = 0, g_dl_done = 0;
+static uint64_t g_dl_started = 0, g_dl_told = 0; // ms: begun, progress last sent
+static BOOL g_dl_mac_copied = FALSE; // something was copied on the Mac meanwhile
+static BOOL g_held = FALSE;          // …and the server is told after the download
+static Piece g_pieces[MAX_PIECES];
+static OpenFile g_open[MAX_PIECES];
+static uint64_t g_on_way = 0;
+// Speed: bytes that came in each slot of 1/8 s.
+static uint64_t g_slot_at[RATE_SLOTS], g_slot_bytes[RATE_SLOTS];
+static uint64_t g_min_rtt = 0;
 
-static void free_remote_locked(void) {
-  for (UINT32 i = 0; i < g_rem_n; i++) free(g_rem[i].rel);
-  free(g_rem);
-  g_rem = NULL;
-  g_rem_n = 0;
+static uint64_t now_ms(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
 }
 
-static void abort_download_locked(void) {
-  if (g_dl_fp) fclose(g_dl_fp);
-  g_dl_fp = NULL;
+/** All of it, at its place in the file. */
+static BOOL write_at(int fd, const BYTE* p, size_t n, uint64_t pos) {
+  while (n) {
+    ssize_t w = pwrite(fd, p, n, (off_t)pos);
+    if (w < 0 && errno == EINTR) continue;
+    if (w <= 0) return FALSE;
+    p += w;
+    n -= (size_t)w;
+    pos += (uint64_t)w;
+  }
+  return TRUE;
+}
+
+static void free_set(RemoteSet* s) {
+  for (UINT32 i = 0; i < s->n; i++) free(s->e[i].rel);
+  free(s->e);
+  memset(s, 0, sizeof(*s));
+}
+
+static void lock_set(CliprdrClientContext* clip, UINT32 id, BOOL lock) {
+  if (!id || !clip) return;
+  if (lock) {
+    CLIPRDR_LOCK_CLIPBOARD_DATA l;
+    memset(&l, 0, sizeof(l));
+    l.common.msgType = CB_LOCK_CLIPDATA;
+    l.clipDataId = id;
+    if (clip->ClientLockClipboardData) (void)clip->ClientLockClipboardData(clip, &l);
+  } else {
+    CLIPRDR_UNLOCK_CLIPBOARD_DATA u;
+    memset(&u, 0, sizeof(u));
+    u.common.msgType = CB_UNLOCK_CLIPDATA;
+    u.clipDataId = id;
+    if (clip->ClientUnlockClipboardData) (void)clip->ClientUnlockClipboardData(clip, &u);
+  }
+}
+
+/** With the lock held: the download is over, well or not. Returns the lock to let go of (0 = none). */
+static UINT32 end_download_locked(void) {
+  for (int i = 0; i < MAX_PIECES; i++) {
+    if (g_open[i].used) close(g_open[i].fd);
+    g_open[i].used = FALSE;
+    g_pieces[i].used = FALSE;
+  }
+  g_on_way = 0;
   g_downloading = FALSE;
+  UINT32 id = g_dl.lock;
+  free_set(&g_dl);
+  return id;
+}
+
+/** After end_download_locked(), without the lock: tell why (NULL = the user stopped it), let the
+    server's set go, and tell the server what was copied on the Mac meanwhile. */
+static void download_over(CliprdrClientContext* clip, UINT32 id, const char* error) {
+  pthread_mutex_lock(&g_lock);
+  BOOL held = g_held;
+  g_held = FALSE;
+  char text[256];
+  snprintf(text, sizeof(text), "copy: download %s%s, %llu of %llu bytes in %llu ms%s%s", error ? "failed: " : "stopped",
+           error ? error : "", (unsigned long long)g_dl_done, (unsigned long long)g_dl_total,
+           (unsigned long long)(now_ms() - g_dl_started), id ? ", locked" : ", not locked",
+           g_dl_mac_copied ? ", copied on the Mac meanwhile" : "");
+  pthread_mutex_unlock(&g_lock);
+  send_log(text);
+  if (error) send_error(error);
+  lock_set(clip, id, FALSE);
+  if (held) cf_send_held_copy(clip);
+}
+
+static void forget_server_locks_locked(void);
+
+void cf_reset(void) {
+  pthread_mutex_lock(&g_lock);
+  (void)end_download_locked();
+  free_set(&g_rem);
+  g_fgd_pending = FALSE;
+  g_can_lock = g_lock_failed = g_held = FALSE;
+  forget_server_locks_locked();
+  pthread_mutex_unlock(&g_lock);
+}
+
+void cf_server_can_lock(BOOL can) {
+  pthread_mutex_lock(&g_lock);
+  g_can_lock = can;
+  pthread_mutex_unlock(&g_lock);
+}
+
+BOOL cf_hold_local_copy(void) {
+  pthread_mutex_lock(&g_lock);
+  BOOL hold = g_downloading && (!g_dl.lock || g_lock_failed);
+  if (g_downloading) g_dl_mac_copied = TRUE;
+  if (hold) g_held = TRUE;
+  pthread_mutex_unlock(&g_lock);
+  return hold;
 }
 
 /** Server file name ("dir\\file") → safe relative path ("dir/file"), or NULL. */
@@ -125,26 +264,38 @@ static char* safe_rel(const WCHAR* name) {
   return s;
 }
 
-BOOL cf_on_server_format_list(CliprdrClientContext* clip, const CLIPRDR_FORMAT_LIST* list) {
-  UINT32 id = 0;
+static UINT32 files_format(const CLIPRDR_FORMAT_LIST* list) {
   for (UINT32 i = 0; i < list->numFormats; i++) {
     const char* n = list->formats[i].formatName;
-    if (n && !strcmp(n, "FileGroupDescriptorW")) {
-      id = list->formats[i].formatId;
-      break;
-    }
+    if (n && !strcmp(n, "FileGroupDescriptorW")) return list->formats[i].formatId;
   }
-  pthread_mutex_lock(&g_lock);
-  // The server's clipboard changed: whatever was being downloaded is stale.
-  if (g_downloading) {
-    abort_download_locked();
-    send_error("server-changed");
-  }
-  free_remote_locked();
-  g_fgd_pending = id != 0;
-  pthread_mutex_unlock(&g_lock);
-  if (!id) return FALSE;
+  return 0;
+}
 
+void cf_new_server_copy(CliprdrClientContext* clip, const CLIPRDR_FORMAT_LIST* list) {
+  BOOL files = files_format(list) != 0;
+  pthread_mutex_lock(&g_lock);
+  // Without a lock the files being downloaded went with the clipboard they were on.
+  BOOL lost = g_downloading && !g_dl.lock;
+  UINT32 dl = lost ? end_download_locked() : 0;
+  UINT32 old = g_rem.lock;
+  free_set(&g_rem);
+  UINT32 id = 0;
+  if (files && g_can_lock) {
+    if (++g_lock_id == 0) g_lock_id = 1;
+    id = g_rem.lock = g_lock_id;
+  }
+  g_fgd_pending = files;
+  g_held = FALSE; // the server's copy is the last one now: one held back is not sent over it
+  pthread_mutex_unlock(&g_lock);
+  lock_set(clip, id, TRUE);
+  lock_set(clip, old, FALSE);
+  if (lost) download_over(clip, dl, "server-changed");
+}
+
+BOOL cf_on_server_format_list(CliprdrClientContext* clip, const CLIPRDR_FORMAT_LIST* list) {
+  UINT32 id = files_format(list);
+  if (!id) return FALSE;
   CLIPRDR_FORMAT_DATA_REQUEST req;
   memset(&req, 0, sizeof(req));
   req.common.msgType = CB_FORMAT_DATA_REQUEST;
@@ -170,14 +321,16 @@ BOOL cf_on_data_response(const CLIPRDR_FORMAT_DATA_RESPONSE* resp) {
     return TRUE;
   }
 
-  g_rem = (RemoteEntry*)calloc(count ? count : 1, sizeof(RemoteEntry));
-  g_rem_n = g_rem ? count : 0;
+  for (UINT32 i = 0; i < g_rem.n; i++) free(g_rem.e[i].rel);
+  free(g_rem.e);
+  g_rem.e = (RemoteEntry*)calloc(count ? count : 1, sizeof(RemoteEntry));
+  g_rem.n = g_rem.e ? count : 0;
   // The list is sized from the names themselves: a name of 259 characters outside Latin takes
   // up to three bytes each in UTF-8, and a line that did not fit used to be left out.
   size_t cap = 256, used = 0;
-  for (UINT32 i = 0; i < g_rem_n; i++) {
+  for (UINT32 i = 0; i < g_rem.n; i++) {
     const FILEDESCRIPTORW* fd = &arr[i];
-    RemoteEntry* e = &g_rem[i];
+    RemoteEntry* e = &g_rem.e[i];
     e->rel = safe_rel(fd->cFileName);
     e->dir = (fd->dwFlags & FD_ATTRIBUTES) && (fd->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
     e->haveSize = (fd->dwFlags & FD_FILESIZE) != 0;
@@ -186,8 +339,8 @@ BOOL cf_on_data_response(const CLIPRDR_FORMAT_DATA_RESPONSE* resp) {
     if (e->rel) cap += strlen(e->rel) + 32;
   }
   char* text = (char*)malloc(cap);
-  for (UINT32 i = 0; i < g_rem_n; i++) {
-    const RemoteEntry* e = &g_rem[i];
+  for (UINT32 i = 0; i < g_rem.n; i++) {
+    const RemoteEntry* e = &g_rem.e[i];
     if (text && e->rel) {
       int n = snprintf(text + used, cap - used, "%d\t%llu\t%s\n", e->dir ? 1 : 0, (unsigned long long)e->size, e->rel);
       if (n > 0 && (size_t)n < cap - used) used += (size_t)n;
@@ -202,122 +355,242 @@ BOOL cf_on_data_response(const CLIPRDR_FORMAT_DATA_RESPONSE* resp) {
   return TRUE;
 }
 
-static void request_contents(CliprdrClientContext* clip, UINT32 stream, UINT32 index, BOOL sizeOnly, uint64_t pos,
-                             UINT32 cb) {
+static void request_contents(CliprdrClientContext* clip, const Piece* p, UINT32 lock, BOOL* failed) {
   CLIPRDR_FILE_CONTENTS_REQUEST req;
   memset(&req, 0, sizeof(req));
   req.common.msgType = CB_FILECONTENTS_REQUEST;
-  req.streamId = stream;
-  req.listIndex = index;
-  req.dwFlags = sizeOnly ? FILECONTENTS_SIZE : FILECONTENTS_RANGE;
-  req.nPositionLow = (UINT32)(pos & 0xFFFFFFFFu);
-  req.nPositionHigh = (UINT32)(pos >> 32);
-  req.cbRequested = sizeOnly ? 8 : cb;
-  if (clip->ClientFileContentsRequest(clip, &req) != CHANNEL_RC_OK) send_error("request-failed");
+  req.streamId = p->stream;
+  req.listIndex = p->index;
+  req.dwFlags = p->sizeOnly ? FILECONTENTS_SIZE : FILECONTENTS_RANGE;
+  req.nPositionLow = (UINT32)(p->pos & 0xFFFFFFFFu);
+  req.nPositionHigh = (UINT32)(p->pos >> 32);
+  req.cbRequested = p->sizeOnly ? 8 : p->cb;
+  req.haveClipDataId = lock != 0;
+  req.clipDataId = lock;
+  if (clip->ClientFileContentsRequest(clip, &req) != CHANNEL_RC_OK) *failed = TRUE;
 }
 
-typedef struct {
-  BOOL send;
-  UINT32 stream, index, cb;
-  BOOL sizeOnly;
-  uint64_t pos;
-  BOOL done;
-} NextStep;
+/** Bytes to have on the way: what came in about a second (longer on a line with a longer round
+    trip), within limits. It starts with little and grows with what comes. */
+static uint64_t ahead_locked(uint64_t now) {
+  uint64_t span = 2 * g_min_rtt;
+  if (span < 1000) span = 1000;
+  if (span > 2000) span = 2000;
+  uint64_t came = 0;
+  for (int i = 0; i < RATE_SLOTS; i++)
+    if (g_slot_bytes[i] && now - g_slot_at[i] * 125 <= span) came += g_slot_bytes[i];
+  return came < MIN_AHEAD ? MIN_AHEAD : came > MAX_AHEAD ? MAX_AHEAD : came;
+}
 
-/** With the lock held: move to the next file that needs data. Fills what to request next. */
-static NextStep advance_locked(void) {
-  NextStep step = {0};
-  while (g_dl_i < g_rem_n) {
-    RemoteEntry* e = &g_rem[g_dl_i];
+static void count_bytes_locked(uint64_t now, uint64_t n) {
+  uint64_t slot = now / 125;
+  int i = (int)(slot % RATE_SLOTS);
+  if (g_slot_at[i] != slot) {
+    g_slot_at[i] = slot;
+    g_slot_bytes[i] = 0;
+  }
+  g_slot_bytes[i] += n;
+}
+
+static OpenFile* open_file_locked(UINT32 index) {
+  for (int i = 0; i < MAX_PIECES; i++)
+    if (g_open[i].used && g_open[i].index == index) return &g_open[i];
+  return NULL;
+}
+
+static void close_if_done_locked(OpenFile* f) {
+  if (!f || !f->used || !f->asked || f->waiting) return;
+  close(f->fd);
+  f->used = FALSE;
+}
+
+/** With the lock held: the next pieces to ask for, into `out` (room for MAX_PIECES). Opens the files
+    they belong to. Returns an error code, or NULL. */
+static const char* next_pieces_locked(Piece* out, int* n) {
+  uint64_t now = now_ms(), ahead = ahead_locked(now);
+  while (g_dl_i < g_dl.n && !g_dl_wait_size && g_on_way < ahead) {
+    RemoteEntry* e = &g_dl.e[g_dl_i];
     if (!e->rel || e->dir) {
       g_dl_i++;
       continue;
     }
-    char path[PATH_MAX];
-    snprintf(path, sizeof(path), "%s/%s", g_dl_dir, e->rel);
-    make_parents(path);
-    g_dl_fp = fopen(path, "wb");
-    if (!g_dl_fp) {
-      abort_download_locked();
-      send_error("create-failed");
-      return step;
+    Piece* p = NULL;
+    for (int i = 0; i < MAX_PIECES && !p; i++)
+      if (!g_pieces[i].used) p = &g_pieces[i];
+    if (!p) return NULL;
+    OpenFile* f = open_file_locked(g_dl_i);
+    if (!f) {
+      for (int i = 0; i < MAX_PIECES && !f; i++)
+        if (!g_open[i].used) f = &g_open[i];
+      if (!f) return NULL;
+      char path[PATH_MAX];
+      snprintf(path, sizeof(path), "%s/%s", g_dl_dir, e->rel);
+      make_parents(path);
+      int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+      if (fd < 0) return "create-failed";
+      memset(f, 0, sizeof(*f));
+      f->used = TRUE;
+      f->index = g_dl_i;
+      f->fd = fd;
+      g_dl_pos = 0;
     }
-    g_dl_pos = 0;
-    if (e->haveSize && e->size == 0) { // empty file: nothing to fetch
-      fclose(g_dl_fp);
-      g_dl_fp = NULL;
+    if (e->haveSize && g_dl_pos >= e->size) { // empty, or all of it is on the way
+      f->asked = TRUE;
+      close_if_done_locked(f);
       g_dl_i++;
       continue;
     }
-    step.send = TRUE;
-    step.stream = ++g_stream;
-    step.index = g_dl_i;
-    step.sizeOnly = !e->haveSize;
-    g_dl_size_req = step.sizeOnly;
-    step.pos = 0;
-    step.cb = (UINT32)(e->size < CHUNK ? e->size : CHUNK);
-    return step;
+    memset(p, 0, sizeof(*p));
+    p->used = TRUE;
+    p->stream = ++g_stream;
+    p->index = g_dl_i;
+    p->at = now;
+    if (!e->haveSize) {
+      p->sizeOnly = TRUE;
+      g_dl_wait_size = TRUE;
+    } else {
+      uint64_t left = e->size - g_dl_pos;
+      p->pos = g_dl_pos;
+      p->cb = (UINT32)(left < PIECE ? left : PIECE);
+      g_dl_pos += p->cb;
+      g_on_way += p->cb;
+    }
+    f->waiting++;
+    out[(*n)++] = *p;
   }
-  g_downloading = FALSE;
-  step.done = TRUE;
-  return step;
+  return NULL;
 }
 
-static void run_step(CliprdrClientContext* clip, NextStep s) {
-  if (s.done) send_msg(12, g_dl_dir, (uint32_t)strlen(g_dl_dir));
-  else if (s.send) request_contents(clip, s.stream, s.index, s.sizeOnly, s.pos, s.cb);
+/** With the lock held: everything has come. */
+static BOOL complete_locked(void) {
+  if (g_dl_i < g_dl.n || g_dl_wait_size) return FALSE;
+  for (int i = 0; i < MAX_PIECES; i++)
+    if (g_pieces[i].used) return FALSE;
+  return TRUE;
+}
+
+/** Asks for more, or ends the download. Called with the lock held, returns without it. `out` holds
+    `n` pieces to ask for already. */
+static void go_on(CliprdrClientContext* clip, Piece* out, int n) {
+  const char* error = next_pieces_locked(out, &n);
+  if (error) {
+    UINT32 id = end_download_locked();
+    pthread_mutex_unlock(&g_lock);
+    download_over(clip, id, error);
+    return;
+  }
+  if (complete_locked()) {
+    char dir[PATH_MAX], text[128];
+    snprintf(dir, sizeof(dir), "%s", g_dl_dir);
+    uint64_t took = now_ms() - g_dl_started;
+    // Small ones are not worth a line in the log.
+    text[0] = 0;
+    if (g_dl_done >= PROGRESS_STEP)
+      snprintf(text, sizeof(text), "copy: downloaded %llu bytes in %llu ms", (unsigned long long)g_dl_done,
+               (unsigned long long)took);
+    BOOL held = g_held;
+    g_held = FALSE;
+    UINT32 id = end_download_locked();
+    pthread_mutex_unlock(&g_lock);
+    if (text[0]) send_log(text);
+    send_msg(12, dir, (uint32_t)strlen(dir));
+    lock_set(clip, id, FALSE);
+    if (held) cf_send_held_copy(clip);
+    return;
+  }
+  UINT32 lock = g_dl.lock;
+  pthread_mutex_unlock(&g_lock);
+  BOOL failed = FALSE;
+  for (int i = 0; i < n && !failed; i++) request_contents(clip, &out[i], lock, &failed);
+  if (failed) {
+    pthread_mutex_lock(&g_lock);
+    BOOL mine = g_downloading;
+    UINT32 id = mine ? end_download_locked() : 0;
+    pthread_mutex_unlock(&g_lock);
+    if (mine) download_over(clip, id, "request-failed");
+  }
 }
 
 void cf_download(CliprdrClientContext* clip, const char* dir) {
   pthread_mutex_lock(&g_lock);
-  if (!clip || g_rem_n == 0 || g_downloading) {
+  if (!clip || g_downloading) {
     pthread_mutex_unlock(&g_lock);
     return;
   }
+  if (g_rem.n == 0) {
+    // The server has copied something else since the files were announced.
+    pthread_mutex_unlock(&g_lock);
+    send_error("server-changed");
+    return;
+  }
   snprintf(g_dl_dir, sizeof(g_dl_dir), "%s", dir);
+  g_dl = g_rem; // from here on this set is the download's
+  memset(&g_rem, 0, sizeof(g_rem));
   g_downloading = TRUE;
   g_dl_i = 0;
-  g_dl_done = 0;
-  g_dl_total = 0;
-  for (UINT32 i = 0; i < g_rem_n; i++) {
-    RemoteEntry* e = &g_rem[i];
+  g_dl_pos = g_dl_done = g_dl_total = g_on_way = 0;
+  g_dl_wait_size = FALSE;
+  g_dl_mac_copied = g_held = FALSE;
+  g_dl_started = now_ms();
+  g_dl_told = 0;
+  g_min_rtt = 0;
+  memset(g_slot_bytes, 0, sizeof(g_slot_bytes));
+  for (UINT32 i = 0; i < g_dl.n; i++) {
+    RemoteEntry* e = &g_dl.e[i];
     if (!e->rel) continue;
     if (e->dir) {
       char path[PATH_MAX];
       snprintf(path, sizeof(path), "%s/%s/", g_dl_dir, e->rel);
       make_parents(path);
-    } else {
+    } else if (e->haveSize) {
       g_dl_total += e->size;
     }
   }
-  NextStep s = advance_locked();
-  pthread_mutex_unlock(&g_lock);
-  run_step(clip, s);
+  Piece out[MAX_PIECES];
+  go_on(clip, out, 0);
 }
 
-void cf_dismiss(void) {
+void cf_dismiss(CliprdrClientContext* clip) {
   pthread_mutex_lock(&g_lock);
-  abort_download_locked();
-  free_remote_locked();
+  if (g_downloading) {
+    UINT32 id = end_download_locked();
+    pthread_mutex_unlock(&g_lock);
+    download_over(clip, id, NULL);
+    return;
+  }
+  UINT32 id = g_rem.lock;
+  free_set(&g_rem);
   pthread_mutex_unlock(&g_lock);
+  lock_set(clip, id, FALSE);
 }
 
 UINT cf_on_file_contents_response(CliprdrClientContext* clip, const CLIPRDR_FILE_CONTENTS_RESPONSE* resp) {
   pthread_mutex_lock(&g_lock);
-  if (!g_downloading || resp->streamId != g_stream || g_dl_i >= g_rem_n) {
+  Piece* p = NULL;
+  for (int i = 0; g_downloading && i < MAX_PIECES && !p; i++)
+    if (g_pieces[i].used && g_pieces[i].stream == resp->streamId) p = &g_pieces[i];
+  if (!p) { // of a download that was stopped
     pthread_mutex_unlock(&g_lock);
     return CHANNEL_RC_OK;
   }
   if (resp->common.msgFlags != CB_RESPONSE_OK) {
-    abort_download_locked();
+    // Locked, and still gone after a copy on the Mac: this server is told of such copies only
+    // after a download from now on.
+    if (g_dl.lock && g_dl_mac_copied) g_lock_failed = TRUE;
+    UINT32 id = end_download_locked();
     pthread_mutex_unlock(&g_lock);
-    send_error("server-refused");
+    download_over(clip, id, "server-refused");
     return CHANNEL_RC_OK;
   }
-  RemoteEntry* e = &g_rem[g_dl_i];
-  NextStep s = {0};
+  uint64_t now = now_ms();
+  uint64_t rtt = now - p->at;
+  if (!g_min_rtt || rtt < g_min_rtt) g_min_rtt = rtt ? rtt : 1;
+  RemoteEntry* e = &g_dl.e[p->index];
+  OpenFile* f = open_file_locked(p->index);
+  Piece out[MAX_PIECES + 1];
+  int n = 0;
 
-  if (g_dl_size_req) {
+  if (p->sizeOnly) {
     uint64_t size = 0;
     if (resp->cbRequested >= 8 && resp->requestedData) {
       for (int i = 7; i >= 0; i--) size = (size << 8) | resp->requestedData[i]; // little-endian
@@ -325,45 +598,41 @@ UINT cf_on_file_contents_response(CliprdrClientContext* clip, const CLIPRDR_FILE
     e->size = size;
     e->haveSize = TRUE;
     g_dl_total += size;
-    g_dl_size_req = FALSE;
-    if (size == 0) {
-      fclose(g_dl_fp);
-      g_dl_fp = NULL;
-      g_dl_i++;
-      s = advance_locked();
-    } else {
-      s.send = TRUE;
-      s.stream = ++g_stream;
-      s.index = g_dl_i;
-      s.cb = (UINT32)(size < CHUNK ? size : CHUNK);
-    }
+    g_dl_wait_size = FALSE;
+    p->used = FALSE;
+    if (f) f->waiting--;
   } else {
-    size_t n = resp->cbRequested;
-    if (n && resp->requestedData && fwrite(resp->requestedData, 1, n, g_dl_fp) != n) {
-      abort_download_locked();
+    UINT32 got = resp->requestedData ? resp->cbRequested : 0;
+    if (got > p->cb) got = p->cb;
+    if (got && (!f || !write_at(f->fd, resp->requestedData, got, p->pos))) {
+      UINT32 id = end_download_locked();
       pthread_mutex_unlock(&g_lock);
-      send_error("write-failed");
+      download_over(clip, id, "write-failed");
       return CHANNEL_RC_OK;
     }
-    g_dl_pos += n;
-    g_dl_done += n;
-    send_progress(DIR_DOWNLOAD, g_dl_i, g_rem_n, g_dl_done, g_dl_total);
-    if (n == 0 || g_dl_pos >= e->size) {
-      fclose(g_dl_fp);
-      g_dl_fp = NULL;
-      g_dl_i++;
-      s = advance_locked();
-    } else {
-      uint64_t left = e->size - g_dl_pos;
-      s.send = TRUE;
-      s.stream = ++g_stream;
-      s.index = g_dl_i;
-      s.pos = g_dl_pos;
-      s.cb = (UINT32)(left < CHUNK ? left : CHUNK);
+    g_dl_done += got;
+    count_bytes_locked(now, got);
+    if (got && got < p->cb) { // part of the piece: the rest is asked for again
+      g_on_way -= got;
+      p->pos += got;
+      p->cb -= got;
+      p->stream = ++g_stream;
+      p->at = now;
+      out[n++] = *p;
+    } else { // all of it, or the file ends here (it got shorter on the server)
+      g_on_way -= p->cb;
+      p->used = FALSE;
+      if (f) {
+        f->waiting--;
+        close_if_done_locked(f);
+      }
+    }
+    if (g_dl_done >= g_dl_total || now - g_dl_told >= 100) {
+      g_dl_told = now;
+      send_progress(DIR_DOWNLOAD, p->index, g_dl.n, g_dl_done, g_dl_total);
     }
   }
-  pthread_mutex_unlock(&g_lock);
-  run_step(clip, s);
+  go_on(clip, out, n);
   return CHANNEL_RC_OK;
 }
 
@@ -384,8 +653,23 @@ static FILEDESCRIPTORW* g_loc_fd = NULL;
 static UINT32 g_loc_n = 0, g_loc_cap = 0;
 static BOOL g_loc_cut = FALSE; // the list was cut at MAX_LOCAL entries
 static uint64_t g_up_total = 0, g_up_done = 0, g_up_reported = 0;
+#define SERVE_MAX (1024 * 1024) // most bytes in one answer
+
+// The server locks our set as we lock its own, and may go on asking for files of a set that is no
+// longer on the Mac clipboard. Those are refused, as they were without locks: the same number in
+// the list is another file now.
+#define LOCKS 64
+static uint32_t g_loc_gen = 1; // changes with every set
+static struct {
+  UINT32 id;
+  uint32_t gen; // the set it locks, 0 = unused
+} g_srv_locks[LOCKS];
+static int g_srv_lock_last = 0;
+
+static void forget_server_locks_locked(void) { memset(g_srv_locks, 0, sizeof(g_srv_locks)); }
 
 static void clear_local_locked(void) {
+  g_loc_gen = g_loc_gen == UINT32_MAX ? 1 : g_loc_gen + 1;
   for (UINT32 i = 0; i < g_loc_n; i++) {
     if (g_loc[i].fp) fclose(g_loc[i].fp);
     free(g_loc[i].abs);
@@ -495,11 +779,40 @@ void cf_clear_local_files(void) {
   pthread_mutex_unlock(&g_lock);
 }
 
+UINT cf_on_server_lock(CliprdrClientContext* clip, const CLIPRDR_LOCK_CLIPBOARD_DATA* lock) {
+  (void)clip;
+  pthread_mutex_lock(&g_lock);
+  g_srv_lock_last = (g_srv_lock_last + 1) % LOCKS;
+  g_srv_locks[g_srv_lock_last].id = lock->clipDataId;
+  g_srv_locks[g_srv_lock_last].gen = g_loc_gen;
+  pthread_mutex_unlock(&g_lock);
+  return CHANNEL_RC_OK;
+}
+
+UINT cf_on_server_unlock(CliprdrClientContext* clip, const CLIPRDR_UNLOCK_CLIPBOARD_DATA* unlock) {
+  (void)clip;
+  pthread_mutex_lock(&g_lock);
+  for (int i = 0; i < LOCKS; i++)
+    if (g_srv_locks[i].id == unlock->clipDataId) g_srv_locks[i].gen = 0;
+  pthread_mutex_unlock(&g_lock);
+  return CHANNEL_RC_OK;
+}
+
+/** With the lock held: the request is for a set that the Mac clipboard no longer holds. */
+static BOOL old_set_locked(const CLIPRDR_FILE_CONTENTS_REQUEST* req) {
+  if (!req->haveClipDataId) return FALSE;
+  for (int i = 0; i < LOCKS; i++)
+    if (g_srv_locks[i].gen && g_srv_locks[i].id == req->clipDataId) return g_srv_locks[i].gen != g_loc_gen;
+  return FALSE;
+}
+
 BOOL cf_on_data_request(CliprdrClientContext* clip, const CLIPRDR_FORMAT_DATA_REQUEST* req) {
   if (req->requestedFormatId != CF_LOCAL_FGD_ID) return FALSE;
   BYTE* data = NULL;
   UINT32 len = 0;
   pthread_mutex_lock(&g_lock);
+  // The list the server gets now is what its last lock stands for (the set may have changed since).
+  if (g_srv_locks[g_srv_lock_last].gen) g_srv_locks[g_srv_lock_last].gen = g_loc_gen;
   UINT rc = g_loc_n ? cliprdr_serialize_file_list(g_loc_fd, g_loc_n, &data, &len) : ERROR_INVALID_DATA;
   g_up_done = g_up_reported = 0;
   for (UINT32 i = 0; i < g_loc_n; i++) g_loc[i].served = 0;
@@ -533,7 +846,7 @@ static UINT respond(CliprdrClientContext* clip, UINT32 stream, BOOL ok, const BY
 
 UINT cf_on_file_contents_request(CliprdrClientContext* clip, const CLIPRDR_FILE_CONTENTS_REQUEST* req) {
   pthread_mutex_lock(&g_lock);
-  if (req->listIndex >= g_loc_n) {
+  if (req->listIndex >= g_loc_n || old_set_locked(req)) {
     pthread_mutex_unlock(&g_lock);
     return respond(clip, req->streamId, FALSE, NULL, 0);
   }
@@ -551,7 +864,7 @@ UINT cf_on_file_contents_request(CliprdrClientContext* clip, const CLIPRDR_FILE_
   }
 
   uint64_t pos = ((uint64_t)req->nPositionHigh << 32) | req->nPositionLow;
-  UINT32 cb = req->cbRequested > 4 * CHUNK ? 4 * CHUNK : req->cbRequested;
+  UINT32 cb = req->cbRequested > SERVE_MAX ? SERVE_MAX : req->cbRequested;
   BYTE* buf = (BYTE*)malloc(cb ? cb : 1);
   size_t n = 0;
   if (!e->fp) e->fp = fopen(e->abs, "rb");

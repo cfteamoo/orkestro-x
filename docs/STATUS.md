@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.96**, releases **1.0** (14 Dec) and **1.1** (20 Dec), betas **1.1-beta1 – 1.1-beta10**, **1.2-beta1 – 1.2-beta10** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.96**, releases **1.0** (14 Dec) and **1.1** (20 Dec), betas **1.1-beta1 – 1.1-beta10**, **1.2-beta1 – 1.2-beta11** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **1.2-beta11 (not checked on a Mac or a Windows server):** `clipfiles.c`: 64 KB pieces asked ahead (`ahead_locked`: what came in about a second, 256 KB – 4 MB), the set being downloaded (`g_dl`) apart from the one announced last (`g_rem`), locked with CB_LOCK_CLIPDATA (`cf_new_server_copy`); without a lock, or once a locked set was refused after a copy on the Mac (`g_lock_failed`), the Mac's copy is held back until the end (`cf_hold_local_copy`). The server's own locks: a request for a set no longer on the Mac clipboard is refused (`old_set_locked`). `RdpClipboard.laterLists`. Log lines "copy: …". `SplitPlan` (tested): one SFTP file shared out among up to `SftpBackend.perFile` connections, from `shareFrom`, after `shareAfter`; `LocalFile.put/take(at:)`. `DragLockNotice`: 10 minutes, 1 hour, a cross. `build-mac.yml` reads the versions in use.
 - **1.2-beta10 (not checked on a Mac):** setting `iconOpensProperties` (`TreeRow.iconIsButton`). The tree's lock: `AppModel.treeLocked` (the setting, unless `dragAllowedUntil`), `DragAttempts` (core, tested) and `DragLockNotice`, a popover on the row; the attempt is a `DragGesture` in `TreeDragSource`. Home's switch only in the View menu. `VaultStore.prune` counts every backup together again (the owner, 27.12).
 - **1.2-beta9 (not checked on a Mac):** `AppModel.sheetClosed` chooses the tab on screen again (`select(tab:)`): keyboard and selection in the tree both go back to it.
 - **1.2-beta8 (not checked on a Mac):** the picture stop of 1.2-beta5 is gone (`RdpProtocol.picture`, helper `show_picture`): on the owner's servers it flickered on the way back to a tab. `RdpCanvasView.paused` stays: 10 s off screen → not drawn, drawn at once when it is back. Helper `set_line_watch` / `watch_line`: keep-alive after 15 s, 3 probes 5 s apart, unconfirmed data 30 s — through FreeRDP's settings, and on macOS `TCP_KEEPALIVE` and `TCP_RXT_CONNDROPTIME` set after `TCPConnect` (`freerdp_set_io_callbacks`); the options are checked by `test_clip.c` in the build on the Mac.

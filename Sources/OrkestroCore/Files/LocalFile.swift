@@ -9,7 +9,8 @@ import Darwin
 /// The local side of one transfer: a file this process opens itself, or bytes handed over by
 /// someone else. The network helper works the second way: the app reads and writes the user's
 /// files and passes the bytes, so the helper needs no access to them.
-/// Used by one transfer thread at a time.
+/// Used by one transfer thread at a time, except put(at:) and take(at:): several connections move
+/// parts of one large file with them.
 public final class LocalFile: @unchecked Sendable {
     /// Bytes handed over instead of a file.
     public struct Handover {
@@ -35,6 +36,7 @@ public final class LocalFile: @unchecked Sendable {
     private var finished = false
     /// Bytes written, or read by the transfer, so far.
     public private(set) var position: Int64 = 0
+    private let partsLock = NSLock()
     // Handover reads: what has been fetched and not yet taken.
     private var ahead: [UInt8] = []
     private var aheadAt = 0
@@ -105,6 +107,50 @@ public final class LocalFile: @unchecked Sendable {
             position += Int64(c)
         }
         return (c, nil)
+    }
+
+    /// Write bytes at their place in the file: nil, or the text of the error. `position` counts them.
+    public func put(_ p: UnsafeRawPointer, _ n: Int, at offset: Int64) -> String? {
+        if let handover {
+            if let e = handover.write(offset, UnsafeRawBufferPointer(start: p, count: n)) { return e }
+        } else {
+            var off = 0
+            while off < n {
+                let w = pwrite(fd, p + off, n - off, off_t(offset) + off_t(off))
+                if w <= 0 { return String(cString: strerror(errno)) }
+                off += w
+            }
+        }
+        count(n)
+        return nil
+    }
+
+    /// `n` bytes from a place in the file: nil, or the text of the error — also when the file has
+    /// become shorter than that.
+    public func take(_ p: UnsafeMutableRawPointer, _ n: Int, at offset: Int64) -> String? {
+        var got = 0
+        while got < n {
+            var r = 0
+            if let handover {
+                let (d, err) = handover.read(offset + Int64(got), n - got)
+                if let err { return err }
+                r = min(d.count, n - got)
+                if r > 0 { d.withUnsafeBytes { p.advanced(by: got).copyMemory(from: $0.baseAddress!, byteCount: r) } }
+            } else {
+                r = pread(fd, p + got, n - got, off_t(offset) + off_t(got))
+                if r < 0 { return String(cString: strerror(errno)) }
+            }
+            if r == 0 { return String(cString: strerror(EIO)) }
+            got += r
+        }
+        count(n)
+        return nil
+    }
+
+    private func count(_ n: Int) {
+        partsLock.lock()
+        position += Int64(n)
+        partsLock.unlock()
     }
 
     /// Back to the first byte, for one more try of the same transfer.

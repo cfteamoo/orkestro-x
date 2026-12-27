@@ -174,19 +174,104 @@ final class SftpLink: @unchecked Sendable {
         if libssh2_sftp_stat_ex(try s(), path, UInt32(path.utf8.count), LIBSSH2_SFTP_SETSTAT, &a) != 0 { throw error(path) }
     }
 
-    func download(_ remote: String, into file: LocalFile, cancel: CancelFlag, onBytes: (Int64) -> Void) throws {
-        let sftp = try s()
-        guard let h = libssh2_sftp_open_ex(sftp, remote, UInt32(remote.utf8.count), UInt(LIBSSH2_FXF_READ), 0, LIBSSH2_SFTP_OPENFILE) else {
+    // MARK: parts of a large file
+
+    /// A file on the server opened by this connection.
+    struct Opened {
+        let handle: OpaquePointer
+        let size: Int64
+        let mtime: UInt
+
+        func close() { libssh2_sftp_close_handle(handle) }
+    }
+
+    func openToRead(_ remote: String) throws -> Opened {
+        guard let h = libssh2_sftp_open_ex(try s(), remote, UInt32(remote.utf8.count), UInt(LIBSSH2_FXF_READ), 0, LIBSSH2_SFTP_OPENFILE) else {
             throw error(remote)
         }
-        defer { libssh2_sftp_close_handle(h) }
-        // The local file is created only now: a download that can't start leaves nothing behind.
-        if let e = file.begin() { throw FilesError.local(e) }
+        var a = LIBSSH2_SFTP_ATTRIBUTES()
+        // No size (-1): the file is read to its end by one connection.
+        let known = libssh2_sftp_fstat_ex(h, &a, 0) == 0 && a.flags & UInt(LIBSSH2_SFTP_ATTR_SIZE) != 0
+        return Opened(handle: h, size: known ? Int64(clamping: a.filesize) : -1, mtime: known ? UInt(a.mtime) : 0)
+    }
+
+    /// `create`: a new, empty file; else the one that is there.
+    func openToWrite(_ remote: String, create: Bool) throws -> Opened {
+        let flags = UInt(create ? LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_TRUNC : LIBSSH2_FXF_WRITE)
+        guard let h = libssh2_sftp_open_ex(try s(), remote, UInt32(remote.utf8.count), flags, 0o644, LIBSSH2_SFTP_OPENFILE) else {
+            throw error(remote)
+        }
+        return Opened(handle: h, size: 0, mtime: 0)
+    }
+
+    func truncate(_ remote: String, to size: Int64) throws {
+        var a = LIBSSH2_SFTP_ATTRIBUTES()
+        a.flags = UInt(LIBSSH2_SFTP_ATTR_SIZE)
+        a.filesize = libssh2_uint64_t(size)
+        if libssh2_sftp_stat_ex(try s(), remote, UInt32(remote.utf8.count), LIBSSH2_SFTP_SETSTAT, &a) != 0 { throw error(remote) }
+    }
+
+    /// Move parts of the file until none is left. After join(). True: the connection is still good.
+    func work(_ plan: SplitPlan, _ f: Opened, _ remote: String, cancel: CancelFlag,
+              move: (OpaquePointer, SplitPlan.Part, Int) throws -> Void) -> Bool {
+        var part: SplitPlan.Part?
+        do {
+            while let p = plan.next() {
+                part = p
+                libssh2_sftp_seek64(f.handle, libssh2_uint64_t(p.pos))
+                while true {
+                    if cancel.isCancelled { throw FilesError.canceled }
+                    let n = try plan.claim(p, chunk)
+                    if n == 0 { break }
+                    try move(f.handle, p, n)
+                }
+                part = nil
+            }
+            plan.leave(nil, nil)
+            return true
+        } catch {
+            plan.leave(part, cancel.isCancelled ? FilesError.canceled : error)
+            return false
+        }
+    }
+
+    func downloadParts(_ plan: SplitPlan, _ f: Opened, _ remote: String, into file: LocalFile, cancel: CancelFlag,
+                       onBytes: (Int64) -> Void) -> Bool {
+        var buf = [CChar](repeating: 0, count: chunk)
+        return work(plan, f, remote, cancel: cancel) { h, part, n in
+            let got = libssh2_sftp_read(h, &buf, n)
+            if got < 0 { throw error(remote) }
+            // The file has become shorter on the server.
+            if got == 0 { throw FilesError.refused(remote) }
+            if let e = buf.withUnsafeBytes({ file.put($0.baseAddress!, got, at: part.pos) }) { throw FilesError.local(e) }
+            plan.moved(part, got)
+            plan.tell(got, onBytes)
+        }
+    }
+
+    func uploadParts(_ plan: SplitPlan, _ f: Opened, _ remote: String, from file: LocalFile, cancel: CancelFlag,
+                     onBytes: (Int64) -> Void) -> Bool {
+        var buf = [CChar](repeating: 0, count: chunk)
+        return work(plan, f, remote, cancel: cancel) { h, part, n in
+            if let e = buf.withUnsafeMutableBytes({ file.take($0.baseAddress!, n, at: part.pos) }) { throw FilesError.local(e) }
+            var off = 0
+            while off < n {
+                let w = buf.withUnsafeBufferPointer { libssh2_sftp_write(h, $0.baseAddress! + off, n - off) }
+                if w < 0 { throw error(remote) }
+                off += w
+                plan.moved(part, w)
+                plan.tell(w, onBytes)
+            }
+        }
+    }
+
+    /// The whole file by this connection alone, read to its end.
+    func download(_ f: Opened, _ remote: String, into file: LocalFile, cancel: CancelFlag, onBytes: (Int64) -> Void) throws {
         var buf = [CChar](repeating: 0, count: chunk)
         var done: Int64 = 0
         while true {
             if cancel.isCancelled { throw FilesError.canceled }
-            let n = libssh2_sftp_read(h, &buf, buf.count)
+            let n = libssh2_sftp_read(f.handle, &buf, buf.count)
             if n == 0 { break }
             if n < 0 { throw cancel.isCancelled ? FilesError.canceled : error(remote) }
             if let e = buf.withUnsafeBytes({ file.put($0.baseAddress!, n) }) { throw FilesError.local(e) }
@@ -233,6 +318,8 @@ public final class SftpBackend: StreamBackend, @unchecked Sendable {
         /// Folder opened first instead of the home folder.
         public var startDir: String?
         public var timeout: TimeInterval
+        /// A large file still on its way after so many seconds goes by more connections.
+        var shareAfter: TimeInterval = 1
 
         public init(host: String, port: Int, user: String, password: String, startDir: String? = nil, timeout: TimeInterval = 15) {
             self.host = host
@@ -244,6 +331,15 @@ public final class SftpBackend: StreamBackend, @unchecked Sendable {
         }
     }
 
+    /// Files from this size may go by several connections: on a long way (a VPN to another
+    /// continent) the speed of each is limited by the round trip and by lost packets.
+    static let shareFrom: Int64 = 8 * 1024 * 1024
+    /// Connections for one file, and for all transfers of the tab together.
+    static let perFile = 4
+    static let atMost = 8
+    /// A server that refused one more connection is not asked again so soon.
+    static let refusedFor: TimeInterval = 300
+
     /// Longest wait of one call once connected.
     static let opTimeout: TimeInterval = 30
 
@@ -254,6 +350,10 @@ public final class SftpBackend: StreamBackend, @unchecked Sendable {
     private let poolLock = NSLock()
     private var idle: [SftpLink] = []
     private var busy: [ObjectIdentifier: SftpLink] = [:]
+    private var coming = 0
+    private var refusedAt: Date?
+    /// Most connections one file has used (for the tests).
+    private(set) var mostShared = 1
     private var closed = false
     private var lostReported = false
     private var keepalive: DispatchSourceTimer?
@@ -373,23 +473,74 @@ public final class SftpBackend: StreamBackend, @unchecked Sendable {
     private func giveBack(_ link: SftpLink, healthy: Bool) {
         poolLock.lock()
         busy[ObjectIdentifier(link)] = nil
-        let keep = healthy && !closed
+        let keep = healthy && !closed && idle.count < Self.perFile
         if keep { idle.append(link) }
         poolLock.unlock()
         if !keep { link.close() }
     }
 
-    private func transfer(_ cancel: CancelFlag, _ f: (SftpLink) throws -> Void) throws {
+    /// Runs `f` on a connection of its own; `f` tells whether the connection is still good.
+    private func transfer(_ cancel: CancelFlag, _ f: (SftpLink) throws -> Bool) throws {
         if cancel.isCancelled { throw FilesError.canceled }
         let link = try takeLink()
         cancel.onCancel { link.conn.abort() }
         do {
-            try f(link)
-            giveBack(link, healthy: !cancel.isCancelled)
+            let good = try f(link)
+            giveBack(link, healthy: good && !cancel.isCancelled)
         } catch {
             giveBack(link, healthy: false)
             throw cancel.isCancelled ? FilesError.canceled : error
         }
+    }
+
+    // MARK: more connections for a large file
+
+    private func mayTakeMore() -> Bool {
+        poolLock.lock()
+        defer { poolLock.unlock() }
+        if closed || busy.count + coming >= Self.atMost { return false }
+        if let r = refusedAt, Date().timeIntervalSince(r) < Self.refusedFor { return false }
+        coming += 1
+        return true
+    }
+
+    /// Bring more connections in, once the transfer has gone on for a moment. None of them is
+    /// needed: a server that gives no more, or no second handle, is served by the first alone.
+    /// `part` opens the file, joins the plan and works; it tells whether the connection is still good.
+    private func share(_ plan: SplitPlan, _ cancel: CancelFlag, _ part: @escaping @Sendable (SftpLink) -> Bool) {
+        let q = DispatchQueue.global(qos: .userInitiated)
+        freed.enter()
+        q.asyncAfter(deadline: .now() + opts.shareAfter) { [self] in
+            defer { freed.leave() }
+            let n = min(Self.perFile - 1, Int(clamping: plan.left / (2 * SplitPlan.least)))
+            for _ in 0..<max(0, n) {
+                freed.enter()
+                q.async { [self] in
+                    defer { freed.leave() }
+                    more(plan, cancel, part)
+                }
+            }
+        }
+    }
+
+    private func more(_ plan: SplitPlan, _ cancel: CancelFlag, _ part: @Sendable (SftpLink) -> Bool) {
+        guard !cancel.isCancelled, mayTakeMore() else { return }
+        let link = try? takeLink()
+        poolLock.lock()
+        coming -= 1
+        if link == nil { refusedAt = Date() }
+        poolLock.unlock()
+        guard let link else { return }
+        cancel.onCancel { link.conn.abort() }
+        let good = part(link)
+        giveBack(link, healthy: good && !cancel.isCancelled)
+    }
+
+    private func noteShared(_ plan: SplitPlan) {
+        let n = plan.mostWorkers
+        poolLock.lock()
+        mostShared = max(mostShared, n)
+        poolLock.unlock()
     }
 
     public func download(_ remote: String, to local: URL, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
@@ -403,13 +554,68 @@ public final class SftpBackend: StreamBackend, @unchecked Sendable {
     public func download(_ remote: String, into file: LocalFile, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
         var ok = false
         defer { file.finish(ok: ok) }
-        try transfer(cancel) { try $0.download(remote, into: file, cancel: cancel, onBytes: onBytes) }
+        try transfer(cancel) { link in
+            let f = try link.openToRead(remote)
+            defer { f.close() }
+            // The local file is created only now: a download that can't start leaves nothing behind.
+            if let e = file.begin() { throw FilesError.local(e) }
+            guard f.size >= Self.shareFrom else {
+                try link.download(f, remote, into: file, cancel: cancel, onBytes: onBytes)
+                return true
+            }
+            let plan = SplitPlan(size: f.size)
+            _ = plan.join()
+            cancel.onCancel { plan.stop(FilesError.canceled) }
+            let (size, mtime) = (f.size, f.mtime)
+            share(plan, cancel) { l in
+                guard let g = try? l.openToRead(remote) else { return false }
+                defer { g.close() }
+                // Another file has taken its place: no pieces of that one.
+                guard g.size == size, g.mtime == mtime, plan.join() else { return true }
+                return l.downloadParts(plan, g, remote, into: file, cancel: cancel, onBytes: onBytes)
+            }
+            let good = link.downloadParts(plan, f, remote, into: file, cancel: cancel, onBytes: onBytes)
+            defer { noteShared(plan) }
+            try plan.waitAll()
+            return good
+        }
         ok = true
     }
 
     public func upload(_ file: LocalFile, size: Int64, to remote: String, cancel: CancelFlag, onBytes: @escaping @Sendable (Int64) -> Void) throws {
         defer { file.finish(ok: true) }
-        try transfer(cancel) { try $0.upload(file, to: remote, cancel: cancel, onBytes: onBytes) }
+        guard size >= Self.shareFrom else {
+            try transfer(cancel) { link in
+                try link.upload(file, to: remote, cancel: cancel, onBytes: onBytes)
+                return true
+            }
+            return
+        }
+        let plan = SplitPlan(size: size, tail: Int64(chunk))
+        do {
+            try transfer(cancel) { link in
+                if let e = file.begin() { throw FilesError.local(e) }
+                let f = try link.openToWrite(remote, create: true)
+                defer { f.close() }
+                _ = plan.join()
+                cancel.onCancel { plan.stop(FilesError.canceled) }
+                share(plan, cancel) { l in
+                    guard let g = try? l.openToWrite(remote, create: false) else { return false }
+                    defer { g.close() }
+                    guard plan.join() else { return true }
+                    return l.uploadParts(plan, g, remote, from: file, cancel: cancel, onBytes: onBytes)
+                }
+                let good = link.uploadParts(plan, f, remote, from: file, cancel: cancel, onBytes: onBytes)
+                defer { noteShared(plan) }
+                try plan.waitAll()
+                return good
+            }
+        } catch {
+            // What is left on the server is the file's beginning, as when one connection writes it,
+            // not a file with holes.
+            if plan.mostWorkers > 1 { try? onBrowse { try $0.truncate(remote, to: plan.whole) } }
+            throw error
+        }
     }
 
     // MARK: life

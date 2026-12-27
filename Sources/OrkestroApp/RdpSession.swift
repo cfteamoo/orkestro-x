@@ -160,6 +160,9 @@ final class RdpSession {
                 helperErrorRaw = true
             } else if text.hasPrefix("ended:") {
                 serverEnded = String(text.dropFirst(6)).trimmingCharacters(in: .whitespaces)
+            } else if text.hasPrefix("copy:") {
+                // Files copied from the server: how long it took, or why it stopped. No names.
+                Log.shared.info("rdp session \(state.id.prefix(8)) \(text)")
             }
         case .cursorNew(let id, let w, let hgt, let hx, let hy, let rgba):
             canvas.addCursor(id: id, width: w, height: hgt, hotX: hx, hotY: hy, rgba: rgba)

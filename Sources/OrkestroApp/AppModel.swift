@@ -259,7 +259,7 @@ final class AppModel {
         var s = settings
         change(&s)
         let langChanged = s.language != settings.language
-        // The lock was switched, on or off: that is what counts now, not the ten minutes.
+        // The lock was switched, on or off: that is what counts now, not the time it was lifted for.
         if s.treeDragLock != settings.treeDragLock { lockDraggingNow() }
         settings = s
         if langChanged { applyLanguage() }
@@ -268,7 +268,7 @@ final class AppModel {
 
     // MARK: Dragging in the tree locked (Settings → Order)
 
-    /// Rows can't be dragged now: the lock is on, and not lifted for ten minutes.
+    /// Rows can't be dragged now: the lock is on, and not lifted for a time.
     var treeLocked: Bool { settings.treeDragLock && dragAllowedUntil == nil }
     /// The lock is lifted until then. Not saved: after a start of the app it holds again.
     private(set) var dragAllowedUntil: Date?
@@ -293,18 +293,12 @@ final class AppModel {
         }
     }
 
-    /// The ten minutes are over, or cut short.
+    /// The time is over, or cut short.
     func lockDraggingNow() {
         relock?.cancel()
         relock = nil
         dragAllowedUntil = nil
         treeDrop = nil
-    }
-
-    func switchDragLockOff() {
-        dragNotice = nil
-        updateSettings { $0.set("treeDragLock", false) }
-        toast(L.t("dragLock.switchedOff"), seconds: 6)
     }
 
     // MARK: Tree

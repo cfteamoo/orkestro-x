@@ -75,6 +75,8 @@ final class RdpClipboard {
     /// The same set announced again while it is still on the clipboard is not fetched twice
     /// (Windows announces its clipboard again, e.g. when its tab is shown again).
     @ObservationIgnored private var downloadedSet: [String: (list: String, count: Int)] = [:]
+    /// Files a server announced while others of its files are being downloaded: they come after those.
+    @ObservationIgnored private var laterLists: [String: String] = [:]
     /// Mac → server: label of the files offered.
     @ObservationIgnored private var localLabel = ""
     /// The session that put the current content on the Mac clipboard, and the clipboard's change
@@ -152,6 +154,7 @@ final class RdpClipboard {
         sessions[s.state.id] = nil
         offers[s.state.id] = nil
         pendingList[s.state.id] = nil
+        laterLists[s.state.id] = nil
         downloadedSet[s.state.id] = nil
         offered[s.state.id] = nil
         uploading.remove(s.state.id)
@@ -249,6 +252,7 @@ final class RdpClipboard {
         // Something was copied on the Mac: a server's set waiting for Download is no longer what
         // was copied last.
         for id in waitingOffers() { dismiss(id) }
+        laterLists = [:]
         offerToActive()
     }
 
@@ -259,6 +263,7 @@ final class RdpClipboard {
 
     /// The server copied something else: its Download card goes.
     private func dropWaitingOffer(of s: RdpSession) {
+        laterLists[s.state.id] = nil
         if waitingOffers().contains(s.state.id) { dismiss(s.state.id) }
     }
 
@@ -411,6 +416,12 @@ final class RdpClipboard {
     func serverFiles(_ list: String, from s: RdpSession) {
         let files = Self.parseFiles(list)
         guard !files.isEmpty else { return }
+        // The download goes on whatever is copied meanwhile (the helper keeps its files). The same
+        // files announced again are the ones on their way.
+        if downloading(s.state.id) {
+            laterLists[s.state.id] = list == pendingList[s.state.id] ? nil : list
+            return
+        }
         if let d = downloadedSet[s.state.id], d.list == list, d.count == NSPasteboard.general.changeCount {
             s.send(RdpProtocol.filesDismiss())
             return
@@ -440,6 +451,13 @@ final class RdpClipboard {
         }
     }
 
+    private func downloading(_ id: String) -> Bool { offers[id]?.dir != nil }
+
+    /// A download is over: the files copied on that server meanwhile are next.
+    private func takeLater(_ s: RdpSession) {
+        if let list = laterLists.removeValue(forKey: s.state.id) { serverFiles(list, from: s) }
+    }
+
     func download(_ sessionId: String) {
         guard let s = sessions[sessionId]?.s, var o = offers[sessionId] else { return }
         let dir = Self.tempRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -466,6 +484,7 @@ final class RdpClipboard {
         if hoveredCard == sessionId { hoveredCard = nil }
         clearDock(sessionId)
         cards.removeAll { $0.id == sessionId }
+        if let s = sessions[sessionId]?.s { takeLater(s) }
     }
 
     private func clearDock(_ id: String) {
@@ -500,6 +519,7 @@ final class RdpClipboard {
     /// offer them to the other sessions (they pull the files from the Mac when pasting).
     func filesDownloaded(_ folder: String, by s: RdpSession) {
         let id = s.state.id
+        defer { takeLater(s) }
         let o = offers.removeValue(forKey: id)
         TransferProgress.shared.clipFinished(id + ".down")
         let dir = URL(fileURLWithPath: folder, isDirectory: true)
@@ -531,9 +551,13 @@ final class RdpClipboard {
         }
         let key = "files.errors.\(code)"
         let text = L.t(key) == key ? code : L.t(key)
-        show(Card(id: s.state.id, kind: .error, label: offers[s.state.id]?.label ?? "", detail: text), image: code.hasPrefix("image-"))
+        // About something copied on the server while files are on their way: those still come.
+        let aside = code.hasPrefix("image-") || code == "list-unreadable"
+        show(Card(id: s.state.id, kind: .error, label: aside ? "" : offers[s.state.id]?.label ?? "", detail: text), image: code.hasPrefix("image-"))
+        if aside && downloading(s.state.id) { return }
         offers[s.state.id] = nil
         clearDock(s.state.id)
+        takeLater(s)
     }
 
     // MARK: cards

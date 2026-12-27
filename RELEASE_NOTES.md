@@ -1,5 +1,29 @@
 # Orkestro X release notes
 
+## 1.2-beta11
+
+- **Files copied on an RDP server come much faster over a long way.** Orkestro asked for a file in
+  pieces of 256 KB, one at a time, and waited a whole round trip before each. Now the next pieces are
+  asked for ahead, as many as the connection brings in about a second. On a test line with a ping of
+  350 ms and no losses, 11 MB took 5 seconds. A line that loses packets gains less. Copying from the
+  Mac to a server is as before: there the server asks for the pieces.
+- **Copying something else no longer stops such a download.** Text, a screenshot or other files copied
+  on the Mac, or on the same server, used to end it with "The server refused the file" or "The
+  clipboard on the server changed". The server is now asked to keep the files until they are here. When
+  they are, they take their place on the Mac clipboard, as before; files copied on the server meanwhile
+  come next. A server that can't keep them is told of a copy on the Mac after the download.
+- The log says how long a copy from an RDP server took (from 1 MB), or why it failed and how much had
+  come. No file names.
+- **SFTP: a large file (from 8 MB) goes by up to four connections at once**, both ways, if it takes
+  longer than a second. A server that allows fewer is used with those it allows. An upload that breaks
+  off leaves the beginning of the file, never one of the full size.
+- **The notice about locked dragging** offers "Allow for 10 Minutes" and "Allow for 1 Hour", and has a
+  cross to close it. The lock is switched off in Settings → Appearance → Order, or by a right click on
+  the empty part of the list.
+- The text of a beta names the FreeRDP and OpenSSL versions that are really in it.
+
+Not checked on a Mac or on a Windows server.
+
 ## 1.2-beta10
 
 - **Settings → Appearance → Icons: "A double click on an icon opens the properties"** can be switched

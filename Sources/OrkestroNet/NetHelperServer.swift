@@ -21,6 +21,8 @@ public final class NetHelperServer: @unchecked Sendable {
         let id: UInt32
         let cancel = CancelFlag()
         let cond = NSCondition()
+        /// One piece of an upload is asked for at a time (several connections may want one).
+        let pulling = NSLock()
         var inbox: Data?
         var failure: String?
         var stopped = false
@@ -307,6 +309,8 @@ public final class NetHelperServer: @unchecked Sendable {
 
     /// Ask the app for the next piece of the file being uploaded and wait for it.
     private func pull(_ op: FileOp, offset: Int64, count: Int) -> (Data, String?) {
+        op.pulling.lock()
+        defer { op.pulling.unlock() }
         var p = Data(capacity: 12)
         NetMessage.appendU64(&p, UInt64(offset))
         NetMessage.appendU32(&p, UInt32(count))
