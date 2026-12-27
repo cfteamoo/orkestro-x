@@ -27,7 +27,7 @@ struct TreeView: View {
             .contentShape(Rectangle())
             .onTapGesture { model.selectedId = nil }
             .dropDestination(for: String.self) { ids, _ in
-                guard !model.settings.treeDragLock, let id = ids.first else { return false }
+                guard !model.treeLocked, let id = ids.first else { return false }
                 model.move(id, to: nil, before: nil)
                 return true
             }
@@ -49,8 +49,12 @@ struct TreeView: View {
                 Button(L.t("menu.newFtp")) { model.newItem(.ftp, parent: .some(nil)) }
                 Divider()
                 Toggle(L.t("tree.dragLock"), isOn: Binding(
-                    get: { model.settings.bool("treeDragLock") },
-                    set: { v in model.updateSettings { $0.set("treeDragLock", v) } }))
+                    get: { model.treeLocked },
+                    set: { v in
+                        // Lifted for ten minutes and ticked again: locked at once.
+                        if v { model.lockDraggingNow() }
+                        model.updateSettings { $0.set("treeDragLock", v) }
+                    }))
             }
         }
     }
@@ -178,10 +182,10 @@ struct TreeRow: View {
             // the pointer it says so (the owner, 23.12, instead of a pencil at the row's end). On
             // any other row a double click on the icon does.
             // The click itself is the row's (clicked()): no button inside, so nothing waits.
-            icon(live: live, active: active, info: selected && !renaming && overIcon, size: iconSize)
+            icon(live: live, active: active, info: iconIsButton && selected && !renaming && overIcon, size: iconSize)
                 .contentShape(Rectangle())
                 .onHover { overIcon = $0 }
-                .help(selected ? L.t("tree.properties") : tip)
+                .help(iconIsButton && selected ? L.t("tree.properties") : tip)
             if model.renamingId == node.id {
                 TextField("", text: $renameText)
                     .textFieldStyle(.plain)
@@ -237,11 +241,17 @@ struct TreeRow: View {
         })
         .simultaneousGesture(SpatialTapGesture().onEnded { clicked($0.location, live: live, iconSize: iconSize) })
         .accessibilityAction(named: L.t("tree.properties")) { model.edit(node.id) }
-        .modifier(TreeDragSource(node: node, symbol: symbol(for: node.kind), locked: model.settings.treeDragLock))
+        .modifier(TreeDragSource(node: node, symbol: symbol(for: node.kind), locked: model.treeLocked))
         .onDrop(of: [.plainText, .utf8PlainText, .text], delegate: TreeRowDrop(node: node, height: rowHeight, model: model))
         .contextMenu { TreeContextMenu(node: node) }
         .help(tip)
+        .popover(isPresented: Binding(get: { model.dragNotice == node.id },
+                                      set: { if !$0, model.dragNotice == node.id { model.dragNotice = nil } }),
+                 arrowEdge: .trailing) { DragLockNotice() }
     }
+
+    /// Settings → Icons; off: the icon is a part of the row like the name.
+    private var iconIsButton: Bool { model.settings.bool("iconOpensProperties") }
 
     private var tip: String { node.isFolder ? node.name : "\(node.name) — \(node.host)" }
 
@@ -267,7 +277,7 @@ struct TreeRow: View {
     private func onIcon(_ point: CGPoint, size: CGFloat) -> Bool {
         // The row's own edge, the arrow's place and the gap after it (see body).
         let left = CGFloat(depth) * 16 + 4 + 12 + 4
-        return model.renamingId != node.id && (left...(left + size)).contains(point.x)
+        return iconIsButton && model.renamingId != node.id && (left...(left + size)).contains(point.x)
     }
 
     /// From the icon. Both clicks of a double click may ask for it: once is enough.
@@ -464,14 +474,43 @@ struct TreeContextMenu: View {
 /// A row of the tree can be picked up with the mouse — unless Settings → Order → "Lock dragging
 /// in the tree" is on: then it is not a drag source at all, so a slip of the mouse while
 /// clicking moves nothing.
+/// Beside the row the user has tried to drag twice while dragging is locked. A click anywhere else
+/// closes it, and the lock stays.
+struct DragLockNotice: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L.t("dragLock.title")).font(.headline)
+            Text(L.t("dragLock.text")).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button(L.t("dragLock.allow")) { model.allowDragging(minutes: 10) }
+                    .buttonStyle(.borderedProminent)
+                Button(L.t("dragLock.switchOff")) { model.switchDragLockOff() }
+            }
+            .padding(.top, 6)
+        }
+        .padding(16)
+        .frame(width: 350, alignment: .leading)
+    }
+}
+
 struct TreeDragSource: ViewModifier {
     let node: Node
     let symbol: String
     let locked: Bool
+    /// The row is being pulled although it is locked (false again when the button is let go).
+    @GestureState private var pulled = false
 
     func body(content: Content) -> some View {
         if locked {
             content
+                .simultaneousGesture(DragGesture(minimumDistance: 8).updating($pulled) { _, state, _ in state = true })
+                // Told when the button is let go: a notice under a pressed button would go at once.
+                .onChange(of: pulled) { _, now in
+                    if !now, AppModel.shared.renamingId != node.id { AppModel.shared.dragRefused(node.id) }
+                }
         } else {
             content.draggable(node.id) {
                 Label(node.name, systemImage: symbol).padding(4)
@@ -496,7 +535,7 @@ struct TreeRowDrop: DropDelegate {
     }
 
     @MainActor func dropUpdated(info: DropInfo) -> DropProposal? {
-        if model.settings.treeDragLock { return DropProposal(operation: .forbidden) }
+        if model.treeLocked { return DropProposal(operation: .forbidden) }
         model.treeDrop = TreeDrop(id: node.id, pos: position(info))
         return DropProposal(operation: .move)
     }
@@ -506,7 +545,7 @@ struct TreeRowDrop: DropDelegate {
     }
 
     @MainActor func performDrop(info: DropInfo) -> Bool {
-        if model.settings.treeDragLock { return false }
+        if model.treeLocked { return false }
         let pos = position(info)
         let target = node.id
         model.treeDrop = nil

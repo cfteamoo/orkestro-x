@@ -259,9 +259,52 @@ final class AppModel {
         var s = settings
         change(&s)
         let langChanged = s.language != settings.language
+        // The lock was switched, on or off: that is what counts now, not the ten minutes.
+        if s.treeDragLock != settings.treeDragLock { lockDraggingNow() }
         settings = s
         if langChanged { applyLanguage() }
         save()
+    }
+
+    // MARK: Dragging in the tree locked (Settings → Order)
+
+    /// Rows can't be dragged now: the lock is on, and not lifted for ten minutes.
+    var treeLocked: Bool { settings.treeDragLock && dragAllowedUntil == nil }
+    /// The lock is lifted until then. Not saved: after a start of the app it holds again.
+    private(set) var dragAllowedUntil: Date?
+    /// The row beside which the notice about the lock is shown.
+    var dragNotice: String?
+    @ObservationIgnored private var dragAttempts = DragAttempts()
+    @ObservationIgnored private var relock: Task<Void, Never>?
+
+    /// The user tried to drag a row while the lock is on.
+    func dragRefused(_ id: String) {
+        guard treeLocked, dragNotice == nil, dragAttempts.refused(at: Date()) else { return }
+        dragNotice = id
+    }
+
+    func allowDragging(minutes: Int) {
+        dragNotice = nil
+        relock?.cancel()
+        dragAllowedUntil = Date().addingTimeInterval(Double(minutes) * 60)
+        relock = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(minutes * 60))
+            if !Task.isCancelled { self.lockDraggingNow() }
+        }
+    }
+
+    /// The ten minutes are over, or cut short.
+    func lockDraggingNow() {
+        relock?.cancel()
+        relock = nil
+        dragAllowedUntil = nil
+        treeDrop = nil
+    }
+
+    func switchDragLockOff() {
+        dragNotice = nil
+        updateSettings { $0.set("treeDragLock", false) }
+        toast(L.t("dragLock.switchedOff"), seconds: 6)
     }
 
     // MARK: Tree
@@ -300,7 +343,7 @@ final class AppModel {
 
     /// Drop a row before / after / into another row, as in Orkestro: A–Z order only changes the folder.
     func drop(_ id: String, on targetId: String, at pos: TreeDrop.Position) {
-        guard !settings.treeDragLock else { return }
+        guard !treeLocked else { return }
         guard id != targetId, let target = node(targetId) else { return }
         if pos == .into { return move(id, to: target.id, before: nil) }
         let parent = target.parentId
@@ -324,7 +367,7 @@ final class AppModel {
 
     func move(_ id: String, to parent: String?, before: String?) {
         // Settings → Order → "Lock dragging in the tree".
-        guard !settings.treeDragLock else { return }
+        guard !treeLocked else { return }
         let moved = Tree.move(nodes, id: id, to: parent, before: before)
         guard moved != nodes else { return }
         nodes = moved
@@ -543,12 +586,13 @@ final class AppModel {
     /// A notice in the corner: gone by itself after 2.5 s (errors 6 s), or — `sticky` — only when
     /// the user closes it.
     @discardableResult
-    func toast(_ text: String, tone: Toast.Tone = .info, sticky: Bool = false, bar: Toast.Bar? = nil) -> UUID {
+    func toast(_ text: String, tone: Toast.Tone = .info, sticky: Bool = false, bar: Toast.Bar? = nil,
+               seconds: Double? = nil) -> UUID {
         let t = Toast(text: text, tone: tone, sticky: sticky, bar: bar)
         toasts.append(t)
         if !sticky {
             Task { @MainActor in
-                try? await Task.sleep(for: .seconds(tone == .error ? 6 : 2.5))
+                try? await Task.sleep(for: .seconds(seconds ?? (tone == .error ? 6 : 2.5)))
                 self.toasts.removeAll { $0.id == t.id }
             }
         }

@@ -93,6 +93,9 @@ public struct Settings: Equatable, Sendable {
         "rememberMaster": true,
         // Settings → Order: rows of the tree can't be dragged (against a slip of the mouse).
         "treeDragLock": false,
+        // Settings → Icons: a double click on a row's icon opens its properties (off: the icon is
+        // as the name, a double click connects).
+        "iconOpensProperties": true,
         // Settings → General → Documentation: "Open Documentation" in a connection's menu, and
         // the folders (full paths) its notes file is looked for in.
         "docsEnabled": false,

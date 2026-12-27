@@ -934,9 +934,8 @@ public final class VaultStore {
     }
 
     /// Copy the file into the backup folder. label: auto | manual | restore | before-<version>.
-    /// `keep`: how many backups stay, not counting those made before an update (nil: as Settings
-    /// say). `sparing`: a backup that is not thrown away this time, however old (the one being
-    /// restored).
+    /// `keep`: how many backups stay, of every kind together (nil: as Settings say). `sparing`:
+    /// a backup that is not thrown away this time, however old (the one being restored).
     @discardableResult
     public func backup(label: String, keep: Int? = nil, sparing: String? = nil) throws -> URL {
         let fm = FileManager.default
@@ -1179,19 +1178,12 @@ public final class VaultStore {
         return try open()
     }
 
-    /// How many backups made before an update stay, whatever "Keep" in Settings says.
-    public static let keepBeforeUpdate = 3
-
-    /// The newest `keep` backups stay, and apart from them the newest `keepBeforeUpdate` of those
-    /// made before an update. (0.67 – 1.2-beta2 counted every kind together: seven betas in a day
-    /// left no backup of the days before.)
+    /// The newest `keep` backups stay, whatever their kind (the owner's choice, 0.67 and again
+    /// 1.2-beta10: "the last 7" means seven lines in the list; up to 0.66 and in 1.2-beta3 – beta9
+    /// some kinds were counted apart).
     private func prune(keep: Int, sparing: String? = nil) {
-        let all = listBackups()
-        let drop = all.filter { $0.kind != .update }.dropFirst(max(keep, 1))
-            + all.filter { $0.kind == .update }.dropFirst(Self.keepBeforeUpdate)
-        for b in drop where b.name != sparing {
-            try? FileManager.default.removeItem(at: backupDir.appendingPathComponent(b.name))
-        }
+        let drop = listBackups().dropFirst(max(keep, 1)).filter { $0.name != sparing }
+        for b in drop { try? FileManager.default.removeItem(at: backupDir.appendingPathComponent(b.name)) }
     }
 }
 

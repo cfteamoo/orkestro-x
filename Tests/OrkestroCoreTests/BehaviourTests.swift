@@ -1356,6 +1356,24 @@ final class TreeDragLockTests: XCTestCase {
         // A connections file saved before the setting existed gets it switched off.
         XCTAssertFalse(Settings.merged([:]).treeDragLock)
     }
+
+    /// One attempt is a slip of the mouse; the second within half a minute brings the notice.
+    func testTheSecondAttemptTells() {
+        var a = DragAttempts()
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertFalse(a.refused(at: t))
+        XCTAssertTrue(a.refused(at: t + 30))
+        // Told: two more are needed.
+        XCTAssertFalse(a.refused(at: t + 31))
+        XCTAssertFalse(a.refused(at: t + 62))
+        XCTAssertTrue(a.refused(at: t + 65))
+    }
+
+    /// As it has been since 1.2-beta6, also for a file saved before the setting existed.
+    func testIconOpensThePropertiesByDefault() {
+        XCTAssertTrue(Settings().bool("iconOpensProperties"))
+        XCTAssertTrue(Settings.merged([:]).bool("iconOpensProperties"))
+    }
 }
 
 final class HelperSandboxTests: XCTestCase {

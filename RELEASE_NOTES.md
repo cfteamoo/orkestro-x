@@ -1,5 +1,19 @@
 # Orkestro X release notes
 
+## 1.2-beta10
+
+- **Settings → Appearance → Icons: "A double click on an icon opens the properties"** can be switched
+  off. The icon is then like the name: a double click connects, and one click opens nothing.
+- **Dragging is locked, and a row is dragged twice within 30 seconds:** a notice beside the row says so
+  and offers to allow dragging for 10 minutes or to switch the lock off. After the 10 minutes, or a
+  start of the app, the lock holds again; Settings show until when dragging is allowed, with "Lock
+  Now". One attempt alone still does nothing.
+- Settings → General no longer has "Show or Hide Home"; it is in the View menu (⌃⌘H).
+- **Backups made before an update count with all the others again** ("Keep" in Settings), as up to
+  1.2-beta2. They were kept apart, the last 3.
+
+Not checked on a Mac: the first three.
+
 ## 1.2-beta9
 
 - **After "Edit…" opened from an icon in the list is closed, the list selects the connection of the

@@ -110,7 +110,6 @@ struct GeneralSettings: View {
                 Picker(L.t("settings.theme"), selection: b.string("theme")) {
                     ForEach(["system", "light", "dark"], id: \.self) { Text(L.t("settings.themes.\($0)")).tag($0) }
                 }
-                Toggle(L.t("menu.toggleHome"), isOn: b.bool("showHome"))
             }
             Section {
                 Toggle(L.t("settings.checkOnLaunch"), isOn: b.bool("checkUpdates"))
@@ -208,11 +207,25 @@ struct ListSettings: View {
                     Text(L.t("settings.sortManual")).tag("manual")
                 }
                 // Against a slip of the mouse: rows of the tree can't be dragged while this is on.
-                Hinted(L.t("settings.dragLockHint")) {
-                    Toggle(L.t("settings.dragLock"), isOn: b.bool("treeDragLock"))
+                if let until = model.dragAllowedUntil {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle(L.t("settings.dragLock"), isOn: b.bool("treeDragLock"))
+                        HStack(spacing: 10) {
+                            Text(L.t("dragLock.allowedUntil", until.formatted(date: .omitted, time: .shortened)))
+                                .font(.system(size: 11)).foregroundStyle(.orange)
+                            Button(L.t("dragLock.lockNow")) { model.lockDraggingNow() }.controlSize(.small)
+                        }
+                    }
+                } else {
+                    Hinted(L.t("settings.dragLockHint")) {
+                        Toggle(L.t("settings.dragLock"), isOn: b.bool("treeDragLock"))
+                    }
                 }
             }
             Section(L.t("settings.icons")) {
+                Hinted(L.t("settings.iconOpensHint")) {
+                    Toggle(L.t("settings.iconOpens"), isOn: b.bool("iconOpensProperties"))
+                }
                 Picker(L.t("settings.iconColorMode"), selection: b.string("iconColorMode")) {
                     Text(L.t("settings.iconModes.single")).tag("single")
                     Text(L.t("settings.iconModes.type")).tag("type")
@@ -873,7 +886,7 @@ struct SecuritySettings: View {
                     }
                 }
             } header: {
-                SectionTitle(L.t("backup.title"), hint: L.t("backup.hint", VaultStore.keepBeforeUpdate))
+                SectionTitle(L.t("backup.title"), hint: L.t("backup.hint"))
             }
             Section(L.t("backup.list")) {
                 // First: a backup from anywhere — another folder, another computer (1.1, as the
