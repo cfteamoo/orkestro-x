@@ -101,8 +101,9 @@ final class SplitPlanTests: XCTestCase {
             let plan = SplitPlan(size: size, tail: 256 * 1024)
             let moved = Locked<[(Int64, Int64)]>([])
             let group = DispatchGroup()
+            // All of them before the first begins: it may be done before the next one comes.
+            for _ in 0..<4 { XCTAssertTrue(plan.join()) }
             for w in 0..<4 {
-                XCTAssertTrue(plan.join())
                 DispatchQueue.global().async(group: group) {
                     var steps = 0
                     while let part = plan.next() {

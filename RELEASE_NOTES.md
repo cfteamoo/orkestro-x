@@ -8,8 +8,8 @@
   350 ms and no losses, 11 MB took 5 seconds. A line that loses packets gains less. Copying from the
   Mac to a server is as before: there the server asks for the pieces.
 - **Copying something else no longer stops such a download.** Text, a screenshot or other files copied
-  on the Mac, or on the same server, used to end it with "The server refused the file" or "The
-  clipboard on the server changed". The server is now asked to keep the files until they are here. When
+  on the Mac, or on the same server, used to end it with "The server did not send the file" or
+  "The server clipboard changed". The server is now asked to keep the files until they are here. When
   they are, they take their place on the Mac clipboard, as before; files copied on the server meanwhile
   come next. A server that can't keep them is told of a copy on the Mac after the download.
 - The log says how long a copy from an RDP server took (from 1 MB), or why it failed and how much had
