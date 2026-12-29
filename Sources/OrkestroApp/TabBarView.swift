@@ -261,7 +261,13 @@ struct TabBackgrounds: View {
         let dark = scheme == .dark
         let activeFill = dark ? DialogColors.tabSelected : Color(hex: model.tabColors.active) ?? .white
         let side = DialogColors.tabActiveSide(model.tabColors)
-        let outline = DialogColors.tabActiveOutline
+        let outline = DialogColors.tabActiveOutline(model.tabColors)
+        // A set may have a hover and a line colour of its own ("blue", 1.3); light theme only.
+        let ownHover = dark ? nil : model.tabColors.hover.flatMap { Color(hex: $0) }
+        let ownLine = dark ? nil : model.tabColors.line.flatMap { Color(hex: $0) }
+        let hoverFill = ownHover ?? Color.primary.opacity(0.06)
+        let shortLine = ownLine ?? DialogColors.compactSeparator
+        let hairline = ownLine ?? DialogColors.tabBorder
         // Compact size: the company follows the name (TabChip), there is no room in the corner.
         let compact = model.compactTabs
         // The company labels (the owner's choice: a small label in the top right corner, the
@@ -304,14 +310,14 @@ struct TabBackgrounds: View {
                                          with: .color(outline), lineWidth: 1)
                             }
                         } else if id == hover {
-                            c.fill(Path(roundedRect: shape, cornerRadius: r), with: .color(Color.primary.opacity(0.06)))
+                            c.fill(Path(roundedRect: shape, cornerRadius: r), with: .color(hoverFill))
                         }
                         // Between two plain tabs and after the last one (0.84); none next to
                         // the active tab or the one under the pointer.
                         if id != active, id != hover, next == nil || (next != active && next != hover), f.maxX <= hi + 0.5 {
                             let lineH = min(20, (bar.height * 0.57).rounded())
                             c.fill(Path(CGRect(x: f.maxX - 0.5, y: size.height / 2 - lineH / 2, width: 1, height: lineH)),
-                                   with: .color(DialogColors.compactSeparator))
+                                   with: .color(shortLine))
                         }
                     } else {
                         let r = CGRect(x: x0, y: 0, width: x1 - x0, height: size.height)
@@ -330,13 +336,13 @@ struct TabBackgrounds: View {
                                 }
                             }
                         } else if id == hover {
-                            ctx.fill(Path(r), with: .color(Color.primary.opacity(0.06)))
+                            ctx.fill(Path(r), with: .color(hoverFill))
                         }
                         // A hairline after the tab, over the whole height; none on either side
                         // of the active tab.
                         let nextActive = next != nil && next == active
                         if id != active && !nextActive && f.maxX > lo && f.maxX <= hi {
-                            ctx.fill(Path(CGRect(x: f.maxX - 0.5, y: 0, width: 0.5, height: size.height)), with: .color(DialogColors.tabBorder))
+                            ctx.fill(Path(CGRect(x: f.maxX - 0.5, y: 0, width: 0.5, height: size.height)), with: .color(hairline))
                         }
                     }
                     // Compact size: the company is after the name (TabChip), not in the corner.

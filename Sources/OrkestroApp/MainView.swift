@@ -58,7 +58,7 @@ struct ReadyView: View {
                     .toolbar(removing: .sidebarToggle)
             } detail: {
                 VStack(spacing: 0) {
-                    Rectangle().fill(DialogColors.tabBarBottomLine).frame(height: 1)
+                    Rectangle().fill(DialogColors.tabBarBottomLine(model.tabColors)).frame(height: 1)
                     // The tabs get exactly the room under the toolbar: no tab can make this
                     // column taller than the window.
                     GeometryReader { g in

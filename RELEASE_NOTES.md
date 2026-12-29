@@ -1,5 +1,13 @@
 # Orkestro X release notes
 
+## 1.3-beta1
+
+- **A new colour for the tabs: Light blue** (Settings → Appearance → Tabs → Color, the last in the list).
+  The tab under the pointer and the lines between and under the tabs are blue too. Light theme only.
+- **"Lock dragging" is no longer in the menu of the empty space in the tree.** The lock itself stays in
+  Settings → Connection List → Order, and the window that says dragging is locked can allow it for
+  10 minutes or an hour.
+
 ## 1.2-beta13
 
 - **SFTP: files from 1 MB go by up to four connections at once** (from 8 MB before), if they take longer

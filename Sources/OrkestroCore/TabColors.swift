@@ -12,7 +12,10 @@ public struct TabColors: Equatable, Sendable {
     /// The names of the sets, strips lightest first (0.89: "White" first, no "Custom"). The greys
     /// were measured by the owner on his Mac (light theme); "lightGrey" is the window background
     /// of classic macOS, #ECECEC (0.89; #EFEFEF before, a grey of mine).
-    public static let sets = ["white", "menu", "finder", "lightGrey", "macos"]
+    /// "blue" (1.3, the owner's colours) has a hover and a line colour of its own.
+    public static let sets = ["white", "menu", "finder", "lightGrey", "macos", "blue"]
+    /// Background → Color: the greys only (the owner's choice, 1.3).
+    public static let pageSets = ["white", "menu", "finder", "lightGrey", "macos"]
     /// Colors of a new file: the grey of macOS's tabs (the owner's choice, 0.89; Finder's before).
     public static let defaultSet = "macos"
     /// Square and rounded styles, light theme: the active tab's 1-pt outline (0.89: always this
@@ -32,11 +35,18 @@ public struct TabColors: Equatable, Sendable {
     public var active: String
     /// The background of the screens in a tab (connecting, "Session ended", Home).
     public var page: String
+    /// The tab under the pointer; nil: the usual light shade over the strip.
+    public var hover: String?
+    /// The line under the row, the lines between tabs and the active tab's sides or outline;
+    /// nil: the usual greys, one for each of them.
+    public var line: String?
 
-    public init(strip: String, active: String, page: String? = nil) {
+    public init(strip: String, active: String, page: String? = nil, hover: String? = nil, line: String? = nil) {
         self.strip = strip
         self.active = active
         self.page = page ?? strip
+        self.hover = hover
+        self.line = line
     }
 
     /// The active tab is a shape inside the row (square or rounded style).
@@ -54,14 +64,14 @@ public struct TabColors: Equatable, Sendable {
     /// Background → Color: the set in use.
     public static func pageSetName(in s: Settings) -> String {
         let v = s.string("pageColors")
-        return sets.contains(v) ? v : defaultPageSet
+        return pageSets.contains(v) ? v : defaultPageSet
     }
 
     /// The colours in use (the same for every style).
     public static func current(_ s: Settings) -> TabColors {
-        let page = of(set: pageSetName(in: s)).strip
-        let set = of(set: setName(in: s))
-        return TabColors(strip: set.strip, active: set.active, page: page)
+        var colors = of(set: setName(in: s))
+        colors.page = of(set: pageSetName(in: s)).strip
+        return colors
     }
 
     /// The colours of a set; the active tab is white in all of them. An unknown set is the
@@ -73,6 +83,7 @@ public struct TabColors: Equatable, Sendable {
         case "finder": return TabColors(strip: "#F1F2F2", active: defaultActive)
         case "lightGrey": return TabColors(strip: "#ECECEC", active: defaultActive)
         case "macos": return TabColors(strip: "#E8E8E8", active: defaultActive)
+        case "blue": return TabColors(strip: "#DCE7FA", active: defaultActive, hover: "#CDDCF6", line: "#B9C9E6")
         default: return of(set: defaultSet)
         }
     }

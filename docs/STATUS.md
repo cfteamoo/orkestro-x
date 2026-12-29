@@ -5,7 +5,7 @@ changed: `RELEASE_NOTES.md`.
 
 ## Released
 
-Pre-releases **0.1 – 0.96**, releases **1.0** (14 Dec) and **1.1** (20 Dec), betas **1.1-beta1 – 1.1-beta10**, **1.2-beta1 – 1.2-beta13** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
+Pre-releases **0.1 – 0.96**, releases **1.0** (14 Dec), **1.1** (20 Dec) and **1.2** (27 Dec), betas **1.1-beta1 – 1.1-beta10**, **1.2-beta1 – 1.2-beta13**, **1.3-beta1** (2–5 Dec 2026). 1.0 comes when everything in `docs/FEATURES.md` works
 and the owner has checked it.
 
 ## What is there
@@ -90,6 +90,7 @@ and the owner has checked it.
   `SidebarKeeper` (the split view's `minimumThicknessForInlineSidebars` set to 0; the old
   reopening in `MainView` logs "sidebar: macOS collapsed it by itself" if it still has to act —
   remove it once the log stays clean), `RdpCanvasView.waitForRealSize`.
+- **1.3-beta1 (not checked on a Mac):** `TabColors.sets` has "blue" (#DCE7FA) with `hover` #CDDCF6 and `line` #B9C9E6 (side lines, separators, outline, the line under the row; nil in the greys: the old colours); Background → Color uses `pageSets`, without it. The tree's empty-space menu has no drag lock.
 - **1.2-beta13:** `SftpBackend.shareFrom` 1 MB; `SplitPlan` steps get shorter towards the end (`leftNow / 16`, at least 64 KB).
 - **1.2-beta12 (the owner, 27.12: works, up to 11 MB/s from an RDP server):** `cf_hold_local_copy` holds every copy on the Mac back while a download runs (the owner, 27.12: a Windows server gave a locked set up after one); `g_lock_failed` is gone.
 - **1.2-beta11 (not checked on a Mac or a Windows server):** `clipfiles.c`: 64 KB pieces asked ahead (`ahead_locked`: what came in about a second, 256 KB – 4 MB), the set being downloaded (`g_dl`) apart from the one announced last (`g_rem`), locked with CB_LOCK_CLIPDATA (`cf_new_server_copy`); without a lock, or once a locked set was refused after a copy on the Mac (`g_lock_failed`), the Mac's copy is held back until the end (`cf_hold_local_copy`). The server's own locks: a request for a set no longer on the Mac clipboard is refused (`old_set_locked`). `RdpClipboard.laterLists`. Log lines "copy: …". `SplitPlan` (tested): one SFTP file shared out among up to `SftpBackend.perFile` connections, from `shareFrom`, after `shareAfter`; `LocalFile.put/take(at:)`. `DragLockNotice`: 10 minutes, 1 hour, a cross. `build-mac.yml` reads the versions in use.

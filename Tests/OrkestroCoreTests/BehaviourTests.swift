@@ -1596,11 +1596,27 @@ final class TabColorsTests: XCTestCase {
     }
 
     func testSetsGoFromTheLightestStripToTheDarkest() {
-        XCTAssertEqual(TabColors.sets, ["white", "menu", "finder", "lightGrey", "macos"])
+        XCTAssertEqual(TabColors.sets, ["white", "menu", "finder", "lightGrey", "macos", "blue"])
         let strips = TabColors.sets.map { TabColors.of(set: $0).strip }
-        XCTAssertEqual(strips, ["#FFFFFF", "#F7F7F7", "#F1F2F2", "#ECECEC", "#E8E8E8"])
+        XCTAssertEqual(strips, ["#FFFFFF", "#F7F7F7", "#F1F2F2", "#ECECEC", "#E8E8E8", "#DCE7FA"])
         for set in TabColors.sets { XCTAssertEqual(TabColors.of(set: set).active, "#FFFFFF", set) }
         XCTAssertEqual(TabColors.of(set: "no such set"), TabColors.of(set: TabColors.defaultSet))
+    }
+
+    /// "blue" (1.3) brings its own hover and lines; the greys keep the usual ones. It is not
+    /// among the background's colours.
+    func testBlueIsForTheTabsOnly() {
+        var s = Settings()
+        s.set("tabColors", "blue")
+        XCTAssertEqual(TabColors.current(s), TabColors(strip: "#DCE7FA", active: "#FFFFFF", page: "#F7F7F7",
+                                                       hover: "#CDDCF6", line: "#B9C9E6"))
+        XCTAssertEqual(TabColors.pageSets, TabColors.sets.filter { $0 != "blue" })
+        s.set("pageColors", "blue")
+        XCTAssertEqual(TabColors.pageSetName(in: s), "menu")
+        for set in TabColors.pageSets {
+            XCTAssertNil(TabColors.of(set: set).hover, set)
+            XCTAssertNil(TabColors.of(set: set).line, set)
+        }
     }
 
     /// Tabs → Colors gives the strip whatever the style (0.85); Background → Color gives the
@@ -1640,7 +1656,7 @@ final class TabColorsTests: XCTestCase {
     /// the rest ("custom" since 0.89) are the default, "macos".
     func testGoneSetsAreMigrated() throws {
         for (saved, now) in [("grey", "macos"), ("finderCompact", "finder"), ("system", "macos"), ("accent", "macos"),
-                             ("lightGrey", "lightGrey"), ("custom", "macos"), ("white", "white")] {
+                             ("lightGrey", "lightGrey"), ("custom", "macos"), ("white", "white"), ("blue", "blue")] {
             let f = try VaultFile.parse(Data((head + #""settings":{"tabColors":"\#(saved)"}}"#).utf8))
             XCTAssertEqual(f.settings.string("tabColors"), now, saved)
         }

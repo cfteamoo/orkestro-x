@@ -33,6 +33,7 @@ enum DialogColors {
     /// over the strip's colour, so both lines are one grey on every set (0.74; 0.73 drew 22 %
     /// black over the white tab, which was darker).
     static func tabActiveSide(_ colors: TabColors) -> Color {
+        if let line = colors.line { return Color(hex: line) ?? .gray }
         let strip = NSColor(Color(hex: colors.strip) ?? .white).usingColorSpace(.sRGB) ?? .white
         let line = NSColor.separatorColor.usingColorSpace(.sRGB) ?? NSColor(white: 0, alpha: 0.1)
         let a = line.alphaComponent
@@ -42,19 +43,23 @@ enum DialogColors {
                                       blue: mix(strip.blueComponent, line.blueComponent), alpha: 1))
     }
 
-    /// Square and rounded tab styles: the short lines between tabs, as measured in Finder and
-    /// TextEdit (macOS 26, light theme).
     /// The line under the tab bar: #BCBCC0 in the light theme, more marked than the system
     /// separator's #DFDFDF (the owner's choice, 0.86); the dark theme keeps the system one.
-    static let tabBarBottomLine = Color(nsColor: NSColor(name: nil) { a in
-        a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor.separatorColor
-            : NSColor(srgbRed: 0xBC / 255.0, green: 0xBC / 255.0, blue: 0xC0 / 255.0, alpha: 1)
-    })
+    /// A set with a line colour of its own ("blue", 1.3) has it here too.
+    static func tabBarBottomLine(_ colors: TabColors) -> Color {
+        let light = NSColor(Color(hex: colors.line ?? "#BCBCC0") ?? .gray)
+        return Color(nsColor: NSColor(name: nil) { a in
+            a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor.separatorColor : light
+        })
+    }
+    /// Square and rounded tab styles: the short lines between tabs, as measured in Finder and
+    /// TextEdit (macOS 26, light theme).
     static let compactSeparator = dynamic(light: 0xCCCCCC, dark: 0x48484A)
     /// The active tab's outline in the square and rounded styles, light theme only (0.82; one
-    /// grey since 0.89).
-    static let tabActiveOutline = Color(hex: TabColors.activeOutline) ?? .gray
+    /// grey since 0.89, but for a set with a line colour of its own).
+    static func tabActiveOutline(_ colors: TabColors) -> Color {
+        Color(hex: colors.line ?? TabColors.activeOutline) ?? .gray
+    }
 
     private static func lightFrom(_ hex: String, dark: UInt32) -> Color {
         let light = NSColor(Color(hex: hex) ?? .white)

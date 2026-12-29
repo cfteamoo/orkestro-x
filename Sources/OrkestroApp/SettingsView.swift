@@ -320,7 +320,7 @@ struct ListSettings: View {
                     Picker(L.t("settings.backgroundColor"), selection: Binding(
                         get: { TabColors.pageSetName(in: s) },
                         set: { v in model.updateSettings { $0.set("pageColors", v) } })) {
-                        ForEach(TabColors.sets, id: \.self) { m in
+                        ForEach(TabColors.pageSets, id: \.self) { m in
                             Text(L.t("settings.tabColorSets.\(m)")).tag(m)
                         }
                     }
